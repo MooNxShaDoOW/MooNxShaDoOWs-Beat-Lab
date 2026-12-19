@@ -1,0 +1,1801 @@
+"""MooNxShaDoOW's Beat Lab - studio part 07: Mode 1 beats: the composed beat and generate_Instrumental_Track.
+
+Not a module of its own: studio_mcp.py loads every part, in order, into ONE shared namespace, so the parts
+use each other's names freely (and `import studio_mcp as S` still reaches everything). Edit here; the line
+numbers in error messages point to this file."""
+_GENERIC_Q = re.compile(r"(?i)^\s*[<\[(]?\s*(official|audio|music|video|lyrics?|radio edit|song|title|artist|[-–_\s<>()\[\]])*\s*$")
+
+def _first_filled(*vals):
+    """First non-empty value (models sometimes use other parameter names)."""
+    for v in vals:
+        if isinstance(v, list) and any(str(x).strip() for x in v):
+            return v
+        if v is not None and not isinstance(v, list) and str(v).strip():
+            return v
+    return ""
+
+def _pick_query(*candidates) -> str:
+    """Prefer a YouTube link; ignore placeholders like 'Official Audio' or '<Artist - Song Title Official Audio>'."""
+    vals = [str(c).strip() for c in candidates if c and str(c).strip()]
+    for v in vals:
+        m = re.search(r"https?://\S+", v)
+        if m:
+            return m.group(0).rstrip(").,'\"")
+    for v in vals:
+        if re.fullmatch(r"[A-Za-z0-9_-]{11}", v):
+            return f"https://www.youtube.com/watch?v={v}"
+    vals = [v for v in vals if not _GENERIC_Q.match(v) and "<" not in v]
+    return max(vals, key=len) if vals else ""
+
+# ---------- tools ----------
+
+
+def fetch_and_analyze_song(search_query: str = "", query: str = "") -> str:
+    """Download a song from a YouTube URL or search text (official audio) and analyze it. Returns the REAL title plus bpm, musical_key, duration_sec, reference_audio_path, vocals_path."""
+    _WARNINGS.clear()
+    q = _pick_query(search_query, query)
+    if not q:
+        return "ERROR: provide search_query: the YouTube link, or '<Artist> - <Song>'. Generic text like 'Official Audio' alone is not a song. DO NOT RETRY: pass the user's YouTube link exactly as they wrote it, or ask them for it."
+    try:
+        src, title = _download_yt_audio(q)
+        with GPU_LOCK:
+            a = _build_clean_ref_and_analyze(src)
+        a["genre"], a["genre_how"] = _detect_genre(title, a.get("reference_audio_path", ""))
+        return _format_analysis(title, src, a)
+    except Exception as e:
+        return _finish(f"ERROR: {e}")
+
+COMPOSE_AUDITIONS = 2   # composed takes rendered per beat; the critic keeps the one it likes best
+
+
+def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: float, n_aud: int = COMPOSE_AUDITIONS,
+                   ref_note: str = "", no_fx: bool = False, project: dict = None, follow: dict = None) -> dict:
+    """THE STUDIO COMPOSES AND PLAYS (no AI audio): the composer writes the beat, the real instruments play it, the
+    signature kit + 808 variant drive it, then the studio's own mastering, check and critique finish it. ~1 minute."""
+    import soundfile as _sf_
+    t_start = time.time()
+    pre_ = _STAGE.pop("pre_marks", None)   # the research before composing (song download, genre, measuring)
+    _STAGE.clear()
+    _STAGE["t_start"] = t_start
+    _STAGE["t_marks"] = pre_ + [("composing starts", t_start)] if pre_ else [("start", t_start)]
+    _FIXES_PRE.clear()
+    _ADAPT.clear()
+    _ADAPT.update(composed=True, no_fx=bool(no_fx))
+    samples = os.path.join(STUDIO_DIR, "samples")
+    lib = _slib()
+    if lib is not None:
+        lib.ensure_built()
+    avail = _ins.available(samples, FFMPEG)
+    _mine_words()
+    g = _comp.genre_of(genre_name) or "trap"
+    if project:                                                               # the per-beat Mixer: THIS beat, re-played
+        g = project["S"].genre
+        n_aud = 1
+    _CUR_GENRE["name"] = g
+    pf_ = _comp.user_prefs(g)
+    var = dict(project["var"]) if project else (dict(lib.next_variant(g, pf_), genre=g) if lib is not None else {})
+    _SLIB["variant"] = var
+    work = tempfile.mkdtemp(prefix="composed_")
+    try:
+        cands = []
+        for i in range(max(1, int(n_aud))):
+            _stop_point()
+            if project:
+                S, seed_ = project["S"], project["S"].seed
+            else:
+                seed_ = random.randint(1, 2147483647)
+                S = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=follow)
+            # MooNxShaDoOW 16 Dec: 'let the team pick which fits the work' - every audition plays a DIFFERENT kit + 808
+            # from the genre's pool, and the critic keeps the combination that sounds best for THIS beat
+            var_i = var if i == 0 or lib is None else dict(lib.next_variant(g, pf_), genre=g)
+            _stop_point()
+            out = _comp.render(S, samples, lib, var_i, FFMPEG)
+            _stop_point()
+            raw = os.path.join(work, f"take{i + 1}_mix.wav")
+            _sf_.write(raw, out["mix"], 44100, subtype="FLOAT")
+            stems = {}
+            for k_, key_ in (("drums", "drums"), ("bass", "bass"), ("melody", "harmony_all")):
+                p_ = os.path.join(work, f"take{i + 1}_{k_}.wav")
+                _sf_.write(p_, out[k_], 44100, subtype="FLOAT")
+                stems[key_] = p_
+            sc = None
+            if _cr is not None and n_aud > 1:
+                try:
+                    sc = _cr.audition_score(raw, None, FFMPEG, detail=True, anchors=_example_anchors().get(g) or [],
+                                            instruments=[v for v in out["used"].values()], avoid=[], composed=True)
+                except Exception as e:
+                    _warn(f"critic skipped a composed take ({str(e)[-60:]})")
+            cands.append({"score": (sc[0] if isinstance(sc, tuple) else sc), "S": S, "used": out["used"], "raw": raw, "stems": stems,
+                          "seed": seed_, "var": var_i})
+        best = max(cands, key=lambda c: c["score"] if c["score"] is not None else -1e9)
+        var = best.get("var") or var
+        _SLIB["variant"] = var
+        if len(cands) > 1:
+            _STAGE["auditions"] = {"n": len(cands), "scores": [round(c["score"], 3) if c["score"] is not None else 0.0 for c in cands],
+                                   "kept": cands.index(best) + 1}
+        _tmark("compose + play")
+        _stop_point()
+        S, raw = best["S"], best["raw"]
+        F_ = getattr(S, "feel", None) or {}                                   # his 'Sound & feel': the master's part of it
+        _ADAPT["no_fx"] = bool(_ADAPT.get("no_fx")) or F_.get("dj") == "off"
+        _ADAPT["hat_rolls"] = F_.get("hat_rolls")
+        try:
+            if not project:
+                _comp.remember(S)   # the next beat avoids this one's shape, layout, tempo, key and chords
+        except Exception:
+            pass
+        bpm_t = int(round(S.bpm))
+        key_txt = f"{_comp.NAMES[S.tonic]} {'minor' if S.key.endswith('m') else 'major'}"
+        h1, h2 = int(S.hook1), int(S.hook2)
+        part_ = _genre_file_part(g) or "Beat"
+        n_h_ = sum(1 for n_, _b, _n in S.sections if n_.startswith("hook"))
+        final_name = (f"{part_}_{bpm_t}BPM_{_short_key(key_txt)}"
+                      + (f"_Hook1@{h1}s_Hook2@{h2}s" if n_h_ >= 2 else (f"_Hook1@{h1}s" if n_h_ == 1 else "_NoHook")))
+        if project:                                                           # an edit: the original's name + _mix
+            final_name = re.sub(r"(_mix(_\d{6})?)+$", "", project["name"]) + "_mix"
+        final_mp3 = _unique_path(os.path.join(BEATS_DIR, f"{final_name}.mp3"))
+        final_name = os.path.splitext(os.path.basename(final_mp3))[0]
+        desc = _comp.describe(S, best["used"])
+        meta_args = _beat_tags(g, _short_key(key_txt), bpm_t, f"composed by the studio: {desc[:150]}")
+        rp = _genre_profile(g) or None
+        _TONE_REF.clear()
+        if rp:
+            _TONE_REF.update(rp, **{"for": raw})
+        tone = None
+        try:
+            # his own volumes (the Mixer) are final: the automatic tone fix would pull them back toward the genre
+            tone = None if getattr(S, "mix_used", None) else _tone_fix(raw, apply=False, ref=rp)   # per instrument (no mix EQ)
+        except Exception:
+            tone = None
+        tag_note = ""
+        if _rp is not None:   # MooNxShaDoOW's producer tag ("shadow", dry): ends right as verse 1 drops in, the melody ducks under it
+            try:
+                tg_, tgn_ = _rp.load_tag(samples)
+                if tg_ is not None:
+                    v1_ = next((b0_ * S.bar_s for n_, b0_, _ in S.sections if n_ == "verse1"), None)
+                    if v1_ and v1_ * 44100 > len(tg_) + 0.3 * 44100:
+                        st_ = _rp.place_tag(best["stems"]["harmony_all"], tg_, v1_ - 0.03)
+                        if st_ is not None:
+                            tag_note = f"producer tag '{tgn_}' at {_mmss(st_)}, ending as the beat drops ({_mmss(v1_)})"
+                            _STAGE["producer_tag"] = tag_note
+            except Exception as e:
+                _warn(f"producer tag skipped ({str(e)[-60:]})")
+        _ADAPT["hook_secs"] = [(b0_ * S.bar_s, (b0_ + nb_) * S.bar_s) for n_, b0_, nb_ in S.sections if n_.startswith("hook")]
+        _ADAPT["genre"], _ADAPT["bpm"] = S.genre, float(S.bpm)   # the master's hook move depends on the genre (smooth ones glide)
+        _PRE_STEMS[raw] = best["stems"]
+        _stop_point()
+        # his rule may leave one hook or none: no hook processing where there is no hook
+        stem_and_master(raw, final_mp3, meta_args, hooks=(h1, h2) if n_h_ >= 1 else None, bpm=bpm_t, tone=tone)
+        _tmark("mastering")
+        if KEEP_STEMS:                                                        # the user's setting (off by default)
+            try:
+                _STAGE["stems"] = _export_beat_stems(best["stems"], final_mp3)
+            except Exception as e:
+                _warn(f"stems not saved ({str(e)[-60:]})")
+        sd_ = os.path.join(work, "check_stems")   # the groove is measured on the real drum part, not the full mix
+        os.makedirs(sd_, exist_ok=True)
+        try:
+            shutil.copyfile(best["stems"]["drums"], os.path.join(sd_, "drums.wav"))
+        except Exception:
+            sd_ = ""
+        chk = _check(final_mp3, sd_)
+        dna_ = [(o_, r_.replace("genre DNA - ", "")) for o_, r_ in getattr(S, "checks", []) if r_.startswith("genre DNA")]
+        chk["dna"] = {"genre": g, "ok": sum(1 for o_, _ in dna_ if o_), "n": len(dna_),
+                      "missing": [r_ for o_, r_ in dna_ if not o_], "passed": [r_ for o_, r_ in dna_ if o_]}
+        if _cr is not None:
+            _cr._STATE["composed"] = True
+            _cr._STATE["quality_used"] = False
+            try:   # what the user set on purpose in the Mixer is judged as his choice, not a fault
+                _cr._STATE["user_choices"] = _comp.user_choices(S)
+                _cr._STATE["outside"] = [_pretty(x) for x in _comp.outside_instruments(S)]   # the drift note (19 Dec)
+            except Exception as e:
+                _cr._STATE["user_choices"] = {}
+                _cr._STATE["outside"] = []
+                _warn(f"Mixer choices not passed to the judge ({str(e)[-60:]})")
+        ev = _evaluate(final_mp3, chk, "beat", g, "")   # his Mixer choices stay with the judges until the team has listened
+        # MooNxShaDoOW 17 Dec: Head of Quality matched his ears best (+0.95) but composed beats never got one - now they do
+        for k_ in ("take_body_cl", "beat_body_cl", "control_body_cl", "aes_take", "aes_beat_path"):
+            _STAGE.pop(k_, None)   # those belong to AI takes (a stale value would fake a clarity loss)
+        try:
+            core_ = [d["name"] for d in (_genre_instruments(g) or [])][:6]
+            core_ = _in_lineup(core_, list((getattr(S, "inst", None) or {}).values()))[:4]   # only what this beat plays
+            sp_ = _specialists(final_mp3, "beat", ev, core=core_, genre=g)
+        except Exception as e:
+            sp_ = {}
+            _warn(f"specialists skipped ({str(e)[-60:]})")
+        finally:
+            if _cr is not None:
+                _cr._STATE.pop("user_choices", None)
+        _tmark("team listen")
+        req = {"genre": g, "prompt_tags": words, "bpm": bpm_t, "key": key_txt, "engine": "studio composer", "seed": best["seed"],
+               "producer_checks": [("OK  " if ok_ else "FIX ") + r_ for ok_, r_ in getattr(S, "checks", [])],
+               "producer_drum_moments": list(getattr(S, "moves", [])),
+               "sections": [(n_, round(b0_ * S.bar_s, 1), round(nb_ * S.bar_s, 1)) for n_, b0_, nb_ in S.sections]}
+        try:
+            _write_report(final_mp3, "beat", req, chk, ev, True, "composed")
+        except Exception as e:
+            _warn(f"report skipped ({str(e)[-60:]})")
+        hs_ = [(b0_ * S.bar_s, (b0_ + nb_) * S.bar_s) for n_, b0_, nb_ in S.sections if n_.startswith("hook")]
+        secs = hs_ if len(hs_) >= 2 or n_h_ < 2 else _hook_sections(h1, h2, bpm_t, float(chk.get("duration") or dur))[0]
+        ck_ = getattr(S, "checks", [])
+        tm_ = _STAGE.get("t_marks") or []
+        took = time.time() - t_start
+        fx_ = _STAGE.get("dj_fx")
+        lines = [f"file: {final_mp3}", f"length: {_mmss(chk.get('duration') or dur)}"] \
+            + ([f"hook 1: {_mmss(h1)} (start singing the hook here)"] if n_h_ >= 1 else ["hooks: none (your song rule)"]) \
+            + ([f"hook 2: {_mmss(h2)}"] if n_h_ >= 2 else []) \
+            + [f"hook {i_ + 3}: {_mmss(a_)}" for i_, (a_, _b) in enumerate(hs_[2:4])] \
+            + ([f"hook_sections: " + " and ".join(f"{_mmss(a_)}-{_mmss(b_)}" for a_, b_ in secs[:4])] if secs else []) + [
+                 f"composed: {desc}",
+                 f"genre DNA: {chk['dna']['ok']}/{chk['dna']['n']} {g} traits" + (" - missing: " + "; ".join(chk['dna']['missing']) if chk['dna']['missing'] else " (" + "; ".join(chk['dna']['passed'][:3]) + ")"),
+                 f"producer checks: {sum(1 for o_, _ in ck_ if o_)}/{len(ck_)} passed"
+                 + ("" if all(o_ for o_, _ in ck_) else " - to fix: " + "; ".join(r_ for o_, r_ in ck_ if not o_)),
+                 f"signature variant: {var.get('label', '-').replace('(variants rotate each beat)', '')}"
+                 + (f"(picked by the team: best of {len(cands)} kit + 808 combinations)" if len(cands) > 1 else ""),
+                 f"made in {int(took // 60)}:{int(took % 60):02d} (" + ", ".join(f"{tm_[i + 1][0]} {tm_[i + 1][1] - tm_[i][1]:.0f}s" for i in range(len(tm_) - 1)) + ")"]
+        if sp_.get("grade") is not None:
+            lines.insert(1, f"Head of Quality: {sp_['grade']:g}/10" + (f" - biggest fix: {sp_['fix']}" if sp_.get("fix") else " - nothing important left to fix"))
+        if ref_note:
+            lines.append(ref_note)
+        if tag_note:
+            lines.append(tag_note)
+        if fx_:
+            lines.append("DJ touches: " + ", ".join(fx_))
+        if getattr(S, "rules", None):
+            lines.append("your song rules: " + ", ".join(f"{k_} {v_}" for k_, v_ in S.rules.items()))
+        if getattr(S, "mix_used", None):
+            lines.append("your mixer: " + ", ".join(f"{k_} {v_ if v_ == 'muted' else ('%+g dB' % v_)}" for k_, v_ in S.mix_used.items()))
+        if project and project.get("note"):
+            lines.append(project["note"])
+        if getattr(S, "aim_note", ""):
+            lines.append(S.aim_note)   # the mix balance moved toward the genre's reference songs
+        if _STAGE.get("auditions"):
+            au = _STAGE["auditions"]
+            lines.append(f"auditioned {au['n']} compositions, kept #{au['kept']} (critic {', '.join(str(x) for x in au['scores'])})")
+        lines.append(_tc.short_line(chk))
+        try:   # the full session (team meeting, genre DNA, producer checks, critique) -> TXT + Word; the chat gets links
+            import genre_dna as _gd_
+            sd = os.path.join(LOG_DIR, "sessions")
+            os.makedirs(sd, exist_ok=True)
+            rp_file = os.path.join(sd, os.path.splitext(os.path.basename(final_mp3))[0] + ".txt")
+            body = ["=== STUDIO SESSION REPORT (New beat - composed by the studio, real instruments) ==="] + lines
+            body += ["", "THE GENRE DNA (the team's reference - genre_dna.py)", _gd_.guide_text(g),
+                     "  sources: " + ", ".join(_gd_.dna(g).get("sources") or [])]
+            body += ["", "THE PRODUCER'S KNOWLEDGE (composer.PRODUCER_KNOWLEDGE - every beat is built and checked against it)",
+                     _comp.PRODUCER_KNOWLEDGE]
+            body += ["", "PRODUCER CHECKS (structure + genre DNA)"] + [("  OK   " if o_ else "  FIX  ") + r_ for o_, r_ in ck_]
+            body += ["", "SECTIONS"] + [f"  {n_:8s} {_mmss(b0_ * S.bar_s)}  ({nb_ * S.bar_s:.0f}s)" for n_, b0_, nb_ in S.sections]
+            if sp_.get("lines"):
+                body += ["", "SPECIALISTS - Instrument Specialist, Reference Matcher, Head of Quality"] + ["  " + l_ for l_ in sp_["lines"]]
+            with open(rp_file, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(body) + "\n\n" + (_cr.format_critique(ev) if _cr is not None else _critique_line(ev)) + "\n")
+            uri = "file:///" + _uparse.quote(rp_file.replace("\\", "/"), safe=":/")
+            lines.append(f"Full team report: [{os.path.basename(rp_file)}]({uri})")
+            wl_ = _word_copy(rp_file)
+            if wl_:
+                lines.append(wl_)
+        except Exception as e:
+            _warn(f"session report skipped ({str(e)[-60:]})")
+        _save_project(final_name, S, var, sp_.get("grade"))
+        return {"file": final_mp3, "chk": chk, "ev": ev, "text": "\n".join(lines), "bpm": bpm_t, "key": key_txt}
+    finally:
+        for p_ in list(_PRE_STEMS):
+            if p_.startswith(work):
+                _PRE_STEMS.pop(p_, None)
+        shutil.rmtree(work, ignore_errors=True)
+        _ADAPT.clear()
+
+
+def generate_Instrumental_Track(
+    genre: str = "",
+    prompt_tags: str | list = "",
+    bpm: float | int | str | None = None,
+    musical_key: str = "",
+    duration_sec: int | float | str = 210,
+    seed: int | str | None = -1,
+    reference_audio_path: str = "",
+    melody_strength: float | int | str = 0.0,
+    inspiration_source: str = "",
+    takes: int | str = 1,
+    style: str | list = "",
+    instruments: str | list = "",
+    reference: str = "",
+    take_genres: str | list = "",
+    verse_bars: int | str = "",
+    quality: str = "",
+    auditions: int | str = "",
+    dj_fx: bool | str = True,
+    genre_guide: bool | str = True,
+) -> str:
+    """MODE 1 / MODE 2A. Generate ONE pure instrumental (no vocals). Saves the FINAL file itself as
+    <Genre>_<BPM>BPM_<Key>_Hook1@Xs_Hook2@Ys.mp3 in Desktop/beats - no renaming needed.
+    genre: short genre name for the file, e.g. 'GFunk', 'ArabicTrap' - ONLY if the user named a genre. If the user gave only a link/song ("make a beat like <link>"), leave genre and prompt_tags EMPTY: the tool identifies the song's genre itself. prompt_tags: ONLY instruments/style words the user actually said (no artist names). If the user named a genre, do NOT add "my style" genres (trap, slavic, arabic, rock...) - only add them when the user says "my style" or leaves the style open.
+    reference_audio_path: a local file, OR the user's YouTube link / '<Artist> - <Song>' directly - the tool downloads and analyzes it itself
+    (no need to call fetch_and_analyze_song first). Leave bpm and musical_key empty to take them from the reference.
+    melody_strength: 0 = from scratch; 0.72 (with a link) = Follow it closely: the beat plays the song's chord loop and
+    follows its layout - its melody is never copied. "follow it closely" / "lock it" / "same chords" = 0.72.
+    verse_bars: how many lines (bars) the user wants to write before each hook. "short verses" / "8 bar verses" /
+    "hook early" = 8; "hook first" / "start with the hook" = 0; "16 bar verses" = 16. Empty = standard (16 hip-hop, 8 other genres).
+    take_genres: when the user wants several beats in DIFFERENT genres ("3 beats: one rock, one trap, one jazz"),
+    ONE call with take_genres = ["Rock", "Trap", "Jazz"] - each take gets its own genre (takes = number of genres).
+    takes: 1 unless the user's CURRENT message asks for versions; 1-3 versions with different seeds in one call (each saved as its own file), so the user can keep the best.
+    quality: "best" ONLY when the user asks for best / high / max quality, "HQ" or "take your time" - the full model with
+    50 steps: cleaner and closer to the reference, about 3-5x slower. Empty = fast (default).
+    auditions: raw takes the studio tries before mixing, keeping the one the critic likes best (default 3 fast / 2 best
+    quality; 1 = no auditions, "quick"). dj_fx: false = no riser / impact / filter sweeps ("no effects")."""
+    _CUR_JOB.id = getattr(_CUR_JOB, "id", 0) or _JOB["id"]
+    _WARNINGS.clear()
+    _QUALITY["on"] = bool(re.search(r"(?i)best|high|max|hq|slow|full|quality", str(quality or "")))
+    if _QUALITY["on"] and not _quality_model():
+        _QUALITY["on"] = False
+        _warn(f"best quality needs the full model - double-click {os.path.join(STUDIO_DIR, 'add_best_quality.bat')} once; made it in fast mode")
+    _prune_cache()
+    prompt_tags = _first_filled(prompt_tags, instruments, style) or genre
+    reference_audio_path = _first_filled(reference_audio_path, reference)
+    tmp_files = []   # temp files of every take, removed at the end even after an error
+    try:
+        os.makedirs(BEATS_DIR, exist_ok=True)
+        tags_str = prompt_tags if isinstance(prompt_tags, str) else " ".join(map(str, prompt_tags))
+        # ---- THE STUDIO COMPOSES (default for its genres): real instruments, no AI audio. The AI engine is used only
+        # for genres the composer doesn't play yet, a note-locked remake of a song (Mode 2A) or "AI version".
+        comp_g = _comp.genre_of(f"{genre} {tags_str} {style if isinstance(style, str) else ''}") if _comp is not None else None
+        lock_ = bool(str(melody_strength).strip()) and float(melody_strength or 0) >= 0.58
+        want_ai = bool(re.search(r"(?i)\bai\b|ai version|old engine|ace[- ]?step", f"{quality} {tags_str}"))
+        # several genres in one request ('3 beats: drill, phonk, r&b'): each one composed too, when the composer plays all
+        # of them (MooNxShaDoOW 17 Dec: they went to the old AI engine - slower and not our instruments)
+        tg_comp = [g_c for g_c in ([_comp.genre_of(str(g_)) for g_ in (take_genres or [])] if _comp is not None else []) if g_c]
+        multi_c = len(tg_comp) >= 2
+        # MooNxShaDoOW 17 Dec, "ace out": the old AI engine is retired - EVERY beat is composed with the studio's real instruments
+        # 19 Dec: 'follow it closely' with a link = the song's chord loop + layout (never its melody) - no AI engine needed
+        retired_note = ("the old AI engine is retired - a link only gives the tempo and key, the melody is never copied"
+                        if (want_ai or (lock_ and not reference_audio_path)) else "")
+        if retired_note:
+            _warn(retired_note)
+        if not comp_g and not multi_c and len(tg_comp) == 1:
+            comp_g = tg_comp[0]
+        ref_src_, ref_title_ = "", ""
+        if reference_audio_path and _comp is not None:   # the linked song is downloaded ONCE for the genre + the measuring
+            _STAGE["pre_marks"] = [("start", time.time())]
+            try:
+                ref_src_ = resolve_audio(reference_audio_path)
+                ref_title_ = os.path.basename(str(reference_audio_path)) if ref_src_ else ""
+                if not ref_src_:
+                    ref_src_, ref_title_ = _download_yt_audio(_pick_query(reference_audio_path))
+                _STAGE["pre_marks"].append(("song download", time.time()))
+            except Exception as e:
+                ref_src_ = ""
+                _warn(f"the song couldn't be downloaded ({str(e)[-60:]})")
+        if not comp_g and not multi_c and reference_audio_path:
+            try:   # no genre named: the linked song's own genre, if the studio plays it
+                det_, _ln = _genre_from_song(ref_src_ or reference_audio_path, ref_title_ if ref_src_ else "")
+                if _STAGE.get("pre_marks"):
+                    _STAGE["pre_marks"].append(("song's genre", time.time()))
+                comp_g = _comp.genre_of(str(det_))
+            except Exception as e:
+                _warn(f"genre of the song not found ({str(e)[-60:]})")
+        if not comp_g and not multi_c:
+            comp_g = "hip hop"
+        if _comp is not None:
+            bpm_c = float(bpm) if bpm not in (None, "") else None
+            key_c = str(musical_key or "").strip()
+            ref_note = ""
+            follow_ = None
+            if reference_audio_path:   # a reference only MEASURES: tempo + key (never its notes) - copyright-safe
+                try:
+                    if ref_src_:
+                        src_, title_ = ref_src_, ref_title_
+                    else:
+                        q_ = _pick_query(reference_audio_path)
+                        src_, title_ = (resolve_audio(reference_audio_path), os.path.basename(str(reference_audio_path))) \
+                            if resolve_audio(reference_audio_path) else _download_yt_audio(q_)
+                    with GPU_LOCK:
+                        a_ = _build_clean_ref_and_analyze(src_)
+                    if _STAGE.get("pre_marks"):
+                        _STAGE["pre_marks"].append(("song measured", time.time()))
+                    bpm_c = bpm_c or float(a_["bpm"])
+                    key_c = key_c or str(a_["musical_key"])
+                    ref_note = f"reference: tempo {a_['bpm']} and key {a_['musical_key']} measured from '{title_}' - its notes are never used"
+                    if lock_ and _rc is not None:   # Follow it closely: its chord loop + where its parts fall (never the melody)
+                        try:
+                            with GPU_LOCK:
+                                follow_ = _rc.song_blueprint(_cached_split(src_), float(a_["bpm"]), str(a_["musical_key"]))
+                            got_ = [w_ for k_, w_ in (("prog", "its chord progression"), ("layout", "its song layout (where the verses and hooks fall)")) if follow_.get(k_)]
+                            ref_note += ("\nfollowing the song closely: " + " and ".join(got_) + " - the melody is the studio's own, never copied"
+                                         if got_ else "\nfollow it closely: the song's chords and layout weren't clear enough to follow - made it in its tempo and key")
+                            if _STAGE.get("pre_marks"):
+                                _STAGE["pre_marks"].append(("song's chords + layout", time.time()))
+                        except Exception as e:
+                            follow_ = None
+                            _warn(f"the song's chords and layout couldn't be read ({str(e)[-60:]}) - made it in its tempo and key")
+                except Exception as e:
+                    _warn(f"reference not measured ({str(e)[-60:]}) - used the genre's own tempo and key")
+            try:
+                vb_c = int(float(verse_bars)) if str(verse_bars).strip() else None
+            except ValueError:
+                vb_c = None
+            a_txt = str(auditions or "").strip().lower()
+            n_c = 1 if re.search(r"quick|fast|none|no\b|off", a_txt) else (max(1, min(4, int(float(a_txt)))) if re.match(r"^\d", a_txt) else COMPOSE_AUDITIONS)
+            no_fx_ = bool(re.search(r"^(false|0|no|off|none)$|\bno\b|without|plain|clean", str(dj_fx).strip().lower()))
+            words_ = f"{tags_str} {' '.join(map(str, instruments)) if isinstance(instruments, list) else instruments}"
+            outs = []
+            plan_g = tg_comp[:3] if multi_c else [comp_g] * max(1, min(3, int(float(takes)) if str(takes).strip() else 1))
+            for g_t in plan_g:
+                _stop_point()
+                with GPU_LOCK:
+                    len_r_ = (_comp.user_prefs(g_t).get("rules") or {}).get("length")   # his song length (the Mixer)
+                    res_ = _composed_beat(g_t, words_, bpm_c, key_c, vb_c, max(120, _clamp_dur(float(duration_sec) if str(duration_sec).strip() else float(len_r_ or 210))),
+                                          n_c, ref_note, no_fx_, follow=follow_)
+                ev_ = res_["ev"]
+                outs.append((f"genre: {g_t}\n" if multi_c else "") + res_["text"] + f"\nverdict: {ev_['verdict']} {ev_.get('score10', '?')}/10\n" + _critique_line(ev_))
+            head_ = (f"SUCCESS\nengine: the studio's composer + real instruments (no AI audio)\n"
+                     + (f"one beat per genre: {', '.join(plan_g)}\n" if multi_c else f"bpm: {res_['bpm']}\nmusical_key: {res_['key']}\n"))
+            return _finish(head_ + "\n".join(outs if len(outs) == 1 else [f"--- take {i + 1} ---\n{o}" for i, o in enumerate(outs)]))
+        tags_str = prompt_tags if isinstance(prompt_tags, str) else " ".join(map(str, prompt_tags))
+        genre_part = _name_part(genre, "", 24) if str(genre).strip() and len(str(genre)) <= 24 else ""
+        genre_part = genre_part or _guess_genre(f"{genre} {tags_str} {inspiration_source}") or "Beat"
+        strength = float(melody_strength) if str(melody_strength).strip() else 0.0
+        bpm_val = float(bpm) if bpm not in (None, "") else None
+        key_val = str(musical_key).strip()
+        dur = max(120, _clamp_dur(float(duration_sec) if str(duration_sec).strip() else 210))  # MooNxShaDoOW's 3:30 format
+        guide_ = None
+        _GUIDE.pop("novox", None)
+        if not reference_audio_path and str(genre_guide).lower() not in ("false", "0", "no", "off") and not take_genres:
+            try:   # no link: a real song of the genre guides the beat - the team replicates the genre's best
+                guide_ = _pick_genre_guide(f"{genre} {tags_str}", dur)
+            except Exception as e:
+                _warn(f"genre guide skipped ({str(e)[-60:]})")
+            if guide_:
+                reference_audio_path = guide_[1]
+                try:   # the guide WITHOUT its singer: a voice reworked into 'an instrument' warps the melody every second
+                    with GPU_LOCK:
+                        reference_audio_path = _guide_instrumental(guide_[1])
+                except Exception as e:
+                    _warn(f"guide's vocals not removed ({str(e)[-60:]}) - used the full song")
+                if strength <= 0.0:
+                    strength = GUIDE_STRENGTH
+                _RESEARCH.setdefault("notes", []).append(
+                    f"no link - guided by '{guide_[0]}' from the {guide_[2]} library (its sound and groove, not its notes; "
+                    "nothing to set - it's automatic)")
+        _GUIDE["on"] = bool(guide_)
+        _GUIDE["label"] = f"the {guide_[2]} guide song '{guide_[0]}'" if guide_ else ""
+        seed_val = _parse_seed(seed)
+
+        ref_title = ""
+        ref_path = resolve_audio(reference_audio_path)
+        ref_full, ref_mode = ref_path, ""
+        if reference_audio_path and not ref_path:
+            # A YouTube link or '<Artist> - <Song>' was given instead of a file: fetch + analyze it here.
+            q = _pick_query(reference_audio_path)
+            if not q:
+                return _finish("ERROR: reference_audio_path is not a file, link or song name: " + str(reference_audio_path))
+            src, ref_title = _download_yt_audio(q)
+            with GPU_LOCK:
+                a = _build_clean_ref_and_analyze(src)
+            ref_path = a["reference_audio_path"]
+            if strength <= 0.0:
+                strength = LINK_STRENGTH
+            ref_full = ref_path
+            if strength >= 0.7 and a.get("melody_ref"):
+                ref_path = a["melody_ref"]      # locked: follow the notes, let the genre decide the drums
+                ref_mode = "melody + chords + bass (original drums left out so the genre's own groove is used)"
+            if strength >= 0.58:   # syncing notes only works at the original tempo and key
+                if bpm_val and abs(bpm_val - a["bpm"]) > 2:
+                    _warn(f"bpm {bpm_val:g} replaced by the reference's {a['bpm']} so the notes stay in sync")
+                bpm_val, key_val = a["bpm"], a["musical_key"]
+            else:
+                bpm_val = bpm_val or a["bpm"]
+                key_val = key_val or a["musical_key"]
+        elif ref_path and "_pure_beat_ref" not in ref_path:
+            # Local song file: analyze it and use its clean (vocal-free) guide.
+            with GPU_LOCK:
+                a = _build_clean_ref_and_analyze(ref_path)
+            ref_path = a["reference_audio_path"]
+            ref_title = re.sub(r"(?i)\s*([\(\[]\s*\d{1,2}\s*[\)\]]|-\s*copy)\s*$", "",
+                               os.path.splitext(os.path.basename(str(reference_audio_path)))[0]).strip()   # 'Song (1).mp3' = 'Song'
+            if strength <= 0.0:
+                strength = LINK_STRENGTH
+            ref_full = ref_path
+            if strength >= 0.7 and a.get("melody_ref"):
+                ref_path = a["melody_ref"]      # locked: follow the notes, let the genre decide the drums
+                ref_mode = "melody + chords + bass (original drums left out so the genre's own groove is used)"
+            if strength >= 0.58:
+                if bpm_val and abs(bpm_val - a["bpm"]) > 2:
+                    _warn(f"bpm {bpm_val:g} replaced by the reference's {a['bpm']} so the notes stay in sync")
+                bpm_val, key_val = a["bpm"], a["musical_key"]
+            else:
+                bpm_val = bpm_val or a["bpm"]
+                key_val = key_val or a["musical_key"]
+        detected_line = ""
+        genre_guessed = False
+        if ref_path and not take_genres and not _genres_in_text(f"{genre} {tags_str}"):
+            det, how = _detect_genre(ref_title, ref_full, str(reference_audio_path or ""))   # + what the internet says
+            if det:
+                genre = det
+                genre_part = _genre_file_part(det) or genre_part
+                detected_line = f"detected_genre: {det} ({how})\n"
+                genre_guessed = True
+        bpm_val = bpm_val or _style_bpm(genre, prompt_tags)
+        key_val = key_val or random.choice(DEFAULT_KEYS)
+        bpm_int = int(round(bpm_val))
+        short_key = _short_key(key_val)
+        if ref_path and os.path.exists(str(ref_path)):
+            try:   # a guide shorter than the beat would cut the beat short (a cover follows its guide's length)
+                rl_ = float(librosa.get_duration(path=ref_path))
+                if rl_ < float(dur) - 3:
+                    ref_path = _extend_guide(ref_path, float(dur), float(bpm_val))
+                    tmp_files.append(ref_path)
+                    _RESEARCH.setdefault("notes", []).append(
+                        f"the guide song is {int(rl_) // 60}:{int(rl_) % 60:02d} - extended to {int(dur) // 60}:{int(dur) % 60:02d} "
+                        "(your 3:30 format) by continuing from its middle with a smooth crossfade")
+            except Exception as e:
+                _warn(f"couldn't extend the guide to {int(dur)}s ({str(e)[-60:]})")
+
+        n_takes = max(1, min(3, int(float(takes)) if str(takes).strip() else 1))
+        tag_text = prompt_tags if isinstance(prompt_tags, str) else ", ".join(map(str, prompt_tags))
+        tg = take_genres if isinstance(take_genres, list) else re.split(r"\s*(?:,|/|\band\b|;)\s*", str(take_genres or ""))
+        tg = [str(x).strip() for x in tg if str(x).strip()][:3]
+        if len(tg) >= 2:
+            n_takes = len(tg)
+        user_bpm = bool(bpm not in (None, "") or ref_path)
+        try:
+            vb = int(float(verse_bars)) if str(verse_bars).strip() else None
+        except ValueError:
+            vb = None
+
+        ref_family = ""
+        # only compare families when the USER named a genre - a genre found from the link itself IS the link's genre
+        if ref_path and strength >= 0.6 and not genre_guessed and (len(tg) >= 2 or _genres_in_text(f"{genre} {tags_str}")):
+            rg, _how = _detect_genre(ref_title, ref_full, str(reference_audio_path or ""))   # same sources as the first check
+            fam = {g["name"]: g["family"] for g in _gs.GENRES}
+            ref_family = fam.get(rg.split(" ")[0] if rg else "", "") or next((fam[n] for n in fam if rg.startswith(n)), "")
+        eased = []
+
+        def _take_strength(t):
+            """A different-family genre ('rock' from a hip-hop song) needs room: ease the note lock to 0.55
+            so the melody/chords stay but the new genre's sound comes through."""
+            if not ref_family or strength < 0.6:
+                return strength
+            g = tg[t] if len(tg) >= 2 else genre
+            fams = {_gs_fam(n) for n in _genres_in_text(str(g))}
+            if fams and ref_family not in fams:
+                if str(g) not in eased:
+                    eased.append(str(g))
+                return 0.55
+            return strength
+
+        def _double_time(g_name, tags_t, b):
+            """A song measured at 78 BPM in a genre that lives at 140-160 (drill, rage, trap) is the same groove
+            counted at half speed -> use 156 for the model and the file name (lyrics are still counted at 78)."""
+            prof = _style_match(f"{g_name} {tags_t}")
+            typical = [bb for _, bb, r, _f in prof if r]
+            if typical and b * 1.6 <= typical[0] and b * 2 <= 180:
+                return int(round(b * 2))
+            return b
+
+        def _take_style(t):
+            """(genre, tags, file-name part, bpm) for take t - its own genre when take_genres is used."""
+            if len(tg) < 2:
+                return genre, tag_text, genre_part, _double_time(genre, tag_text, bpm_int)
+            g = tg[t]
+            others = [o for o in tg if o.lower() != g.lower()]
+            tags_t = tag_text
+            for o in others + tg:   # drop the genre words; the take's own genre goes in front via the caption
+                tags_t = re.sub(rf"(?i)\b{re.escape(o)}\b", "", tags_t)
+            tags_t = re.sub(r"\s*,\s*(,\s*)+", ", ", tags_t).strip(" ,")
+            b = bpm_int if user_bpm else int(round(_style_bpm(g, tags_t)))
+            return g, tags_t, (_genre_file_part(g) or _name_part(g, "Beat", 24)), _double_time(g, tags_t, b)
+        use_a2a = bool(ref_path and strength > 0.0)
+        ref_prof = {}
+        _REF_CLAMP["note"] = ""
+        if ref_full and os.path.exists(ref_full):
+            try:
+                ref_prof = _release_safe(_tc.mix_profile(ref_full, FFMPEG))
+                _remember_release_curve(ref_full)
+            except Exception as e:
+                _warn(f"reference mix profile skipped ({str(e)[-60:]})")
+            if _cr is not None:
+                pass   # a linked song is a reference for THIS beat - not proof MooNxShaDoOW likes it (no taste learning)
+
+        def _ref_for_take(t):
+            """The reference's sound only guides takes in the reference's own genre family (not 'rock from a trap song')."""
+            return ref_prof if (ref_prof and _take_strength(t) == strength) else {}
+        results = []
+        _SLIB.pop("variant", None)   # a new beat gets its own signature-kit variant (all takes of it share one)
+        genre_hint = f"{genre} {tag_text}"   # includes a detected genre when the user gave only a link
+        remakes = {"left": 1 if _QUALITY["on"] else AUTO_REMAKE_MAX}   # best quality: at most 1 remake (GPU time/heat)
+
+        def _model_bpm(genre_t, tags_t, bpm_t):
+            """Hip-hop between 105 and 135 BPM is felt at HALF speed (trap at 123 = 61.5 half-time). Telling the
+            model '123' makes it drift into a house four-on-the-floor; tell it the half-time tempo instead."""
+            fams = {f for _, _, _, f in _style_match(f"{genre_t} {tags_t}")}
+            if "hiphop" in fams and "electronic" not in fams and 105 <= bpm_t <= 135:
+                return round(bpm_t / 2.0, 1)
+            return bpm_t
+
+        plan_text = [[]]
+        res_card = [""]
+
+        def make_one(t, retry=False, lock_boost=0.0):
+            res_card[0] = ""
+            _STAGE.clear()
+            _STAGE["t_start"] = time.time()
+            _STAGE["t_marks"] = [("start", time.time())]
+            _FIXES_PRE.clear()
+            if lock_boost:
+                _STAGE["lock_boost"] = lock_boost
+            genre_t, tags_t, part_t, bpm_t = _take_style(t)
+            stamp = time.strftime('%m%d_%H%M%S') + f"_{t}"
+            wav_raw = os.path.join(tempfile.gettempdir(), f"{part_t}_{stamp}_raw.wav")
+            mp3_tmp = os.path.join(tempfile.gettempdir(), f"{part_t}_{stamp}.mp3")
+            tmp_files.extend([wav_raw, mp3_tmp])
+            rp = _ref_for_take(t)
+            _CUR_GENRE["name"] = next(iter(_genres_in_text(genre_t)), "")
+            _RP_SRC["label"] = _GUIDE["label"] or "the link"
+            if not rp and _CUR_GENRE["name"]:
+                gp_ = _genre_profile(_CUR_GENRE["name"])
+                if gp_:   # no link: the genre's sweet spot (its reference songs) is the target
+                    rp = gp_
+                    n_refs = len(_good(_genre_lib().get(_CUR_GENRE["name"])))
+                    _RP_SRC["label"] = f"the {_CUR_GENRE['name']} sweet spot ({n_refs} reference song{'s' if n_refs != 1 else ''})"
+            lean = bool(rp and genre_guessed and len(tg) < 2 and _take_strength(t) >= 0.6)
+            rich_tags = _style_caption(genre_t, tags_t, rp, lean=lean)   # genre profile first + production target (the reference's sound)
+            if lean:
+                _STAGE["caption_mode"] = "lean (locked to the link; guessed genre's instrument words left out)"
+            _TONE_REF.clear()
+            if rp:
+                _TONE_REF.update(rp, **{"for": wav_raw})
+            m_bpm = _model_bpm(genre_t, tags_t, bpm_t)
+            if m_bpm != bpm_t:
+                rich_tags += f", half-time feel ({bpm_t} bpm counted double-time)"
+                _STAGE["model_bpm"] = m_bpm
+            th = _RESEARCH.get("thread")
+            if th is not None:
+                th.join(timeout=90)   # usually finished long ago - it ran during the download + analysis
+                _RESEARCH["thread"] = None
+                sr = _RESEARCH.get("song") or {}
+                named = _RESEARCH.get("named") or ""
+                same_lane = not named or genre_guessed or not sr.get("genre") or _gs_fam(named) == _gs_fam(sr.get("genre"))
+                if sr.get("instruments") and same_lane and len(tg) < 2:
+                    _RESEARCH["instr"] = sr["instruments"]
+                    rich_tags += ", " + ", ".join(sr["instruments"])   # the song's real instruments, into the prompt
+                    sr.setdefault("notes", []).append("-> the song's instruments go into the prompt")
+                elif sr.get("instruments"):
+                    sr.setdefault("notes", []).append(f"-> you asked for {named}, so the song's own instruments are left out")
+                rx_ = sr.get("remix") or {}
+                if rx_.get("found"):
+                    moves_, push_ = _remix_moves(rx_, float(bpm_t), genre_t, rp or {})
+                    if rx_.get("structure"):
+                        sr.setdefault("notes", []).append(_structure_note(rx_["structure"], "the original's"))
+                    if moves_:
+                        sr.setdefault("notes", []).append("what the remixer changed vs the original: " + "; ".join(moves_))
+                        _STAGE["remix_moves"] = {"moves": moves_, "push": push_}
+                    if push_:
+                        _RESEARCH["remix_push"] = push_
+                        rich_tags += ", " + ", ".join(push_)   # follow the remix's direction and take it a step further
+                        sr.setdefault("notes", []).append("-> we follow the remix's direction and push it further: " + ", ".join(push_))
+                    elif not moves_:
+                        sr.setdefault("notes", []).append("-> the remix keeps the original's sound; we aim at the remix and lift the quality")
+                st_ = sr.get("structure") or {}
+                if st_.get("verse1_lines") and 8 <= st_["verse1_lines"] <= 32 and vb is None:
+                    _RESEARCH["verse_lines"] = int(round(st_["verse1_lines"] / 4.0) * 4)
+                    sr.setdefault("notes", []).append(f"-> verse length follows the song: {_RESEARCH['verse_lines']} bars before the hook")
+                _RESEARCH["notes"] = list(sr.get("notes") or []) + list(_RESEARCH.get("notes") or [])
+            elif _RESEARCH.get("instr") or _RESEARCH.get("remix_push"):   # a 2nd take or a remake: same song, same plan
+                rich_tags += ", " + ", ".join((_RESEARCH.get("instr") or []) + (_RESEARCH.get("remix_push") or []))
+            # learn from itself: repeated complaints about this genre family change this take's settings
+            fam_t = _gs_fam(_genres_in_text(genre_t)[0]) if _genres_in_text(genre_t) else ""
+            fam_t = fam_t or next((f for _, _, _, f in _style_match(f"{genre_t} {tags_t}")), "")
+            _STAGE["family"] = fam_t
+            les, les_notes = _lessons_for(fam_t, bool(rp)) if fam_t else ({}, [])
+            _ADAPT.clear()
+            _ADAPT.update(les)
+            _ADAPT["no_fx"] = bool(re.search(r"^(false|0|no|off|none)$|\bno\b|without|plain|clean", str(dj_fx).strip().lower()))
+            if les.get("caption"):
+                rich_tags += ", " + ", ".join(les["caption"])
+            core_i = _genre_instruments(_CUR_GENRE["name"]) if not _RESEARCH.get("instr") else []
+            _STAGE["instr_core"] = core_i
+            add_i = _instr_prompt(core_i, f"{tags_t} {rich_tags}", k=3) if core_i else []   # 3 max: stacked parts smear a mix
+            if add_i:
+                # INSTRUMENT SPECIALIST: the signature instruments go RIGHT AFTER the genre - the engine weighs early words
+                # most, and a beat locked to a song otherwise drowns them (rock 12/15: guitar asked for last, never heard)
+                head_, _, rest_ = rich_tags.partition(", ")
+                rich_tags = head_ + ", " + ", ".join(add_i) + (", " + rest_ if rest_ else "")
+                _STAGE["instr_first"] = list(add_i)
+                if t == 0 and not retry:
+                    _RESEARCH.setdefault("notes", []).append(
+                        f"-> the {_CUR_GENRE['name']} palette (reference songs + producer guides): "
+                        + ", ".join(d["name"] for d in core_i))
+            rich_tags, gv_ = _add_groove(rich_tags, _CUR_GENRE["name"], after=1 + len(add_i))
+            if gv_:
+                _STAGE["groove"] = gv_
+            if les_notes:
+                _STAGE["lessons"] = les_notes
+                _FIXES_PRE.append("learned from earlier beats: " + "; ".join(les_notes))
+            full_prompt = f"{int(round(m_bpm))} bpm, {key_val}, {rich_tags}, instrumental"
+            take_seed = seed_val if (t == 0 and not retry) else random.randint(1, 2147483647)
+            lock_t = max(0.01, min(0.92, _take_strength(t) + lock_boost + les.get("lock_plus", 0.0)))
+            if _QUALITY["on"] and use_a2a and lock_t < 0.7:
+                # the guide is a compressed YouTube upload: follow its melody and groove, copy a bit less of its texture
+                # (gentle: de-smear, section repair and release EQ clean the rest - the beat must stay very similar)
+                lock_t = round(lock_t * 0.95, 3)
+                _STAGE["guide_eased"] = lock_t
+            my_job = getattr(_CUR_JOB, "id", 0)
+            def _gen(path, sd):
+                _checkpoint(my_job)
+                if use_a2a:
+                    return _generate_checked(path, sd, task="audio2audio", audio_duration=float(dur), prompt=full_prompt,
+                                             ref_audio_input=ref_path, ref_audio_strength=lock_t)
+                return _generate_checked(path, sd, task="text2music", audio_duration=float(dur), prompt=full_prompt)
+            a_txt = str(auditions or "").strip().lower()
+            user_set_takes = bool(a_txt)
+            try:
+                n_aud = 1 if re.search(r"quick|fast|none|no\b|off", a_txt) else int(float(a_txt)) if a_txt else None
+            except ValueError:
+                n_aud = None
+            if n_aud is None:
+                # lessons may add an audition only in fast mode (a best-quality take costs ~35 s each)
+                n_aud = 2 if _QUALITY["on"] else 2 + int(les.get("auditions_plus", 0))
+            if retry:
+                n_aud = 1   # a remake is already compared with the first try - no second round of auditions
+            n_aud = max(1, min(4, n_aud))
+            # ---- PRE-PRODUCTION MEETING: the team plans the beat before anything is generated
+            try:
+                plan, said = _preproduction(genre_t, tags_t, bpm_t, rp, ref_full if (use_a2a and _take_strength(t) == strength) else "",
+                                            vb, les_notes, n_aud, _ADAPT.get("no_fx"), _QUALITY["on"])
+            except Exception as e:
+                plan, said = {"caption": [], "adapt": {}}, []
+                _warn(f"team meeting skipped ({str(e)[-60:]})")
+            _ADAPT.update(plan.get("adapt") or {})
+            meet_vb = plan.get("verse_bars")
+            _STAGE["team_plan"] = [f"{r_}: {x_}" for r_, x_ in said]
+            plan_text[0] = said
+            with GPU_LOCK:
+                torch.cuda.empty_cache()
+                _tmark("research + plan")
+                take_seed = _gen(wav_raw, take_seed)
+                # auditions: like a producer, try a few ideas and keep the best one (judged BEFORE the slow mixing)
+                # never settle for a smeared take: keep auditioning (up to 4) until one is release-clean
+                max_takes = n_aud if (user_set_takes or retry) else (4 if _QUALITY["on"] else min(4, n_aud + 1))
+                if (n_aud > 1 or max_takes > 1) and _cr is not None:
+                    ref_a = ref_full if (use_a2a and _take_strength(t) == strength) else None
+                    try:
+                        bar = _cr.clarity_bar(ref_a, FFMPEG)
+                        anch_ = _example_anchors().get(_CUR_GENRE["name"]) or []
+                        ins_ = [d["name"] for d in (_STAGE.get("instr_core") or [])]
+                        avd_ = [] if _RESEARCH.get("instr") else _genre_avoid(_CUR_GENRE["name"])
+                        avd_ = [x for x in avd_ if x.split()[0].lower() not in f"{tags_t}".lower()]   # unless MooNxShaDoOW asked for it
+                        sc0, cl0 = _cr.audition_score(wav_raw, ref_a, FFMPEG, detail=True, anchors=anch_, instruments=ins_, avoid=avd_)
+                        tone_pen = []   # TONE: a take far from the target's brightness/weight loses a little (clarity still rules)
+                        p0 = _tone_penalty(wav_raw, rp)
+                        sc0 -= p0
+                        aes_pq = []
+                        if _aes_votes():   # the second ear votes: production quality (clean / smear / mix)
+                            try:
+                                pq0 = float(_aes_score([wav_raw])[wav_raw]["avg"]["PQ"])
+                                sc0 += AES_AUD_W * (pq0 - 6.5)
+                                aes_pq.append(round(pq0, 1))
+                            except Exception as e:
+                                _warn(f"second ear skipped ({str(e)[-60:]})")
+                        tone_pen.append(round(p0, 2))
+                        if cl0 is None:
+                            raise RuntimeError("the critic can't listen right now - no point making extra takes")
+                        scores, clars = [sc0], [cl0]
+                        best_i, best_seed = 0, take_seed
+                        seeds_aud = {}
+                        i = 1
+                        while i < n_aud or (clars[best_i] < bar and i < max_takes):
+                            # AUTO BEST QUALITY: two fast takes far under the clean bar -> the rest on the best-quality engine
+                            if (not _QUALITY["on"] and i >= 2 and max(clars) < bar - AUTO_HQ_GAP and not user_set_takes
+                                    and _quality_model()):
+                                _QUALITY["on"] = True
+                                max_takes = max(max_takes, i + 2)
+                                _STAGE["auto_hq"] = {"fast_best": round(max(clars), 2), "bar": round(bar, 2)}
+                                _FIXES_PRE.append(f"the fast takes stayed smeared (best clarity {max(clars):.2f}, bar {bar:.2f}) - "
+                                                  "switched the next auditions to the best-quality engine")
+                            alt = wav_raw[:-4] + f"_aud{i}.wav"
+                            tmp_files.append(alt)
+                            sd = _gen(alt, random.randint(1, 2147483647))
+                            sc_i, cl_i = _cr.audition_score(alt, ref_a, FFMPEG, detail=True, anchors=anch_, instruments=ins_, avoid=avd_)
+                            p_i = _tone_penalty(alt, rp)
+                            sc_i -= p_i
+                            if aes_pq:
+                                try:
+                                    pq_i = float(_aes_score([alt])[alt]["avg"]["PQ"])
+                                    sc_i += AES_AUD_W * (pq_i - 6.5)
+                                    aes_pq.append(round(pq_i, 1))
+                                except Exception:
+                                    aes_pq.append(None)
+                            tone_pen.append(round(p_i, 2))
+                            scores.append(sc_i); clars.append(cl_i if cl_i is not None else 0.0)
+                            # clean first: a take under the release-clean bar never beats one above it
+                            if (clars[-1] >= bar, scores[-1]) > (clars[best_i] >= bar, scores[best_i]):
+                                best_i, best_seed = i, sd
+                            seeds_aud[i] = sd
+                            i += 1
+                        if max(clars) < bar:   # none clean: the clearest takes first (drill 12/15 kept 0.35 over 0.66)
+                            near_ = [k for k in range(len(clars)) if clars[k] >= max(clars) - AUD_NEAR_CLARITY]
+                            pick_ = max(near_, key=lambda k: scores[k])
+                            if pick_ != best_i:
+                                best_i = pick_
+                                best_seed = take_seed if pick_ == 0 else seeds_aud.get(pick_, best_seed)
+                                _STAGE["aud_clear_pick"] = True
+                        if best_i:
+                            os.replace(wav_raw[:-4] + f"_aud{best_i}.wav", wav_raw)
+                            take_seed = best_seed
+                        n_done = len(scores)
+                        why = ("" if n_done <= n_aud else
+                               f" - kept going because the takes weren't release-clean (clarity bar {bar:.2f})")
+                        if any(tone_pen):
+                            _STAGE["tone_pen"] = tone_pen
+                        if aes_pq:
+                            _STAGE["aes_aud"] = aes_pq
+                        _STAGE["auditions"] = {"n": n_done, "scores": [round(x, 3) for x in scores],
+                                               "clarity": [round(x, 2) for x in clars], "kept": best_i + 1, "bar": round(bar, 2)}
+                        _FIXES_PRE.append(f"auditioned {n_done} takes and kept #{best_i + 1} (clarity {clars[best_i]:.2f}){why}")
+                    except _Cancelled:
+                        raise
+                    except Exception as e:
+                        _warn(f"auditions skipped ({str(e)[-80:]})")
+                _tmark("takes + auditions")
+                # ENGINEER: one smeared stretch in an otherwise clean take -> re-render only those bars, keep if cleaner
+                if _cr is not None and _engine_name().startswith("ACE-Step 1.5"):
+                    try:
+                        _checkpoint(my_job)
+                        _REF_FOR_BAR["path"] = ref_full if (use_a2a and _take_strength(t) == strength) else None
+                        _repaint_worst(wav_raw, full_prompt, bpm_t, float(dur))
+                    except _Cancelled:
+                        raise
+                    except Exception as e:
+                        _warn(f"section repair skipped ({str(e)[-80:]})")
+                # long intros (producer's take: 10 of 17 beats waited ~32 s) -> keep a 2-bar lead-in only
+                try:
+                    cut = _tc.intro_cut(wav_raw, _tc.felt_bpm(bpm_t), ffmpeg=FFMPEG)
+                    if cut > 1.0:
+                        trimmed = wav_raw[:-4] + "_trim.wav"
+                        subprocess.run([FFMPEG, "-y", "-v", "error", "-ss", f"{cut:.3f}", "-i", wav_raw,
+                                        "-af", "afade=t=in:d=0.03", "-c:a", "pcm_f32le", trimmed], check=True, capture_output=True)
+                        os.replace(trimmed, wav_raw)
+                        _STAGE["intro_cut_sec"] = round(cut, 1)
+                        _FIXES_PRE.append(f"shortened a {cut:.0f}s slow intro to a 2-bar lead-in")
+                except Exception as e:
+                    _warn(f"intro trim skipped ({str(e)[-60:]})")
+                # the beat's drop lands just before 30 s -> repeat a few build-up bars so Hook 1 sits ON the drop
+                try:
+                    ins, pad = _tc.hook_pad(wav_raw, bpm_t, _tc.felt_bpm(bpm_t))
+                    if pad > 0:
+                        padded = wav_raw[:-4] + "_pad.wav"
+                        fc = (f"[0:a]asplit=2[a][b];[a]atrim=0:{ins + pad:.4f},asetpts=N/SR/TB[p];"
+                              f"[b]atrim={ins:.4f},asetpts=N/SR/TB[q];[p][q]acrossfade=d=0.03:c1=tri:c2=tri[o]")
+                        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", wav_raw, "-filter_complex", fc, "-map", "[o]",
+                                        "-c:a", "pcm_f32le", padded], check=True, capture_output=True)
+                        os.replace(padded, wav_raw)
+                        trimmed = wav_raw[:-4] + "_trim.wav"   # keep the beat at its length (3:30): the end gives the time back
+                        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", wav_raw, "-t", f"{float(dur):.3f}", "-c:a", "pcm_f32le", trimmed],
+                                       check=True, capture_output=True)
+                        os.replace(trimmed, wav_raw)
+                        _STAGE["hook_pad"] = {"at": ins, "sec": pad}
+                        _FIXES_PRE.append(f"the drop came at {ins + pad + (240.0 / _tc.felt_bpm(bpm_t)):.0f}s (before the 30 s minimum) - "
+                                          f"added {pad:.0f}s of build-up so Hook 1 lands on it")
+                except Exception as e:
+                    _warn(f"hook padding skipped ({str(e)[-60:]})")
+                h1, h2 = _detect_hooks(wav_raw, bpm_t)
+                is_hh = "hiphop" in {f for _, _, _, f in _style_match(f"{genre_t} {tags_t}")}
+                felt = _tc.felt_bpm(bpm_t, is_hh)
+                # hooks are placed for SINGING: after the user's verse length, or a standard verse
+                # (16 lines hip-hop, 8 lines other genres), nudged onto a natural section start when one is near
+                v_len = vb if vb is not None else (_RESEARCH.get("verse_lines") or meet_vb or (16 if is_hh else 8))
+                if vb is None:   # no verse length asked for: keep Hook 1 by ~1:00 (A&R), never before 0:30 (MooNxShaDoOW's rule)
+                    bar_s = 240.0 / float(felt or 90)
+                    v_cap = max(8, int((56.0 / bar_s) // 4 * 4))
+                    if v_len > v_cap:
+                        _FIXES_PRE.append(f"A&R: {v_len}-bar verse would put Hook 1 after 1:00 -> {v_cap} bars")
+                        v_len = v_cap
+                intro_end = 0.0
+                try:
+                    h1, h2, intro_end = _tc.place_hooks(wav_raw, bpm_t, felt, max(0, min(32, v_len)), ffmpeg=FFMPEG,
+                                                        h1_max=None if vb is not None else 62.0)
+                except Exception as e:
+                    _warn(f"verse length not applied ({str(e)[-60:]})")
+                try:   # ARRANGER: the hook marker goes where the take's music really changes - the same test the critic uses
+                    h1, h2 = _place_hooks_on_sections(wav_raw, h1, h2, float(dur), h1_max=None if vb is not None else 62.0)
+                except Exception as e:
+                    _warn(f"arranger skipped ({str(e)[-60:]})")
+                final_name = f"{part_t}_{bpm_t}BPM_{short_key}_Hook1@{h1}s_Hook2@{h2}s"
+                final_mp3 = _unique_path(os.path.join(BEATS_DIR, f"{final_name}.mp3"))
+                final_name = os.path.splitext(os.path.basename(final_mp3))[0]
+                stems_folder = _stems_dir_for(final_name)
+                meta_args = _beat_tags(genre_t, short_key, bpm_t, rich_tags[:180])
+                _checkpoint(my_job)
+                tone = _tone_fix(wav_raw, apply=False, ref=rp or None)   # measured here, applied per stem (kick keeps its punch)
+                try:   # the take's stereo width sizes the master's widening (toward the reference's / genre's width)
+                    _STAGE["width_in"] = float(_tc.mix_profile(wav_raw, FFMPEG).get("width"))
+                except Exception:
+                    _STAGE.pop("width_in", None)
+                if rp and rp.get("width") is not None:
+                    _STAGE["width_target"] = float(rp["width"])
+                _fade_out(wav_raw, 8.0)                 # a clean, DJ-friendly ending instead of a hard cut
+                au_m = _STAGE.get("auditions") or {}
+                _STAGE.pop("take_body_cl", None)
+                try:   # the take's own clarity (its body) - measured on EVERY take, auditions or not (a remake has none)
+                    _STAGE["take_body_cl"] = _body_clarity(wav_raw, bpm_t, h1, keep_as="take")
+                except Exception:
+                    pass
+                cl_k = au_m["clarity"][au_m["kept"] - 1] if au_m.get("clarity") else _STAGE.get("take_body_cl")
+                bar_k = au_m["bar"] - 0.02 if au_m.get("bar") is not None else STEMLESS_MIN_CLARITY
+                if cl_k is not None and not _ADAPT.get("stemless"):
+                    clean_ = cl_k >= min(bar_k, STEMLESS_MIN_CLARITY)
+                    if clean_ and _sep_on() and _gs_fam(_CUR_GENRE.get("name") or "") in MELODIC_FAMILIES:
+                        try:   # BALANCE: a clean take can still bury its lead instruments under the drums
+                            if _balance_check(wav_raw, bpm_t, h1):
+                                clean_ = False   # rebuild from the parts with the lead raised (new separator + reverb remover)
+                        except Exception as e:
+                            _warn(f"balance check skipped ({str(e)[-60:]})")
+                    if clean_:   # clean already: don't rebuild it from separated instruments
+                        _ADAPT["stemless"] = True
+                        _STAGE["stemless_why"] = (f"the take is clean (clarity {cl_k:.2f}) - mastered straight "
+                                                  "from it, transparently (loudness, peaks, mono bass, width - no EQ across the "
+                                                  "instruments); separating and rebuilding them would only cost clarity")
+                _tmark("bar repairs + checks")
+                stem_and_master(wav_raw, mp3_tmp, meta_args, save_stems_to=stems_folder, hooks=(h1, h2), bpm=bpm_t, tone=tone)
+                _tmark("mastering")
+                secs, _ = _hook_sections(h1, h2, bpm_t, float(dur))
+            shutil.move(mp3_tmp, final_mp3)
+            _STAGE["hooks"] = {"hook1": h1, "hook2": h2, "sections": [[round(a, 1), round(b, 1)] for a, b in secs]}
+            chk = _check(final_mp3, stems_folder)
+            if rp and rp.get("bass") is not None:
+                chk["ref_bass"] = float(rp["bass"])
+            # ---- THE TEAM REVIEWS IT BEFORE DELIVERY and fixes what a mix can fix (re-master from the same take)
+            hint_in = f"{genre_t} {tags_t}" if len(tg) >= 2 else genre_hint
+            ref_in = ref_full if (use_a2a and _take_strength(t) == strength and not _GUIDE["on"]) else ""   # a guide isn't 'the link'
+            if _cr is not None:
+                _cr._STATE["quality_used"] = bool(_QUALITY["on"])
+                _cr._STATE["dj_fx"] = list(_STAGE.get("dj_fx") or [])
+                _cr._STATE["composed"] = bool(_ADAPT.get("composed"))
+            ev_t = _evaluate(final_mp3, chk, "beat", hint_in, ref_in)
+            _tmark("team listen")
+            try:   # choked notes: did the MIX cut instruments off (more than the raw take had)?
+                yt_, sr_c = _pcm(wav_raw, 22050); yf_, _ = _pcm(final_mp3, 22050)
+                n_take = len(_isolated(_choke_times(yt_, sr_c)))
+                env_ = _STAGE.get("bus_env") or ""
+                if env_:   # the same level moves the master made (pure gain) - a dip is arrangement, not a choke
+                    ctl_c = wav_raw[:-4] + "_chokectl.wav"
+                    try:
+                        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", wav_raw, "-af", env_, "-c:a", "pcm_f32le", ctl_c],
+                                       check=True, capture_output=True)
+                        yc_, _ = _pcm(ctl_c, 22050)
+                        n_take = max(n_take, len(_isolated(_choke_times(yc_, sr_c))))
+                    finally:
+                        if os.path.exists(ctl_c):
+                            os.remove(ctl_c)
+                n_beat = len(_isolated(_choke_times(yf_, sr_c)))
+                hs_ = [x for a_, b_ in (_hook_sections(h1, h2, bpm_t, float(dur))[0]) for x in (a_, b_)]
+                bar_c = 240.0 / float(bpm_t or 120)
+                beat_ts = [t for t in _isolated(_choke_times(yf_, sr_c))
+                           if not any(-bar_c - 0.3 <= t - x <= 0.3 for x in hs_)]   # pre-hook dips + hook edges
+                _STAGE["chokes"] = {"take": n_take, "beat": len(beat_ts), "beat_raw": n_beat}
+            except Exception:
+                _STAGE.pop("chokes", None)
+            try:   # clarity of the take vs the finished beat, measured on the same part (the body)
+                _STAGE["bpm_t"], _STAGE["h1"] = bpm_t, h1
+                if _STAGE.get("take_body_cl") is None:
+                    _STAGE["take_body_cl"] = _body_clarity(wav_raw, bpm_t, h1)
+                _STAGE["beat_body_cl"] = _body_clarity(final_mp3, bpm_t, h1, keep_as="beat")
+                if _STAGE["beat_body_cl"] is not None and _STAGE["take_body_cl"] is not None \
+                        and _STAGE["beat_body_cl"] < _STAGE["take_body_cl"] - 0.08:
+                    # CONTROL: the take made just as loud with pure gain (float WAV - nothing clipped, nothing else done).
+                    # If it scores as low as the master, the listening model is marking LOUDNESS, not real damage.
+                    ctl = wav_raw[:-4] + "_control.wav"
+                    try:
+                        lu_t = _tc.measure_master(wav_raw, FFMPEG).get("lufs")
+                        lu_b = chk.get("lufs")
+                        if lu_t is not None and lu_b is not None:
+                            env_ = _STAGE.get("bus_env") or ""   # same quieter verses as the master (pure gain)
+                            af_ = (env_ + "," if env_ else "") + f"volume={lu_b - lu_t:.2f}dB"
+                            if env_:   # level the control to the beat's loudness AFTER the verse dip
+                                tmp_ = ctl[:-4] + "_env.wav"
+                                subprocess.run([FFMPEG, "-y", "-v", "error", "-i", wav_raw, "-af", env_, "-c:a", "pcm_f32le", tmp_],
+                                               check=True, capture_output=True)
+                                lu_e = _tc.measure_master(tmp_, FFMPEG).get("lufs")
+                                os.remove(tmp_)
+                                if lu_e is not None:
+                                    af_ = env_ + f",volume={lu_b - lu_e:.2f}dB"
+                            subprocess.run([FFMPEG, "-y", "-v", "error", "-i", wav_raw, "-af", af_,
+                                            "-c:a", "pcm_f32le", ctl], check=True, capture_output=True)
+                            _STAGE["control_body_cl"] = _body_clarity(ctl, bpm_t, h1)
+                    except Exception as e:
+                        _warn(f"clarity control skipped ({str(e)[-60:]})")
+                    finally:
+                        if os.path.exists(ctl):
+                            os.remove(ctl)
+                if _aes_ready() and _STAGE["beat_body_cl"] is not None and _STAGE["take_body_cl"] is not None \
+                        and _STAGE["beat_body_cl"] < _STAGE["take_body_cl"] - 0.08:   # only when the clarity question is open
+                    try:   # the second ear on the take AND the beat: did the master really cost quality?
+                        r_ = _aes_score([wav_raw, final_mp3])
+                        _STAGE["aes_take"], _STAGE["aes_beat"] = r_[wav_raw]["avg"], r_[final_mp3]["avg"]
+                        _STAGE["aes_beat_path"] = (final_mp3, os.path.getmtime(final_mp3))
+                    except Exception as e:
+                        _warn(f"second ear skipped ({str(e)[-60:]})")
+                elif _aes_ready() and _STAGE.get("aes_take") is None:
+                    try:
+                        _STAGE["aes_take"] = _aes_score([wav_raw])[wav_raw]["avg"]
+                    except Exception as e:
+                        _warn(f"second ear skipped ({str(e)[-60:]})")
+            except Exception:
+                _STAGE.pop("take_body_cl", None); _STAGE.pop("beat_body_cl", None)
+            try:
+                _tmark("clarity + second ear")
+                rev, rev_notes = _team_revisions(ev_t, chk)
+                _checkpoint(my_job)
+                if rev and _STAGE.get("stemless") and set(rev) <= _CLEAN_MASTER_IGNORES:
+                    # a CLEAN take is mastered without any tone change across the mix (MooNxShaDoOW's rule), so these asks
+                    # can't change it: a re-master gave the identical beat every time (11% of re-masters won at all)
+                    _STAGE["review_skipped"] = sorted(rev)
+                    rev = {}
+                if rev and os.path.exists(wav_raw):
+                    before, fixes_before, adapt_before = _team_avg(ev_t), list(_FIXES), dict(_ADAPT)
+                    stage_keys_ = ("punch_layer", "desmear", "release_eq", "mix_tone_fix", "sat_808", "bass_tune", "dj_fx", "stemless", "instr_quality",
+                                   "gentle_master", "lift_plan", "width_narrowed", "bus_env", "arr_levels", "dereverb", "aes_beat", "aes_beat_path", "review_skipped",
+                                   "sample_drums", "sample_808", "sample_808_skipped", "sample_variant")
+                    stage_before = {k_: _STAGE.get(k_) for k_ in stage_keys_}
+                    for k_ in stage_keys_:   # the re-master records only what IT does
+                        _STAGE.pop(k_, None)
+                    _ADAPT.update(rev)
+                    mp3_rev = os.path.join(tempfile.gettempdir(), final_name + "_rev.mp3")   # same name pattern: BPM etc. readable
+                    tmp_files.append(mp3_rev)
+                    with GPU_LOCK:
+                        stem_and_master(wav_raw, mp3_rev, meta_args, hooks=(h1, h2), bpm=bpm_t, tone=tone)
+                    chk2 = _check(mp3_rev, "")
+                    if rp and rp.get("bass") is not None:
+                        chk2["ref_bass"] = float(rp["bass"])
+                    ev2 = _evaluate(mp3_rev, chk2, "beat", hint_in, ref_in)
+                    after = _team_avg(ev2)
+                    cl_b = (ev_t.get("aspects") or {}).get("clarity")
+                    cl_a = (ev2.get("aspects") or {}).get("clarity")
+                    better = (after > before + 0.05 and ev2.get("score", 0) >= ev_t.get("score", 0) - 0.05
+                              and (cl_a is None or cl_b is None or cl_a >= cl_b - REV_MAX_CLARITY_LOSS))
+                    if rev.get("stemless") and cl_a is not None and cl_b is not None:
+                        # the clarity fix: a clearly cleaner beat wins if the team and critic don't score it clearly lower
+                        better = better or (cl_a >= cl_b + 0.10 and after >= before - 0.3 and ev2.get("score", 0) >= ev_t.get("score", 0) - 0.05)
+                        # MooNxShaDoOW's rule - clear, top-tier sound first: a clearly cleaner master wins unless the team really hates it
+                        better = better or (cl_a >= cl_b + 0.12 and after >= before - 1.5 and ev2.get("verdict") != "BAD")
+                    if better:
+                        os.replace(mp3_rev, final_mp3)
+                        chk, ev_t = _check(final_mp3, stems_folder), ev2
+                        ev_t["name"] = os.path.basename(final_mp3)
+                        try:   # the DELIVERED mix's clarity - the report and the Head of Quality judge what MooNxShaDoOW gets
+                            _STAGE["beat_body_cl"] = _body_clarity(final_mp3, bpm_t, h1, keep_as="beat")
+                        except Exception:
+                            pass
+                        if rp and rp.get("bass") is not None:
+                            chk["ref_bass"] = float(rp["bass"])
+                    else:
+                        _FIXES[:] = fixes_before
+                        _ADAPT.clear(); _ADAPT.update(adapt_before)
+                        for k_, v_ in stage_before.items():   # the delivered (first) mix's facts, not the rejected one's
+                            if v_ is None:
+                                _STAGE.pop(k_, None)
+                            else:
+                                _STAGE[k_] = v_
+                    _STAGE["team_revision"] = {"changes": rev_notes, "team_before": round(before, 1), "team_after": round(after, 1), "kept": better,
+                                               "clarity": [round(cl_b, 2), round(cl_a, 2)] if (cl_a is not None and cl_b is not None) else None,
+                                               "critic_before": round(float(ev_t.get("score", 0) if not better else 0), 2),
+                                               "critic_dropped": (not better) and after > before + 0.05}
+                    _FIXES_PRE.append("team review before delivery: " + "; ".join(rev_notes) +
+                                      f" -> team {before:.1f} -> {after:.1f}/10, " + ("delivered the revised mix" if better else "the first mix was better, kept it"))
+            except _Cancelled:
+                raise
+            except Exception as e:
+                _warn(f"team revision skipped ({str(e)[-80:]})")
+            if os.path.exists(wav_raw):
+                os.remove(wav_raw)
+            _STAGE["seconds_total"] = round(time.time() - _STAGE.pop("t_start", time.time()), 1)
+            _drop_temp_stems(stems_folder)
+            all_fixes = list(dict.fromkeys(list(_FIXES_PRE) + list(_FIXES)))
+            fixes = ("auto-fixes: " + "; ".join(all_fixes) + "\n") if all_fixes else ""
+            try:
+                plan = _tc.lyrics_plan(h1, h2, felt, float(chk.get("duration") or dur), intro_end,
+                                       hook_len_sec=secs[0][1] - secs[0][0])
+            except Exception:
+                plan = ""
+            try:
+                _STAGE["instr_check"] = _instr_check(final_mp3, _STAGE.get("instr_core") or [])
+            except Exception:
+                pass
+            try:   # the specialists listen to the DELIVERED beat; the Head of Quality gives one grade + one fix
+                core_n = [d["name"] for d in (_STAGE.get("instr_core") or _genre_instruments(_CUR_GENRE["name"]) or [])][:3]
+                _specialists(final_mp3, "beat", ev_t, core=core_n, ref=ref_in, genre=_CUR_GENRE["name"])
+            except Exception as e:
+                _warn(f"specialists skipped ({str(e)[-60:]})")
+            try:
+                report = _session_report(plan_text[0] or [], ev_t, chk, h1, v_len, rp, n_aud, _ADAPT.get("no_fx"))
+                sd = os.path.join(LOG_DIR, "sessions")
+                os.makedirs(sd, exist_ok=True)
+                rp_file = os.path.join(sd, os.path.splitext(os.path.basename(final_mp3))[0] + ".txt")
+                with open(rp_file, "w", encoding="utf-8") as fh:
+                    fh.write(report + "\n" + (_cr.format_critique(ev_t) if _cr is not None else ""))
+                # compact card for the chat (small context); everything else lives in the report file
+                pnl = ev_t.get("panel") or []
+                card = []
+                hq_ = ev_t.get("specialists") or {}
+                if hq_.get("grade") is not None:
+                    card.append(f"Head of Quality: {hq_['grade']:g}/10" + (f" - biggest fix: {hq_['fix']}" if hq_.get("fix") else ""))
+                if ev_t.get("ref_similarity") is not None:   # Mode 1 from a reference: how close it sounds, in %
+                    card.append(f"Similarity to the reference: {ev_t['ref_similarity']}% (0% = an unrelated song, 100% = the song itself)")
+                song = (_RESEARCH.get("song") or {}).get("notes") or []
+                if song:
+                    card.append("Researcher: " + song[0])
+                if pnl:
+                    card.append(f"TEAM {_team_avg(ev_t):.1f}/10 - " + " | ".join(f"{p_[0]} {p_[1]}" for p_ in pnl))
+                    vd = _cr._team_verdict(pnl) if _cr is not None else ""
+                    if "Next step" in vd:
+                        card.append(vd[vd.index("Next step"):].split(". Other suggestions")[0])
+                tr_ = _STAGE.get("team_revision")
+                if tr_:
+                    card.append(f"Team review: {len(tr_['changes'])} fix(es), {tr_['team_before']} -> {tr_['team_after']} - "
+                                + ("revised mix delivered" if tr_["kept"] else "first mix kept (critic's score dropped)" if tr_.get("critic_dropped") else "first mix kept"))
+                uri = "file:///" + _uparse.quote(rp_file.replace("\\", "/"), safe=":/")
+                card.append(f"Full team report: [{os.path.basename(rp_file)}]({uri})")
+                wl_ = _word_copy(rp_file)
+                if wl_:
+                    card.append(wl_)
+                res_card[0] = "\n".join(card)
+            except Exception as e:
+                report = ""
+                _warn(f"session report skipped ({str(e)[-60:]})")
+            return {"file": final_mp3, "chk": chk, "ev": ev_t, "genre": genre_t, "bpm": bpm_t, "report": report, "card": res_card[0], "text": fixes + (f"genre: {genre_t}\n" if len(tg) >= 2 else "") + f"file: {final_mp3}\nlength: {_mmss(chk.get('duration') or dur)}\nhook 1: {_mmss(h1)} (start singing the hook here)\nhook 2: {_mmss(h2)}\nhook_sections: {_mmss(secs[0][0])}-{_mmss(secs[0][1])} and {_mmss(secs[1][0])}-{_mmss(secs[1][1])} (fuller, brighter, wider; drums drop out for 2 beats right before each)\n" + (f"lyrics_plan: {plan}\n" if plan else "") + f"seed: {take_seed}\n" + (f"stems: {stems_folder}\n" if KEEP_STEMS else "") + _tc.short_line(chk)}
+
+        for t in range(n_takes):
+            _stop_point()
+            res = make_one(t)
+            g_t, tags_t, _, _ = _take_style(t)
+            hint_t = f"{g_t} {tags_t}" if len(tg) >= 2 else genre_hint
+            ev = res.get("ev") or _evaluate(res["file"], res["chk"], "beat", hint_t, ref_full if (use_a2a and _take_strength(t) == strength) else "")
+            req = {"genre": g_t, "prompt_tags": tags_t, "bpm": res.get("bpm", bpm_int), "key": key_val, "reference": ref_title,
+                   "melody_strength": strength, "detected": detected_line.strip(), "take": t + 1}
+            stage1, fixes1 = dict(_STAGE), list(_FIXES)
+            note = ""
+            if ev["verdict"] == "BAD" and remakes["left"] > 0:
+                remakes["left"] -= 1
+                # remake strategy depends on WHAT was wrong: a wrong vibe/groove with a reference song means the
+                # beat drifted from the original -> follow it more closely; anything else -> just a new seed
+                tags_bad = {tg_ for tg_, _ in ev["problems"]}
+                boost = 0.13 if (use_a2a and "vibe" in tags_bad and _take_strength(t) >= 0.6) else 0.0
+                res2 = make_one(t, retry=True, lock_boost=boost)
+                ev2 = res2.get("ev") or _evaluate(res2["file"], res2["chk"], "beat", hint_t, ref_full if (use_a2a and _take_strength(t) == strength) else "")
+                first_issue = ev["problems"][0][1].split(" - ")[0] if ev["problems"] else "bad"
+                keep2 = ev2["score"] > ev["score"]
+                _write_report(res2["file"], "beat", dict(req, retry=True), res2["chk"], ev2, keep2)
+                _STAGE.clear(); _STAGE.update(stage1); _FIXES[:] = fixes1
+                _write_report(res["file"], "beat", req, res["chk"], ev, not keep2, "first try")
+                if keep2:
+                    os.remove(res["file"])
+                    clean = re.sub(r"_\d{6}(\.mp3)$", r"\1", res2["file"])
+                    if clean != res2["file"] and not os.path.exists(clean):
+                        os.replace(res2["file"], clean)
+                        res2["text"] = res2["text"].replace(res2["file"], clean)
+                        res2["file"] = clean
+                        ev2["name"] = os.path.basename(clean)
+                    res, ev = res2, ev2
+                    note = (f"\nauto-remade: the first try was BAD ({first_issue}); this remake scored better"
+                            + (f" (followed the original more closely: lock {min(0.92, _take_strength(t) + boost):.2f})" if boost else ""))
+                else:
+                    os.remove(res2["file"])
+                    note = f"\nauto-remade once ({first_issue}); the remake was not better, kept the first"
+            else:
+                _write_report(res["file"], "beat", req, res["chk"], ev, True)
+            # compact reply for the chat model (small context): facts + the report; the long critique lives in the report file
+            short = res["text"].split("\nseed:")[0] if res.get("report") else res["text"] + "\n" + _critique_line(ev)
+            short = re.sub(r"^auto-fixes:[^\n]*\n", "", short) if res.get("report") else short
+            results.append((ev["score"], short + f"\nverdict: {ev['verdict']} {ev.get('score10', '?')}/10" + note
+                            + ("\n" + res.get("card", "") if res.get("card") else "")))
+        head = "SUCCESS\n" + (f"reference_title: {ref_title}\nmelody_strength: {strength}\n" if ref_title else "")
+        if ref_mode:
+            head += f"locked_to: {ref_mode}\n"
+        if eased:
+            head += (f"note_lock_eased: {', '.join(eased)} used 0.55 instead of {strength} - that genre is far from the reference's, "
+                     f"so the melody stays but the new genre's sound can come through\n")
+        head_bpm = _take_style(0)[3] if len(tg) < 2 else bpm_int   # double-time aware (e.g. 156, not 78)
+        eng = _engine_name() + (f" - BEST QUALITY ({_quality_model()}, {QUALITY_STEPS} steps)" if _QUALITY["on"] else " - fast (turbo, 8 steps)")
+        head += detected_line + f"bpm: {head_bpm}\nmusical_key: {key_val}\nengine: {eng}\n"
+        if n_takes == 1:
+            return _finish(head + results[0][1])
+        best = max(range(n_takes), key=lambda i: results[i][0])
+        head += (f"BEST TAKE (tell the user to listen to this one first): take {best + 1}\n" if len(tg) < 2 else
+                 f"one take per genre: {', '.join(tg)} (highest critique score: take {best + 1})\n")
+        return _finish(head + "\n".join(f"--- take {i + 1}{' (BEST)' if i == best else ''} ---\n{r[1]}" for i, r in enumerate(results)))
+    except _Cancelled:
+        return "STOPPED: the beat was stopped (temp files cleaned up)."
+    except Exception as e:
+        return _finish(f"ERROR: {e}\n{traceback.format_exc()[-600:]}")
+    finally:
+        _QUALITY["on"] = False   # never leaks into the next request
+        _ADAPT.clear()
+        for p in tmp_files:
+            if p and os.path.exists(p):
+                try: os.remove(p)
+                except OSError: pass
+
+
+# ================================================================ THE MIXER (18 Dec, MooNxShaDoOW: "advanced customisation for
+# experts" - every beat can be re-played with other volumes, other instruments or a new melody for one part; every genre
+# keeps the user's own instruments, volumes and song rules in logs/mixer.json; ours stay the default)
+PROJECTS_DIR = os.path.join(LOG_DIR, "projects")
+PREVIEW_DIR = os.path.join(LOG_DIR, "previews")
+_NOT_MELODIC = set(getattr(_comp, "BASS_SOUNDS", ())) | {"reese", "moog_bass", "cowbell808"}
+
+
+def _save_project(name: str, S, var: dict, grade=None) -> None:
+    """Everything that re-plays this beat (its notes, sounds, form, kit + 808) - the per-beat Mixer opens it."""
+    try:
+        import pickle
+        os.makedirs(PROJECTS_DIR, exist_ok=True)
+        tmp = os.path.join(PROJECTS_DIR, name + ".pkl.tmp")
+        with open(tmp, "wb") as fh:
+            pickle.dump({"v": 1, "S": S, "var": dict(var or {}), "grade": grade, "t": time.time()}, fh)
+        os.replace(tmp, os.path.join(PROJECTS_DIR, name + ".pkl"))
+    except Exception as e:
+        _warn(f"the Mixer can't edit this beat later ({str(e)[-60:]})")
+
+
+def _load_project(beat: str):
+    import pickle
+    p = os.path.join(PROJECTS_DIR, os.path.splitext(os.path.basename(str(beat)))[0] + ".pkl")
+    if not os.path.isfile(p):
+        return None
+    try:
+        with open(p, "rb") as fh:
+            return pickle.load(fh)
+    except Exception:
+        return None
+
+
+def _mine_words() -> dict:
+    """The user's own sounds (id -> his name), and the composer learns their names as words he can type."""
+    try:
+        m_ = _ins.mine(os.path.join(STUDIO_DIR, "samples")) if _ins is not None else {}
+    except Exception:
+        m_ = {}
+    if _comp is not None:
+        _comp.MINE_WORDS = {str(v).lower(): k for k, v in m_.items() if str(v).strip()}
+    return m_
+
+
+def _pretty(inst: str) -> str:
+    if str(inst).startswith("my_"):
+        return _mine_words().get(inst) or str(inst)[3:].replace("_", " ")
+    try:
+        import genre_instruments as _gi_
+        return _gi_.NAMES.get(inst) or str(inst).replace("_", " ")
+    except Exception:
+        return str(inst).replace("_", " ")
+
+
+def mixer_choices() -> dict:
+    """What the Mixer can offer on THIS PC: melodic instruments, basses, drum kits, 808s (id + readable name)."""
+    samples = os.path.join(STUDIO_DIR, "samples")
+    avail = sorted(_ins.available(samples, FFMPEG)) if _ins is not None else []
+    lib = _slib()
+    mel = [x for x in avail if x not in _NOT_MELODIC]
+    bass = ["808"] + [x for x in getattr(_comp, "BASS_SOUNDS", ()) if x != "808" and x in avail]
+    try:
+        import genre_instruments as gi_
+        fam_, feel_ = gi_.family_of, gi_.FEEL.get
+    except Exception:
+        fam_, feel_ = (lambda x: "Yours"), (lambda x, d="": d)
+    return {"melodic": [{"id": x, "name": _pretty(x), "fam": fam_(x), "feel": feel_(x, "")} for x in mel],
+            "bass": [{"id": x, "name": "808" if x == "808" else _pretty(x)} for x in bass],
+            "kit": [{"id": x, "name": x.replace("_", " ")} for x in (lib.kits() if lib is not None else [])],
+            "808": [{"id": x, "name": x.replace("_", " ")} for x in (lib.flavours808() if lib is not None else [])]}
+
+
+def mixer_defaults(genre: str) -> dict:
+    """The studio's OWN choices for a genre (what 'Restore our defaults' goes back to) - shown next to his."""
+    g = _comp.genre_of(genre) or "trap"
+    P_, D_ = _comp.GENRES[g], _comp.GD.dna(g)
+    FALL = {"double": ["strings", "choir", "organ_soft", "synth_pad", "epiano_soft"], "arp": ["pluck", "bell", "glock", "harp", "epiano_bell", "xylo"]}
+    out = {"chords": list(D_.get("chords_pref") or P_["chords"]), "lead": list(D_.get("lead_pref") or P_["lead"]),
+           "counter": list(P_["counter"]), "pad": list(P_["pad"]), "double": list(D_.get("double_pref") or FALL["double"]),
+           "arp": list(D_.get("arp_pref") or FALL["arp"]), "bass": [P_["bass"]]}
+    if D_.get("lead_force"):
+        out["lead"] = [D_["lead_force"]] + [x for x in out["lead"] if x != D_["lead_force"]]
+    lib = _slib()
+    try:
+        pool = ((lib.signature().get("pools") or {}).get(lib._key(g)) or {}) if lib is not None else {}
+        out["kit"], out["808"] = list(pool.get("kit") or []), list(pool.get("808") or [])
+    except Exception:
+        out["kit"], out["808"] = [], []
+    long_ = P_["half"] or P_["drums"] in ("boombap", "hiphop", "gfunk", "lofi")   # composer._form: who gets 16-bar verses
+    form = {"bpm": list(D_["bpm"]), "verse_bars": [8, 16 if long_ else 12], "length": 210, "hooks": [2, 3],
+            "intro": "on", "outro": "on", "bridge": "sometimes", "key": "changes"}   # what 'Default' means (shown in the Mixer)
+    return {"genre": g, "inst": out, "rules": form, "feel": _comp.feel_defaults(g), "own": _comp.genre_own(g)}
+
+
+def mixer_settings(update: dict = None, reset: str = "") -> dict:
+    """Read / change the user's own Mixer file. reset='all' or a genre name = back to the studio's defaults there."""
+    f = _comp.prefs_file()
+    try:
+        with open(f, encoding="utf-8") as fh:
+            d = _json.load(fh)
+    except Exception:
+        d = {}
+    d.setdefault("genres", {})
+    if reset:
+        if reset == "all":
+            d = {"genres": {}}
+        else:
+            d["genres"].pop(_comp.genre_of(reset) or reset, None)
+            if d.get("_name"):
+                d["_changed"] = True
+    if update:
+        if d.get("_name"):
+            d["_changed"] = True   # loaded from a saved file, then edited: the Mixer shows 'name (changed)'
+        g = update.get("genre") or "all"
+        tgt = d.setdefault("all", {}) if g == "all" else d["genres"].setdefault(_comp.genre_of(g) or g, {})
+        for k in ("inst", "volume", "mute", "rules", "feel"):
+            if k in update:
+                tgt[k] = update[k]
+        for k in [k for k, v in tgt.items() if v in ({}, [], None)]:
+            tgt.pop(k)
+    if reset or update:
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f + ".tmp", "w", encoding="utf-8") as fh:
+            _json.dump(d, fh, indent=1, ensure_ascii=False)
+        os.replace(f + ".tmp", f)
+    return d
+
+
+# ---- SAVED MIXER SETTINGS (MooNxShaDoOW 19 Dec): named files in <beats folder>\Mixer Settings - load them in the Mixer,
+# share them like beats (send the .json, the other person drops it into his folder or uses Import). The studio's own
+# defaults are built in (no file): 'Studio defaults' in the list.
+MIXER_FOLDER = "Mixer Settings"
+MIXER_FILE_KIND = "MooNxShaDoOW's Beat Lab - Mixer settings"
+
+
+def _mx_dir() -> str:
+    return os.path.join(BEATS_DIR, MIXER_FOLDER)
+
+
+def _mx_name(name) -> str:
+    n = re.sub(r"[^\w\- ]", "", str(name or ""), flags=re.UNICODE).strip()
+    return re.sub(r"\s+", " ", n)[:40]
+
+
+def _mx_write(path: str, d: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        _json.dump(d, fh, indent=1, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+
+
+def _mx_read(path: str):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = fh.read(300_000)
+        d = _json.loads(raw)
+    except Exception:
+        return None
+    if not isinstance(d, dict) or not (isinstance(d.get("genres"), dict) or isinstance(d.get("all"), dict)):
+        return None
+    return d
+
+
+def _mx_my_ids(body: dict) -> list:
+    """The user's own sounds a settings body uses (my_... ids, in every genre and role)."""
+    out = []
+    for sec in [body.get("all") or {}] + list((body.get("genres") or {}).values()):
+        for w in ((sec or {}).get("inst") or {}).values():
+            out += [k for k in (w or {}) if str(k).startswith("my_") and k not in out]
+    return out
+
+
+def _mx_share_sounds(body: dict) -> dict:
+    """19 Dec: what a SAVED/shared settings file says about his own sounds - a Sound-editor sound travels as its recipe
+    (no audio: the friend's studio rebuilds it from its own sounds); an imported sound travels as its NAME only."""
+    import my_sounds as ms_
+    have = ms_.load(os.path.join(STUDIO_DIR, "samples"))["sounds"]
+    out = {}
+    for sid in _mx_my_ids(body):
+        s = have.get(sid)
+        if not s:
+            continue
+        out[sid] = ({"name": s.get("name", sid), "type": "variant", "base": s.get("base", ""), "recipe": s.get("recipe") or {}}
+                    if s.get("type") == "variant" else {"name": s.get("name", sid), "type": "import"})
+    return out
+
+
+def _mx_take_sounds(body: dict, shared: dict) -> tuple:
+    """A friend's settings file, on THIS PC: his recipes become sounds here, his imported sounds are matched by name
+    to one of ours; the rest is missing (those parts play the genre's own sound). -> (body, rebuilt, missing)"""
+    import my_sounds as ms_
+    samples = os.path.join(STUDIO_DIR, "samples")
+    mine = ms_.load(samples)["sounds"]
+    by_name = {str(v.get("name", "")).strip().lower(): k for k, v in mine.items()}
+    remap, rebuilt, missing = {}, [], []
+    for sid in _mx_my_ids(body):
+        s = shared.get(sid) if isinstance(shared, dict) else None
+        nm = str((s or {}).get("name") or sid[3:].replace("_", " "))[:40]
+        base_ok_ = _ins is not None and _ins.get(str((s or {}).get("base", "")), samples, FFMPEG) is not None
+        if s and s.get("type") == "variant" and not str(s.get("base", "")).startswith("my_") and base_ok_:
+            same = by_name.get(nm.lower())
+            if same and mine[same].get("type") == "variant" and mine[same].get("base") == s.get("base") \
+                    and mine[same].get("recipe") == ms_.clean_recipe(s.get("recipe")):
+                remap[sid] = same
+            else:
+                r = ms_.save_variant(samples, str(s.get("base")), nm, s.get("recipe") or {})
+                if r.get("ok"):
+                    remap[sid] = r["id"]
+                    rebuilt.append(nm)
+                    by_name[nm.lower()] = r["id"]
+        elif nm.lower() in by_name and _ins is not None and _ins.get(by_name[nm.lower()], samples, FFMPEG) is not None:
+            remap[sid] = by_name[nm.lower()]                                  # he has a sound of the same name
+        else:
+            missing.append(nm)
+    for sec in [body.get("all") or {}] + list((body.get("genres") or {}).values()):
+        for role, w in list(((sec or {}).get("inst") or {}).items()):
+            sec["inst"][role] = {remap.get(k, k): v for k, v in w.items()}
+    return body, rebuilt, missing
+
+
+def mixer_presets(action: str = "list", name: str = "", text: str = "", by: str = "") -> dict:
+    """list | save <name> | load <name> | default | undo | import <text> (a shared file's contents) | reveal <name>."""
+    folder, live = _mx_dir(), _comp.prefs_file()
+    prev = os.path.join(os.path.dirname(live), "mixer_previous.json")
+    nm = _mx_name(name)
+    cur = mixer_settings()
+    rebuilt_, missing_ = [], []
+
+    def keep_previous():
+        _mx_write(prev, cur)
+    if action == "save":
+        if not nm:
+            return {"ok": False, "why": "give the settings a name"}
+        body = _comp.clean_settings(cur)
+        extra_ = {}
+        try:
+            snd_ = _mx_share_sounds(body)
+            if snd_:
+                extra_["my_sounds"] = snd_
+        except Exception:
+            pass
+        _mx_write(os.path.join(folder, nm + ".json"), {"kind": MIXER_FILE_KIND, "version": 1, "name": nm,
+                                                       "made_by": str(by or "")[:40], **body, **extra_})
+        cur.update({"_name": nm, "_changed": False})
+        _mx_write(live, cur)
+    elif action == "load":
+        d = _mx_read(os.path.join(folder, nm + ".json")) if nm else None
+        if d is None:
+            return {"ok": False, "why": "that settings file is missing or isn't Mixer settings"}
+        keep_previous()
+        _mx_write(live, {**_comp.clean_settings(d), "_name": nm, "_changed": False})
+    elif action == "default":
+        keep_previous()
+        _mx_write(live, {"genres": {}})
+    elif action == "undo":
+        d = _mx_read(prev) if os.path.isfile(prev) else None
+        if d is None:
+            return {"ok": False, "why": "nothing to undo"}
+        _mx_write(live, d)
+        try:
+            os.replace(prev, prev + ".used")
+        except Exception:
+            pass
+    elif action == "import":
+        try:
+            d = _json.loads(str(text)[:300_000])
+        except Exception:
+            d = None
+        if not isinstance(d, dict) or not (isinstance(d.get("genres"), dict) or isinstance(d.get("all"), dict)):
+            return {"ok": False, "why": "that file isn't Mixer settings"}
+        body = _comp.clean_settings(d)
+        try:
+            body, rebuilt_, missing_ = _mx_take_sounds(body, d.get("my_sounds") or {})
+        except Exception:
+            pass
+        base = _mx_name(nm or d.get("name") or "Imported") or "Imported"
+        out_n, i = base, 2
+        while os.path.exists(os.path.join(folder, out_n + ".json")):
+            out_n, i = f"{base} {i}", i + 1
+        _mx_write(os.path.join(folder, out_n + ".json"), {"kind": MIXER_FILE_KIND, "version": 1, "name": out_n,
+                                                          "made_by": str(d.get("made_by") or "")[:40], **body})
+        nm = out_n
+    elif action == "reveal":
+        p = os.path.join(folder, nm + ".json") if nm else folder
+        if not os.path.exists(p):
+            os.makedirs(folder, exist_ok=True)
+            p = folder
+        if os.name == "nt":
+            subprocess.Popen(["explorer.exe", "/select,", p] if p.endswith(".json") else ["explorer.exe", p])
+    items = []
+    if os.path.isdir(folder):
+        for f in sorted(os.listdir(folder), key=str.lower):
+            if f.lower().endswith(".json") and not f.startswith("."):
+                fp = os.path.join(folder, f)
+                d = _mx_read(fp)
+                if d is not None:
+                    g_ = sorted((d.get("genres") or {}).keys())
+                    items.append({"name": f[:-5], "by": str(d.get("made_by") or "")[:40], "t": os.path.getmtime(fp),
+                                  "genres": g_, "all": bool(d.get("all"))})
+    now = mixer_settings()
+    return {"ok": True, "presets": items, "active": now.get("_name") or "", "changed": bool(now.get("_changed")),
+            "custom": bool(now.get("all") or now.get("genres")), "undo": os.path.isfile(prev), "picked": nm,
+            "folder": folder, "settings": now, "rebuilt": rebuilt_, "missing": missing_, "uses_mine": _mx_uses_mine(now)}
+
+
+def _mx_uses_mine(settings: dict) -> list:
+    """His own sounds the live settings use, for the Share warning: [{name, type}]."""
+    try:
+        import my_sounds as ms_
+        have = ms_.load(os.path.join(STUDIO_DIR, "samples"))["sounds"]
+        return [{"name": have[k].get("name", k), "type": have[k].get("type", "")} for k in _mx_my_ids(_comp.clean_settings(settings)) if k in have]
+    except Exception:
+        return []
+
+
+def mixer_info(beat: str) -> dict:
+    """One beat's Mixer: its parts (instrument + volume), kit + 808, and what each can become."""
+    pj = _load_project(beat)
+    if not pj:
+        return {"ok": False, "why": "This beat was made before the Mixer existed, so it can't be re-played. Make a new beat and open the Mixer on that one."}
+    S = pj["S"]
+    U = _comp.mix_gains(S)
+    db = lambda v: None if v <= 0 else round(20 * float(np.log10(v)), 1)
+    parts = []
+    for role in _comp.INST_ROLES:
+        if role == "bass" or (S.notes.get(role) and S.inst.get(role)):
+            parts.append({"part": role, "inst": S.inst.get(role), "name": "808" if S.inst.get(role) == "808" else _pretty(S.inst.get(role)),
+                          "db": db(U.get(role, 1.0)), "new": bool(getattr(S, "replay", None))})
+    for p_ in ("kick", "snare", "hats", "perc", "crash"):
+        parts.append({"part": p_, "inst": None, "db": db(U.get(p_, 1.0)), "new": False})
+    sec = [(n, round(b0 * S.bar_s), round(nb * S.bar_s)) for n, b0, nb in S.sections]
+    return {"ok": True, "genre": S.genre, "bpm": round(S.bpm), "key": S.key, "sections": sec, "parts": parts,
+            "kit": (pj.get("var") or {}).get("kit"), "808": (pj.get("var") or {}).get("808"),
+            "reroll": bool(getattr(S, "replay", None)), "choices": mixer_choices()}
+
+
+def edit_beat(beat: str, changes: dict) -> str:
+    """Re-plays a beat with the Mixer's changes as a NEW beat (<name>_mix.mp3) - the original is never touched.
+    changes: {"volume": {part: dB}, "mute": [parts], "inst": {role: instrument}, "kit": id, "808": id, "reroll": [parts]}"""
+    import copy as _copy
+    name = os.path.splitext(os.path.basename(str(beat)))[0]
+    pj = _load_project(name)
+    if not pj:
+        return _finish("ERROR: this beat was made before the Mixer existed, so it can't be re-played. Make a new beat and edit that one.")
+    S = _copy.deepcopy(pj["S"])
+    var = dict(pj.get("var") or {})
+    ch = changes or {}
+    notes = []
+    ed = dict(getattr(S, "mix_edit", None) or {})
+    if ch.get("volume"):
+        vol = dict(ed.get("volume") or {})
+        vol.update({k: max(-30.0, min(12.0, float(v))) for k, v in ch["volume"].items() if k in _comp.MIX_PARTS})
+        ed["volume"] = vol
+        notes.append("volumes " + ", ".join(f"{k} {float(v):+g} dB" for k, v in ch["volume"].items() if k in _comp.MIX_PARTS))
+    if ch.get("mute") is not None:
+        ed["mute"] = [m for m in ch["mute"] if m in _comp.MIX_PARTS]
+        if ed["mute"]:
+            notes.append("muted " + ", ".join(ed["mute"]))
+    samples = os.path.join(STUDIO_DIR, "samples")
+    avail = _ins.available(samples, FFMPEG)
+    for role, nm in (ch.get("inst") or {}).items():
+        if role in _comp.INST_ROLES and nm and nm != S.inst.get(role):
+            if (nm != "808" or role != "bass") and nm not in avail:
+                _warn(f"{nm} isn't installed - {role} kept")
+                continue
+            notes.append(f"{role}: {_pretty(S.inst.get(role))} -> {_pretty(nm)}")
+            S.inst[role] = nm
+            ed["swapped"] = sorted(set(ed.get("swapped") or []) | {role})   # the judge: his pick, not a fault
+    lib = _slib()
+    for k_ in ("kit", "808"):
+        v_ = ch.get(k_)
+        if v_ and lib is not None and v_ != var.get(k_) and v_ in (lib.kits() if k_ == "kit" else lib.flavours808()):
+            notes.append(f"{k_}: {var.get(k_)} -> {v_}")
+            var[k_] = v_
+            ed["swapped"] = sorted(set(ed.get("swapped") or []) | {k_})
+    rr = [p_ for p_ in (ch.get("reroll") or []) if p_ in tuple(_comp.INST_ROLES) + ("drums",)]
+    if rr:
+        rp = getattr(S, "replay", None)
+        if not rp:
+            _warn("a new melody needs a beat made with the Mixer - kept the old one")
+        else:
+            S2 = _comp.compose(rp["genre"], rp["bpm"], rp["key"], rp["seed"], rp["words"], rp["verse_bars"], rp["duration"],
+                               set(rp["available"]) if rp.get("available") else None, rp["felt_bpm"], rp["freedom"], None,
+                               prefs=rp["prefs"], recent=rp["recent"], alt=random.randint(1, 10 ** 6), form_hist=rp.get("form_hist"),
+                               follow=rp.get("follow"))
+            if S2.sections != S.sections or S2.chords != S.chords:
+                _warn("the new take didn't line up with this beat - kept the old parts")
+            else:
+                for p_ in rr:
+                    if p_ == "drums":
+                        S.drums, S.moves = S2.drums, getattr(S2, "moves", [])
+                    else:
+                        S.notes[p_] = S2.notes[p_]
+                notes.append("new " + ", ".join("drum pattern" if p_ == "drums" else f"{p_} melody" for p_ in rr))
+    if not notes:
+        return _finish("ERROR: nothing to change - move a slider, pick another instrument or press New on a part first.")
+    S.mix_edit = ed
+    try:
+        S.checks = _comp.producer_review(S)
+    except Exception:
+        pass
+    with GPU_LOCK:
+        res_ = _composed_beat(S.genre, "", None, "", None, float(S.duration), 1, "", False,
+                              project={"S": S, "var": var, "name": name, "note": f"Mixer edit of {name}: " + "; ".join(notes)})
+    ev_ = res_["ev"]
+    return _finish(f"SUCCESS\nengine: the studio's composer + real instruments (no AI audio) - Mixer edit\nbpm: {res_['bpm']}\n"
+                   f"musical_key: {res_['key']}\n" + res_["text"] + f"\nverdict: {ev_['verdict']} {ev_.get('score10', '?')}/10\n" + _critique_line(ev_))
+
+
+def _genre_phrase(g: str, root: int, kind: str) -> list:
+    """A 2-bar phrase in the genre's own feel: its tempo (felt half-time where the genre counts it that way), its
+    scale (minor first where the genre leans minor), a chord, then a small melody. (start s, midi, length s)"""
+    P_, D_ = _comp.GENRES[g], _comp.GD.dna(g)
+    lo_, hi_ = D_.get("bpm") or P_["bpm"]
+    bpm = (lo_ + hi_) / 2.0
+    if P_.get("half"):
+        bpm /= 2.0
+    beat = 60.0 / bpm
+    minor = (P_.get("scales") or ["minor"])[0] != "major"
+    third, sev = (3, 10) if minor else (4, 11)
+    held = kind == "sustain"
+    ln = beat * (4.0 if held else 2.0)
+    chord = [(0.0, root, ln), (0.0, root + third, ln), (0.0, root + 7, ln)]
+    # the melody answers the chord from beat 2, in 8ths (held sounds: in quarters), and ends on the root
+    mel = ([(1, 12), (2, sev), (3, 7), (4, third + 12), (5, 12)] if held else
+           [(1, 12), (1.5, sev), (2, 7), (2.5, 5), (3, third + 12), (3.5, 12), (4, sev), (4.5, 12)])
+    out = chord + [(beat * b, root + iv, beat * (0.95 if held else 0.45)) for b, iv in mel if beat * b < 3.0]
+    return [(t, m, d) for t, m, d in out if t + 0.05 < 3.3]
+
+
+def preview_sound(kind: str, name: str, genre: str = "", inst_=None, out_: str = "", gain_db: float = 0.0) -> str:
+    """~1.5 s of any instrument, bass, kit or 808 (the Mixer's play button). Cached in logs/previews.
+    With a genre (19 Dec: the picker's preview), an instrument plays a short phrase at that genre's tempo, in its scale."""
+    kind = str(kind) if str(kind) in ("inst", "bass", "kit", "808") else "inst"
+    name = re.sub(r"[^\w-]", "", str(name))[:40]                            # a file name of its own, never a path
+    g_ = (_comp.genre_of(str(genre or "")) if (_comp is not None and kind == "inst" and genre) else None)
+    os.makedirs(PREVIEW_DIR, exist_ok=True)
+    out = out_ or os.path.join(PREVIEW_DIR, f"{kind}_{name}" + (f"_{re.sub(r'[^a-z]', '', g_)}" if g_ else "")
+                               + (f"_{int(_ins._mine_stamp(os.path.join(STUDIO_DIR, 'samples')))}" if name.startswith("my_") else "") + ".wav")
+    if os.path.isfile(out) and inst_ is None:
+        return out
+    sr = 44100
+    buf = np.zeros((int((3.4 if g_ else 1.6) * sr), 2), np.float32)
+    samples = os.path.join(STUDIO_DIR, "samples")
+    rng = random.Random(1)
+    lib = _slib()
+    if kind == "kit":
+        if lib is None:
+            return ""
+        beat = 60.0 / 140
+        for t, p_, fo, sfx in ((0, "kick", "kick", ""), (beat, "hat", "hat_closed", ""), (beat * 2, "snare", "snare", ""),
+                               (beat * 2.5, "kick", "kick", ""), (beat * 3, "hat", "hat_closed", "")):
+            y = lib.drum(fo, name, sr, sfx)
+            if y is not None:
+                _comp._place(buf, np.repeat(np.asarray(y, np.float32)[:, None], 2, 1) * (0.5 if p_ == "hat" else 1.0), t)
+    elif kind == "808" or (kind == "bass" and name == "808"):
+        y = lib.bass808(name if kind == "808" else "warm", 24, sr) if lib is not None else None
+        if y is None:
+            return ""
+        y = np.asarray(y[:int(1.4 * sr)], np.float32)
+        _comp._place(buf, np.repeat(y[:, None], 2, 1), 0.0)
+    else:
+        inst = inst_ if inst_ is not None else (_ins.get(name, samples, FFMPEG) if _ins is not None else None)
+        if inst is None:
+            return ""
+        lo, hi = inst.range()
+        root = 48 if kind == "bass" else 60
+        while root < lo:
+            root += 12
+        while root > hi - 7:
+            root -= 12
+        if kind == "bass":
+            seq = [(0.0, root, 0.5), (0.55, root + 7, 0.35), (0.95, root + 3, 0.55)]
+        elif g_:
+            seq = _genre_phrase(g_, root, getattr(inst, "kind", "decay"))
+        else:
+            seq = [(0.0, root, 1.4), (0.0, root + 3, 1.4), (0.0, root + 7, 1.4), (0.55, root + 12, 0.3), (0.9, root + 10, 0.3), (1.2, root + 7, 0.35)]
+        for t, m, d in seq:
+            y = inst.render(m, 0.8, d, rng)
+            if y is not None:
+                _comp._place(buf, y, t)
+    pk = float(np.abs(buf).max())
+    if pk <= 1e-6:
+        return ""
+    f = int(0.05 * sr)
+    buf[-f:] *= np.linspace(1, 0, f)[:, None]
+    sf.write(out, buf * (0.7 / pk) * min(1.4, 10 ** (gain_db / 20.0)), sr)   # (the Sound editor's Level is heard)
+    return out
+
+
+# ---------------------------------------------------------------- the user's own sounds (19 Dec): Sound editor + imports
+def _mine_dir():
+    return os.path.join(STUDIO_DIR, "samples", "_mine")
+
+
+def mine_list() -> dict:
+    import my_sounds as ms_
+    samples = os.path.join(STUDIO_DIR, "samples")
+    d = ms_.load(samples)["sounds"]
+    out = []
+    for sid, v in d.items():
+        plays = _ins.get(sid, samples, FFMPEG) is not None if _ins is not None else False
+        out.append({"id": sid, "name": v.get("name") or sid, "type": v.get("type"), "base": v.get("base", ""),
+                    "base_name": _pretty(v.get("base", "")) if v.get("base") else "", "recipe": v.get("recipe") or {},
+                    "kind": v.get("kind", ""), "files": v.get("files", 0), "made": v.get("made", ""), "plays": plays})
+    out.sort(key=lambda x: x["name"].lower())
+    return {"ok": True, "sounds": out, "sliders": {k: list(v) for k, v in ms_.RECIPE.items()}}
+
+
+def mine_preview(base: str, recipe: dict, genre: str = "") -> str:
+    """The Sound editor's live preview: the base sound through the recipe (not saved), a short phrase."""
+    import glob
+    import hashlib
+    import json
+    import my_sounds as ms_
+    samples = os.path.join(STUDIO_DIR, "samples")
+    base = re.sub(r"[^\w-]", "", str(base))[:40]
+    b = _ins.get(base, samples, FFMPEG) if _ins is not None else None
+    if b is None:
+        return ""
+    r = ms_.clean_recipe(recipe)
+    os.makedirs(PREVIEW_DIR, exist_ok=True)
+    h = hashlib.sha1(json.dumps([base, r, genre], sort_keys=True).encode()).hexdigest()[:12]
+    out = os.path.join(PREVIEW_DIR, f"edit_{h}.wav")
+    if os.path.isfile(out):
+        return out
+    for old in sorted(glob.glob(os.path.join(PREVIEW_DIR, "edit_*.wav")), key=os.path.getmtime)[:-40]:
+        try:
+            os.remove(old)                                                    # only our own preview cache
+        except OSError:
+            pass
+    return preview_sound("inst", base, genre or "trap", inst_=ms_.Variant(b, r), out_=out, gain_db=r.get("level", 0.0))
+
+
+def mine_save(base: str, name: str, recipe: dict, sid: str = "") -> dict:
+    import my_sounds as ms_
+    samples = os.path.join(STUDIO_DIR, "samples")
+    base = re.sub(r"[^\w-]", "", str(base))[:40]
+    if base.startswith("my_") or _ins is None or _ins.get(base, samples, FFMPEG) is None:
+        return {"ok": False, "why": "pick one of the studio's sounds to start from"}
+    return ms_.save_variant(samples, base, name, recipe, sid=str(sid or ""))
+
+
+def mine_upload(tok: str, fname: str, data: bytes) -> dict:
+    """One file of an import, into _mine/_incoming/<tok>/ (the browser sends them one by one)."""
+    tok = re.sub(r"[^a-z0-9]", "", str(tok).lower())[:24]
+    fn = os.path.basename(str(fname).replace("\\", "/"))
+    fn = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", fn)[:120]
+    if not tok or not fn.lower().endswith(("wav", "flac", "ogg", "mp3", "aif", "aiff", "m4a")):
+        return {"ok": False, "why": "not an audio file"}
+    d = os.path.join(_mine_dir(), "_incoming", tok)
+    os.makedirs(d, exist_ok=True)
+    if len(os.listdir(d)) >= 128:
+        return {"ok": False, "why": "128 files at most"}
+    with open(os.path.join(d, fn), "wb") as fh:
+        fh.write(data)
+    return {"ok": True}
+
+
+def mine_import(tok: str, name: str, kind: str = "auto") -> dict:
+    import my_sounds as ms_
+    samples = os.path.join(STUDIO_DIR, "samples")
+    tok = re.sub(r"[^a-z0-9]", "", str(tok).lower())[:24]
+    d = os.path.join(_mine_dir(), "_incoming", tok)
+    if not tok or not os.path.isdir(d):
+        return {"ok": False, "why": "no files arrived"}
+    paths = sorted(os.path.join(d, f) for f in os.listdir(d))
+    try:
+        rep = ms_.import_files(samples, paths, name, kind, measure=_ins.measure_midi,
+                               decode=lambda p: _ins._decode(p, FFMPEG), parse=_ins.parse_note)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)                                  # the copies we were sent (his originals stay where they are)
+    return rep
+
+
+def mine_remove(sid: str) -> dict:
+    import my_sounds as ms_
+    return ms_.remove(os.path.join(STUDIO_DIR, "samples"), re.sub(r"[^\w]", "", str(sid))[:60])
+
+
+def mine_rename(sid: str, name: str) -> dict:
+    import my_sounds as ms_
+    return ms_.rename(os.path.join(STUDIO_DIR, "samples"), re.sub(r"[^\w]", "", str(sid))[:60], name)

@@ -1,0 +1,1306 @@
+"""MooNxShaDoOW's Beat Lab - the standalone app (MooNxShaDoOW 17 Dec: 'port it as a Windows program without Bionic').
+
+The same studio (studio_mcp.py, its team, rules and reports) - called directly, without a chat model in between.
+A small local server (127.0.0.1 only, nothing leaves the PC) serves the interface in ui/ and runs one studio job at
+a time. Started by "ShaDoOWs Studio.exe" (launcher/), which opens the interface as its own app window.
+
+Built for mid-range PCs: the studio loads ONCE in the background while the window is already usable, runs at
+below-normal priority with a capped number of CPU threads, and the "Balanced" profile renders one audition per beat.
+Rules (developer notes, app/RULES.md - the people's Guide is app/ui/guide.js): every request goes to the studio exactly as typed; the Head of Quality's line comes first;
+the app never deletes or moves any file; beats stay in the beats folder; reports are opened, never changed.
+"""
+import json
+import mimetypes
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+if sys.stdout is None or sys.stderr is None:   # started hidden (pythonw, no console): everything printed goes to a log
+    _log = open(os.path.join(APP_DIR, "app_log.txt"), "a", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stdout or _log
+    sys.stderr = sys.stderr or _log
+STUDIO_DIR = os.path.dirname(APP_DIR)
+UI_DIR = os.path.join(APP_DIR, "ui")
+SETTINGS_FILE = os.path.join(APP_DIR, "app_settings.json")
+sys.path.insert(0, STUDIO_DIR)
+try:   # the D: install's own runtimes (install_shadoows_studio): the engine runner finds its Python there
+    for k_, v_ in json.load(open(os.path.join(STUDIO_DIR, "runtime", "env.json"), encoding="utf-8")).items():
+        os.environ.setdefault(k_, v_)
+except Exception:
+    pass
+
+DEFAULTS = {"profile": "balanced", "lang": "en", "accent": "violet", "chime": "on", "notify": "on", "libview": "list",
+            "theme": "midnight", "density": "comfortable", "nickname": "", "album": "", "report_lang": "", "beats_dir": "",
+            "stems": "off"}
+LANG_CODES = ["en", "ar", "zh", "hi", "es", "fr", "bn", "pt", "ru", "ur", "tr", "id", "ja", "ko", "de"]
+PROFILES = {   # mid-range PCs first
+    # all cores in both: idle cores only waste time. "below normal" priority is what keeps the PC smooth - Windows serves
+    # whatever you're doing first, and the studio gets everything that's left (Bionic ran it like this, full speed)
+    "balanced": {"auditions": 1, "threads_frac": 1.0, "priority": "below_normal", "label": "Balanced (mid-range PC)"},
+    "best":     {"auditions": 2, "threads_frac": 1.0, "priority": "normal", "label": "Best quality (strong PC)"},
+}
+
+
+def load_settings() -> dict:
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return {**DEFAULTS, **(d if isinstance(d, dict) else {})}
+    except Exception:
+        return dict(DEFAULTS)
+
+
+def save_settings(d: dict) -> None:
+    tmp = SETTINGS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(d, fh, indent=1)
+    os.replace(tmp, SETTINGS_FILE)
+
+
+SETTINGS = load_settings()
+ALBUMS_FILE = os.path.join(APP_DIR, "albums.json")   # beat file -> album (also written into each MP3's tags)
+
+
+def _settings_out() -> dict:
+    try:
+        bd = _paths().BEATS_DIR
+    except Exception:
+        bd = ""
+    try:
+        tg = _tag_state()
+    except Exception:
+        tg = {"on": True, "own": ""}
+    return {**SETTINGS, "nick": nickname(), "album_now": album_now(), "beats_dir_now": bd,
+            "tag": "on" if tg["on"] else "off", "tag_file": tg["own"]}
+
+
+def nickname() -> str:
+    """The producer's name: the greeting and the artist on every beat. Set once in Settings (asked on first start)."""
+    return (SETTINGS.get("nickname") or "").strip() or os.environ.get("USERNAME") or "Producer"
+
+
+def album_now() -> str:
+    """The album new beats go into (Settings); by default '<nickname>'s Beats'."""
+    return (SETTINGS.get("album") or "").strip() or f"{nickname()}'s Beats"
+
+
+def load_albums() -> dict:
+    try:
+        with open(ALBUMS_FILE, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_albums(d: dict) -> None:
+    tmp = ALBUMS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(d, fh, indent=1, ensure_ascii=False)
+    os.replace(tmp, ALBUMS_FILE)
+
+
+def _limit_threads(profile: str) -> None:
+    """Before the heavy libraries load: cap their CPU threads so the PC stays usable while a beat renders."""
+    n = max(2, int((os.cpu_count() or 4) * PROFILES.get(profile, PROFILES["balanced"])["threads_frac"]))
+    for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ.setdefault(k, str(n))
+
+
+def _set_priority(profile: str) -> None:
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        cls = {"below_normal": 0x4000, "normal": 0x20}[PROFILES.get(profile, PROFILES["balanced"])["priority"]]
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), cls)
+    except Exception:
+        pass
+
+
+_limit_threads(SETTINGS["profile"])
+_set_priority(SETTINGS["profile"])
+
+# ---------------------------------------------------------------- the studio (loaded once, in the background)
+STATE = {"loading": True, "load_error": "", "S": None, "paths": None}
+JOB = {"running": False, "text": "", "t0": 0.0, "result": "", "error": "", "card": None, "n": 0, "stopping": False,
+       "kind": "", "eta": None}
+JOB_LOCK = threading.Lock()
+QUEUE = []          # requests waiting their turn (one studio job at a time)
+QUEUE_LOCK = threading.Lock()
+
+
+def _kind(text: str) -> str:
+    t = text.lower()
+    if t.startswith("mixer edit {"):
+        return "mixer"
+    if re.search(r"self ?test|is everything ok|health|doctor", t):
+        return "health"
+    if re.search(r"\bcheck\b|is it good|which version", t):
+        return "check"
+    if re.search(r"swap|instruments of", t):
+        return "swap"
+    if re.search(r"\bbeat\s+like\b", t):    # "make a beat like <link>" is a new beat from a reference, not a remix
+        return "beat like"                    # (18 Dec: Moses's was filed as a remix - wrong ETA, wrong history)
+    if re.search(r"remix|remake|https?://|youtu", t):
+        return "remix"
+    m = re.search(r"\b(\d)\s+(?:\w+\s+)?beats\b", t)
+    return f"beat x{m.group(1)}" if m and m.group(1) != "1" else "beat"
+
+
+def _eta(kind: str):
+    """How long this kind of request took lately on THIS PC (median of the last 8), in seconds."""
+    try:
+        h = json.load(open(HISTORY_FILE, encoding="utf-8"))
+        d = sorted(x["secs"] for x in h if x.get("kind") == kind and x.get("secs"))[-8:]
+        if d:
+            return int(sorted(d)[len(d) // 2])
+        if kind.startswith("beat x"):
+            one = sorted(x["secs"] for x in h if x.get("kind") == "beat" and x.get("secs"))
+            if one:
+                return int(one[len(one) // 2] * int(kind[-1]))
+    except Exception:
+        pass
+    return None
+
+
+def show_text(text: str) -> str:
+    """What the window shows for a request ('mixer edit {json}' -> 'Mixer: <beat> - <what changes>')."""
+    if str(text).startswith("mixer edit {"):
+        try:
+            pl = json.loads(text[len("mixer edit "):])
+            return "Mixer: " + str(pl.get("label") or pl.get("beat") or "")
+        except ValueError:
+            return "Mixer edit"
+    return text
+
+
+def _start(text: str) -> int:
+    JOB.update(running=True, text=text, t0=time.time(), result="", error="", card=None, n=JOB["n"] + 1, stopping=False,
+               kind=_kind(text), eta=_eta(_kind(text)))
+    threading.Thread(target=_run_job, args=(text,), daemon=True).start()
+    return JOB["n"]
+
+
+def _next_in_queue():
+    with JOB_LOCK:
+        if JOB["running"]:
+            return
+        with QUEUE_LOCK:
+            if not QUEUE:
+                return
+            text = QUEUE.pop(0)
+        _start(text)
+
+
+LOAD_GO = threading.Event()   # set by the window's first /api/status: its own files are in, the heavy engine may start
+
+
+def _load_studio():
+    LOAD_GO.wait(6.0)   # the engine's imports (TensorFlow, torch) hog Python for a while - the window's files go first
+    try:
+        import studio_paths as P
+        STATE["paths"] = P
+        import studio_mcp as S   # the MCP server only starts when studio_mcp.py is run directly
+        STATE["S"] = S
+        _apply_profile()
+    except Exception as e:
+        STATE["load_error"] = f"{type(e).__name__}: {e}"
+        traceback.print_exc()
+    finally:
+        STATE["loading"] = False
+    if STATE["S"] is not None:
+        _next_in_queue()   # anything asked for while the engine warmed up starts now
+        S_ = STATE["S"]
+        # 19 Dec: the studio's own start-up jobs (they only ran when studio_mcp.py was started directly, never in the app):
+        # keep the YouTube downloader fresh + a quiet health check (after a minute), and build the studio-made sounds once
+        try:
+            threading.Thread(target=S_._startup_health, daemon=True).start()
+        except Exception:
+            pass
+        try:
+            lib_ = S_._slib()
+            if lib_ is not None:
+                threading.Thread(target=lib_.ensure_built, daemon=True).start()
+        except Exception:
+            pass
+
+
+def _apply_profile():
+    S = STATE["S"]
+    if S is not None:
+        S.COMPOSE_AUDITIONS = PROFILES.get(SETTINGS["profile"], PROFILES["balanced"])["auditions"]
+        S.KEEP_STEMS = SETTINGS.get("stems") == "on"   # Settings -> Beats folder: drums / bass / melody MP3s per new beat
+    try:   # the engine tags each new beat with these (studio_mcp._beat_tags reads studio_paths.CFG)
+        P = _paths()
+        P.CFG["artist"] = nickname()
+        P.CFG["album"] = album_now()
+        P.CFG["report_lang"] = SETTINGS.get("report_lang") or "en"   # report_to_word writes Word reports in it
+        _apply_beats_dir(SETTINGS.get("beats_dir") or "")
+    except Exception:
+        pass
+
+
+_DEFAULT_BEATS = {}
+
+
+def _tag_dir() -> str:
+    return os.path.join(STUDIO_DIR, "samples", "producer_tag")
+
+
+def _tag_state() -> dict:
+    """The producer tag: {"on": bool, "own": path of the user's own tag or ""} - read from samples/producer_tag/tag.json."""
+    try:
+        with open(os.path.join(_tag_dir(), "tag.json"), encoding="utf-8") as fh:
+            c = json.load(fh)
+    except Exception:
+        c = {"on": True, "file": "shadow_tag.wav"}
+    own = c.get("file") == "my_tag.wav"
+    return {"on": bool(c.get("on", True)), "own": c.get("source", "") if own else ""}
+
+
+def _apply_tag(on=None, own_path=None) -> dict:
+    """Producer tag (Settings -> You). Default: MooNxShaDoOW's own 'shadow' tag, on - a credit to the studio's creator.
+    own_path = a file of the user's: converted to samples/producer_tag/my_tag.wav (mono, 44.1 kHz, max 8 s);
+    own_path = "" = back to MooNxShaDoOW's tag."""
+    d = _tag_dir()
+    os.makedirs(d, exist_ok=True)
+    st = _tag_state()
+    cfg = {"on": st["on"] if on is None else bool(on), "file": "my_tag.wav" if st["own"] else "shadow_tag.wav",
+           "source": st["own"]}
+    if own_path is not None:
+        p = os.path.abspath(os.path.expanduser(str(own_path).strip().strip('"'))) if str(own_path).strip() else ""
+        if p:
+            if not os.path.isfile(p):
+                raise FileNotFoundError("that file isn't there")
+            tmp = os.path.join(d, "my_tag.part.wav")
+            r = subprocess.run([_paths().FFMPEG, "-y", "-v", "error", "-i", p, "-t", "8", "-ac", "1", "-ar", "44100",
+                                "-c:a", "pcm_s16le", tmp], capture_output=True,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if r.returncode != 0 or not os.path.exists(tmp):
+                raise ValueError("that file isn't audio the studio can read")
+            os.replace(tmp, os.path.join(d, "my_tag.wav"))
+            cfg.update(file="my_tag.wav", source=p)
+        else:
+            cfg.update(file="shadow_tag.wav", source="")
+    with open(os.path.join(d, "tag.json.tmp"), "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=1)
+    os.replace(os.path.join(d, "tag.json.tmp"), os.path.join(d, "tag.json"))
+    return _tag_state()
+
+
+def _apply_beats_dir(path: str) -> str:
+    """Where new beats are saved (and what the library shows): the chosen folder, or the studio's default.
+    Switched live in every loaded module that keeps the folder. Returns the folder in use."""
+    P = _paths()
+    _DEFAULT_BEATS.setdefault("dir", P.BEATS_DIR)
+    d = os.path.abspath(os.path.expanduser(path)) if path.strip() else _DEFAULT_BEATS["dir"]
+    os.makedirs(d, exist_ok=True)
+    if not os.access(d, os.W_OK):
+        raise PermissionError(f"can't write to {d}")
+    old = P.BEATS_DIR
+    P.BEATS_DIR = d
+    os.environ["BEATS_DIR"] = d
+    try:
+        P.SEARCH_DIRS[:] = [d if x == old else x for x in P.SEARCH_DIRS]
+        if d not in P.SEARCH_DIRS:
+            P.SEARCH_DIRS.insert(0, d)
+    except Exception:
+        pass
+    for mod in list(sys.modules.values()):
+        try:
+            if getattr(mod, "BEATS_DIR", None) == old and mod is not P:
+                mod.BEATS_DIR = d
+        except Exception:
+            pass
+    BEATS_CACHE["sig"] = None
+    return d
+
+
+def _paths():
+    P = STATE["paths"]
+    if P is None:
+        import studio_paths as P
+        STATE["paths"] = P
+    return P
+
+
+# ---------------------------------------------------------------- reading the studio's answer
+def _md_link(s):
+    m = re.search(r"\[([^\]]+)\]\(([^)]+)\)", s or "")
+    if not m:
+        return None
+    u = m.group(2)
+    if u.startswith("file:"):
+        u = urllib.parse.unquote(re.sub(r"^file:/*", "", u))
+    return {"name": m.group(1), "path": u}
+
+
+def parse_result(text: str) -> dict:
+    """The studio's answer -> one card per take: Head of Quality first, then file, length, hooks, verdict, team, links."""
+    t = str(text or "")
+    takes, cur = [], None
+    for ln in t.splitlines():
+        s = ln.strip()
+        if not s:
+            continue
+        if s.startswith("--- take") or (s.startswith("file:") and cur and cur.get("file")):
+            cur = None
+        if cur is None and (s.startswith("file:") or s.startswith("Head of Quality:") or s.startswith("--- take")):
+            cur = {}
+            takes.append(cur)
+        if cur is None:
+            continue
+        if s.startswith("Head of Quality:"):
+            m = re.search(r"Head of Quality:\s*([\d.]+)/10(?:\s*-\s*(.*))?", s)
+            cur["hoq"] = float(m.group(1)) if m else None
+            cur["hoq_line"] = s
+            fx_ = re.sub(r"(?i)^biggest fix:\s*", "", (m.group(2) or "").strip()) if m else ""   # the card adds its own label
+            cur["fix"] = "" if fx_.lower().startswith("nothing important") else fx_
+        elif s.startswith("file:"):
+            cur["file"] = s[5:].strip()
+        elif s.startswith("length:"):
+            cur["length"] = s[7:].strip()
+        elif re.match(r"hook \d:", s):
+            cur.setdefault("hooks", []).append(s.split(":", 1)[1].strip().split(" ")[0])
+        elif s.startswith("verdict:"):
+            cur["verdict"] = s[8:].strip()
+        elif s.startswith("team rating:"):
+            cur["team"] = s[12:].strip()
+        elif s.startswith("Full team report:"):
+            cur["report"] = _md_link(s)
+        elif s.startswith("Word report:"):
+            cur["word"] = _md_link(s)
+        elif s.lower().startswith("similarity to the reference"):
+            cur["similarity"] = s
+    ok = t.startswith("SUCCESS") or any(x.get("file") for x in takes)
+    return {"ok": ok, "error": t.startswith("ERROR"), "takes": [x for x in takes if x], "text": t}
+
+
+def _stage_now():
+    S = STATE["S"]
+    if S is None:
+        return ""
+    try:
+        marks = [m for m in (S._STAGE.get("t_marks") or []) if m[1] >= JOB["t0"] - 1]   # never the previous job's steps
+        if marks:
+            return str(marks[-1][0])
+    except Exception:
+        pass
+    return ""
+
+
+def _timeline():
+    """The current job's steps so far: [(label, seconds since the start)]."""
+    S = STATE["S"]
+    try:
+        marks = [m for m in (S._STAGE.get("t_marks") or []) if m[1] >= JOB["t0"] - 1]   # this job only
+        t0 = JOB["t0"]
+        return [(str(a), round(b - t0)) for a, b in marks if a not in ("start", "composing starts")][-12:]
+    except Exception:
+        return []
+
+
+def _beat_files() -> set:
+    try:
+        return {n for n in os.listdir(_paths().BEATS_DIR) if n.lower().endswith(".mp3")}
+    except Exception:
+        return set()
+
+
+def _remove_unfinished(name: str) -> list:
+    """Deletes a beat this job started but didn't finish (Stop pressed): its MP3 and kept stems - the studio's own
+    output from the last minutes, never anything older."""
+    P = _paths()
+    gone = []
+    fp = os.path.join(P.BEATS_DIR, name)
+    try:
+        if os.path.isfile(fp) and time.time() - os.path.getmtime(fp) < 6 * 3600:
+            os.remove(fp)
+            gone.append(name)
+    except OSError:
+        pass
+    sd = os.path.join(P.BEATS_DIR, "stems", os.path.splitext(name)[0])
+    try:
+        if os.path.isdir(sd) and time.time() - os.path.getmtime(sd) < 6 * 3600:
+            import shutil
+            shutil.rmtree(sd, ignore_errors=True)
+    except OSError:
+        pass
+    return gone
+
+
+def _run_job(text: str):
+    S = STATE["S"]
+    before = _beat_files()
+    album = album_now()
+    try:
+        out = S._studio_sync(text, "", "")
+        JOB["result"] = out
+        JOB["card"] = parse_result(out)
+    except Exception as e:
+        JOB["error"] = f"{type(e).__name__}: {e}"
+        JOB["result"] = "ERROR: " + JOB["error"]
+        JOB["card"] = parse_result(JOB["result"])
+    finally:
+        secs = time.time() - JOB["t0"]
+        stopped = JOB["stopping"]
+        JOB["running"] = False
+        JOB["stopping"] = False
+        _history_add(text, JOB["card"], None if stopped else secs, JOB.get("kind"))
+        JOB["removed"] = []
+        if stopped:   # Stop = the beat being made is thrown away; beats this job already FINISHED (report written) stay
+            for n in sorted(_beat_files() - before):
+                if not _report_for(n):
+                    JOB["removed"].extend(_remove_unfinished(n))
+        try:   # the new beats belong to the album that was current when they were made
+            new = _beat_files() - before
+            if new:
+                al = load_albums()
+                al.update({n: album for n in new})
+                save_albums(al)
+        except Exception:
+            pass
+        BEATS_CACHE["sig"] = None
+        # the finished job's card stays readable after the next queued job starts (18 Dec: a queued request started at once,
+        # the window never saw the finished beat and it looked cancelled)
+        JOB["last"] = {"n": JOB["n"], "card": JOB["card"], "removed": list(JOB["removed"] or [])}
+        _next_in_queue()
+
+
+HISTORY_FILE = os.path.join(APP_DIR, "app_history.json")
+
+
+def _history_add(text, card, secs=None, kind=""):
+    try:
+        h = json.load(open(HISTORY_FILE, encoding="utf-8")) if os.path.exists(HISTORY_FILE) else []
+    except Exception:
+        h = []
+    h.append({"t": time.strftime("%Y-%m-%d %I:%M %p"), "request": show_text(text),
+              "files": [x.get("file") for x in (card or {}).get("takes", []) if x.get("file")],
+              "hoq": [x.get("hoq") for x in (card or {}).get("takes", [])],
+              "secs": round(secs) if secs and (any(x.get("file") for x in (card or {}).get("takes", [])) or (kind or "") in ("health", "check")) else None,
+              "kind": kind or _kind(text)})
+    h = h[-200:]
+    try:
+        with open(HISTORY_FILE + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(h, fh)
+        os.replace(HISTORY_FILE + ".tmp", HISTORY_FILE)
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------- the beats library
+def _report_for(mp3_name: str) -> str:
+    P = _paths()
+    p = os.path.join(P.LOG_DIR, "sessions", os.path.splitext(mp3_name)[0] + ".txt")
+    return p if os.path.exists(p) else ""
+
+
+def _word_for(mp3_name: str) -> str:
+    P = _paths()
+    p = os.path.join(P.LOG_DIR, "sessions", "word", os.path.splitext(mp3_name)[0] + ".docx")
+    return p if os.path.exists(p) else ""
+
+
+_SUM_CACHE = {}
+BEATS_CACHE = {"sig": None, "items": []}
+
+
+def _summary(report_path: str) -> dict:
+    try:
+        k = (report_path, os.path.getmtime(report_path))
+        if k in _SUM_CACHE:
+            return dict(_SUM_CACHE[k])
+    except OSError:
+        return {}
+    out = _summary_read(report_path)
+    _SUM_CACHE[k] = dict(out)
+    return out
+
+
+def _summary_read(report_path: str) -> dict:
+    out = {}
+    try:
+        t = open(report_path, encoding="utf-8", errors="replace").read(20000)
+        m = re.search(r"Head of Quality: ([\d.]+)/10(?: - biggest fix: ([^\n]+))?", t)
+        if m:
+            out["hoq"] = float(m.group(1))
+            out["fix"] = (m.group(2) or "").strip()
+        m = re.search(r"TEAM VERDICT ([\d.]+)/10", t)
+        if m:
+            out["team"] = float(m.group(1))
+        m = re.search(r"(?m)^composed: (.+?) at (\d+) BPM in (\S+)", t)
+        if m:
+            out["genre"] = m.group(1)
+        m = re.search(r"sound design: ([^\n]+)", t)
+        if m:
+            out["design"] = m.group(1)[:160]
+        m = re.search(r"song shape: ([^\n]+)", t)
+        if m:
+            out["shape"] = m.group(1)[:120]
+        m = re.search(r"(?m)^hook_sections: ([^\n]+)", t)   # 19 Dec: every hook (2-hook and 3-hook beats) with its length
+        if m:
+            secs_ = lambda s_: int(s_.split(":")[0]) * 60 + int(s_.split(":")[1])
+            hk_ = [[secs_(a), secs_(b)] for a, b in re.findall(r"(\d+:\d\d)-(\d+:\d\d)", m.group(1))]
+            if hk_:
+                out["hk"] = hk_
+    except Exception:
+        pass
+    return out
+
+
+def _my_scores() -> dict:
+    P = _paths()
+    p = os.path.join(P.LOG_DIR, "benchmark", "my_scores.jsonl")
+    out = {}
+    try:
+        for l in open(p, encoding="utf-8"):
+            try:
+                d = json.loads(l)
+                out[d["file"]] = d.get("mine")
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return out
+
+
+def _beats_sig():
+    P = _paths()
+    sig = []
+    for p in (P.BEATS_DIR, os.path.join(P.LOG_DIR, "sessions"), os.path.join(P.LOG_DIR, "benchmark", "my_scores.jsonl"), ALBUMS_FILE):
+        try:
+            sig.append(os.path.getmtime(p))
+        except OSError:
+            sig.append(0)
+    return tuple(sig)
+
+
+def list_beats(limit=300) -> list:
+    """The beats folder, newest first - re-read only when the folder, the reports or your ratings changed."""
+    sig = _beats_sig()
+    if BEATS_CACHE["sig"] == sig:
+        return BEATS_CACHE["items"]
+    items = _list_beats(limit)
+    BEATS_CACHE.update(sig=sig, items=items)
+    return items
+
+
+GENRE_NAMES = {"gfunk": "g-funk", "boombap": "boom bap", "lofi": "lo-fi", "rb": "r&b", "hiphop": "hip hop", "hardrock": "hard rock",
+               "drumandbass": "drum and bass", "saudishaabi": "saudi shaabi"}
+
+
+def _list_beats(limit=300) -> list:
+    P = _paths()
+    d = P.BEATS_DIR
+    if not os.path.isdir(d):
+        return []
+    mine = _my_scores()
+    albums = load_albums()
+    asked = {}   # beat -> the words it was made from (the app's history), for 'another take' of a library beat
+    try:   # only single-beat requests that MADE something (not 'make it darker' / 'make 3 beats: ...')
+        for h_ in json.load(open(HISTORY_FILE, encoding="utf-8")) if os.path.exists(HISTORY_FILE) else []:
+            k_ = str(h_.get("kind") or "")
+            rq_ = str(h_.get("request") or "")
+            if " x" in k_ or k_ in ("check", "health", "mixer") or rq_.startswith("Mixer:") or re.match(
+                    r"(?i)\s*(another|again|one more|redo|re-?do|make it|give it|hard punchy|check|same)\b", rq_):
+                continue
+            for f_ in h_.get("files") or []:
+                asked[os.path.basename(str(f_))] = rq_
+    except Exception:
+        pass
+    items = []
+    for n in os.listdir(d):
+        if not n.lower().endswith(".mp3"):
+            continue
+        fp = os.path.join(d, n)
+        try:
+            st = os.stat(fp)
+        except OSError:
+            continue
+        rp = _report_for(n)
+        it = {"name": n, "mtime": st.st_mtime, "size": st.st_size, "report": rp, "word": _word_for(n),
+              "when": time.strftime("%b %d, %I:%M %p", time.localtime(st.st_mtime)), "mine": mine.get(n), "album": albums.get(n) or "",
+              "request": asked.get(n, "")}
+        it["mixer"] = os.path.isfile(os.path.join(_paths().LOG_DIR, "projects", os.path.splitext(n)[0] + ".pkl"))   # the Mixer can re-play it
+        m = re.match(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)(?:_Hook1@(\d+)s)?(?:_Hook2@(\d+)s)?(?:_NoHook)?(?:_mix\w*)?(?:\.mp3)?$", n) \
+            or re.match(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)_Hook1@(\d+)s_Hook2@(\d+)s", n)
+        if m:
+            it.update(kind="beat", genre=GENRE_NAMES.get(m.group(1).lower(), m.group(1).lower()), bpm=int(m.group(2)), key=m.group(3),
+                      h1=int(m.group(4)) if m.group(4) else None, h2=int(m.group(5)) if m.group(5) else None)
+        else:
+            it["kind"] = "remix" if "_Remix" in n else "other"
+        if rp:
+            sm_ = _summary(rp)
+            if it.get("genre"):
+                sm_.pop("genre", None)   # the file name's genre, in the studio's own spelling
+            it.update(sm_)
+        items.append(it)
+    items.sort(key=lambda x: -x["mtime"])
+    return items[:limit]
+
+
+# ---------------------------------------------------------------- your ratings -> the team's calibration
+def rate(file_name: str, score: float, note: str = "") -> dict:
+    """Same as calibrate_team: your score + the team's scores for that beat go into logs/benchmark/my_scores.jsonl,
+    then every member's weight is recomputed (logs/calibration.json). The studio picks it up on its next beat."""
+    import numpy as np
+    P = _paths()
+    bdir = os.path.join(P.LOG_DIR, "benchmark")
+    os.makedirs(bdir, exist_ok=True)
+    allp = os.path.join(bdir, "my_scores.jsonl")
+    rows = []
+    if os.path.exists(allp):
+        for l in open(allp, encoding="utf-8"):
+            try:
+                rows.append(json.loads(l))
+            except Exception:
+                pass
+    rp = _report_for(file_name)
+    t = open(rp, encoding="utf-8", errors="replace").read() if rp else ""
+    num = lambda rx: (lambda m: float(m.group(1)) if m else None)(re.search(rx, t))
+    roles = {}
+    for m in re.finditer(r"(?m)^\s{2,3}([A-Za-z&/ ]+?) (\d+)/10(?: - |:)", t):
+        roles.setdefault(m.group(1).strip(), int(m.group(2)))
+    row = {"file": file_name, "mine": max(1.0, min(10.0, float(score))), "team": num(r"TEAM VERDICT ([\d.]+)/10"),
+           "hoq": num(r"Head of Quality: ([\d.]+)/10"), "critic": num(r"CRITIQUE \w+ \((\d+)/10\)"), "roles": roles,
+           "kind": "remix" if "_Remix" in file_name else "beat"}
+    if note:
+        row["note"] = note[:200]
+    rows = [r for r in rows if r.get("file") != file_name] + [row]
+    BEATS_CACHE["sig"] = None
+    with open(allp + ".tmp", "w", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r) + "\n")
+    os.replace(allp + ".tmp", allp)
+
+    def corr(a, b):
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        if len(a) < 3 or a.std() < 1e-9 or b.std() < 1e-9:
+            return None
+        return float(np.corrcoef(a, b)[0, 1])
+    rep = {}
+    for k in ("team", "hoq", "critic"):
+        p_ = [(r[k], r["mine"]) for r in rows if isinstance(r.get(k), (int, float))]
+        rep[k] = corr([x for x, _ in p_], [y for _, y in p_]) if p_ else None
+    W, rc = {}, {}
+    for role in sorted({k for r in rows for k in (r.get("roles") or {})}):
+        p_ = [(r["roles"][role], r["mine"]) for r in rows if role in (r.get("roles") or {})]
+        c = corr([x for x, _ in p_], [y for _, y in p_])
+        rc[role] = c
+        tr = min(1.0, len(p_) / 30.0)
+        W[role] = round(max(0.15, (1 - tr) + tr * max(0.0, c or 0.0) * 2.0), 2)
+    cal = {"time": time.strftime("%Y-%m-%d %H:%M"), "ratings": len(rows), "role_weights": W, "agreement": {"judges": rep, "roles": rc}}
+    with open(os.path.join(P.LOG_DIR, "calibration.json") + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(cal, fh, indent=1)
+    os.replace(os.path.join(P.LOG_DIR, "calibration.json") + ".tmp", os.path.join(P.LOG_DIR, "calibration.json"))
+    S = STATE["S"]
+    try:   # the running studio uses the new weights at once
+        if S is not None and getattr(S, "_cr", None) is not None:
+            S._cr._STATE["role_weights"] = W
+    except Exception:
+        pass
+    return {"ratings": len(rows), "agreement": {k: (round(v, 2) if v is not None else None) for k, v in rep.items()}}
+
+
+# ---------------------------------------------------------------- waveform peaks (computed once per beat, cached)
+PEAKS_DIR = os.path.join(APP_DIR, "cache", "peaks")
+
+
+def peaks(name: str, n: int = 480) -> list:
+    import subprocess
+    import numpy as np
+    P = _paths()
+    fp = os.path.join(P.BEATS_DIR, name)
+    if not os.path.isfile(fp):
+        return []
+    os.makedirs(PEAKS_DIR, exist_ok=True)
+    cp = os.path.join(PEAKS_DIR, re.sub(r"[^\w.-]+", "_", name) + f".{int(os.path.getmtime(fp))}.json")
+    if os.path.exists(cp):
+        try:
+            return json.load(open(cp, encoding="utf-8"))
+        except Exception:
+            pass
+    ff = getattr(P, "FFMPEG", "ffmpeg") or "ffmpeg"
+    raw = subprocess.run([ff, "-v", "error", "-i", fp, "-ac", "1", "-ar", "2000", "-f", "s16le", "-"],
+                         capture_output=True, creationflags=0x08000000 if os.name == "nt" else 0).stdout
+    x = np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
+    if len(x) < n:
+        return []
+    k = len(x) // n
+    pk = np.abs(x[: k * n]).reshape(n, k).max(1)
+    pk = (pk / (pk.max() + 1e-9)) ** 0.7
+    out = [round(float(v), 3) for v in pk]
+    try:
+        with open(cp, "w", encoding="utf-8") as fh:
+            json.dump(out, fh)
+    except Exception:
+        pass
+    return out
+
+
+def stats() -> dict:
+    """Insights: grades per genre, your ratings vs the team, how well each judge hears like you."""
+    beats = list_beats()
+    per = {}
+    for b in beats:
+        g = (b.get("genre") or b.get("kind") or "other").lower()
+        e = per.setdefault(g, {"n": 0, "hoq": [], "team": [], "mine": []})
+        e["n"] += 1
+        for k in ("hoq", "team", "mine"):
+            if isinstance(b.get(k), (int, float)):
+                e[k].append(float(b[k]))
+    avg = lambda v: round(sum(v) / len(v), 1) if v else None
+    genres = sorted(({"genre": g, "n": e["n"], "hoq": avg(e["hoq"]), "team": avg(e["team"]), "mine": avg(e["mine"])}
+                     for g, e in per.items()), key=lambda r: -r["n"])
+    cal = {}
+    try:
+        cal = json.load(open(os.path.join(_paths().LOG_DIR, "calibration.json"), encoding="utf-8"))
+    except Exception:
+        pass
+    recent = [b.get("hoq") for b in beats[:20] if isinstance(b.get("hoq"), (int, float))][::-1]
+    return {"genres": genres, "total": len(beats), "rated": sum(1 for b in beats if b.get("mine") is not None),
+            "calibration": cal, "trend": recent}
+
+
+# ---------------------------------------------------------------- HTTP
+# ---------------------------------------------------------------- MP3 tags: albums, artist (no re-encoding - tags only)
+_NAME_RE = re.compile(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)_Hook1@(\d+)s_Hook2@(\d+)s")
+
+
+def _tags_for(name: str, album: str) -> list:
+    """The full tag set for a beat file (from its name), with this album. Comments stay as they are."""
+    S = STATE["S"]
+    m = _NAME_RE.match(name)
+    if m and S is not None and hasattr(S, "_beat_tags"):
+        g = GENRE_NAMES.get(m.group(1).lower(), m.group(1).lower())
+        t = S._beat_tags(g, m.group(3), m.group(2), "")
+        kv = [t[i + 1] for i in range(len(t) - 1) if t[i] == "-metadata"]
+    else:
+        nk = nickname()
+        kv = [f"artist={nk if nk.lower() == 'shadoow' else nk + '; MooNxShaDoOW'}", f"album_artist={nk}", "encoded_by=MooNxShaDoOW's Beat Lab"]
+    kv = [x for x in kv if not x.startswith(("comment=", "album="))] + [f"album={album}"]
+    out = []
+    for x in kv:
+        out += ["-metadata", x]
+    return out
+
+
+def retag(name: str, album: str) -> bool:
+    """Rewrites a beat's MP3 tags in place (stream copy - the audio isn't touched)."""
+    P = _paths()
+    fp = os.path.join(P.BEATS_DIR, os.path.basename(name))
+    if not os.path.isfile(fp):
+        return False
+    tmp = fp + ".tagging.mp3"
+    try:
+        subprocess.run([P.FFMPEG, "-y", "-v", "error", "-i", fp, "-map", "0", "-c", "copy", "-map_metadata", "0",
+                        "-id3v2_version", "3", *_tags_for(os.path.basename(fp), album), tmp],
+                       check=True, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        st = os.stat(fp)
+        for _ in range(20):   # the player may be reading it for a moment
+            try:
+                os.replace(tmp, fp)
+                os.utime(fp, (st.st_atime, st.st_mtime))   # keep its date, so the library order doesn't change
+                return True
+            except PermissionError:
+                time.sleep(0.15)
+        return False
+    except Exception:
+        traceback.print_exc()
+        return False
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)   # our own temp file only
+        except OSError:
+            pass
+
+
+def set_album(files: list, album: str) -> dict:
+    album = (album or "").strip()[:80]
+    al = load_albums()
+    ok = 0
+    for n in files:
+        n = os.path.basename(str(n))
+        if retag(n, album):
+            ok += 1
+            if album:
+                al[n] = album
+            else:
+                al.pop(n, None)
+    save_albums(al)
+    BEATS_CACHE["sig"] = None
+    return {"done": ok, "of": len(files)}
+
+
+def retag_all() -> dict:
+    """Old beats get today's tags: your name as artist, a readable title, genre, BPM and key - albums kept."""
+    al = load_albums()
+    names = sorted(_beat_files())
+    ok = sum(1 for n in names if retag(n, al.get(n, "")))
+    BEATS_CACHE["sig"] = None
+    return {"done": ok, "of": len(names)}
+
+
+# ---------------------------------------------------------------- what the studio knows (for the click-to-build panel)
+MOODS_FALLBACK = ["dark", "chill", "sad", "happy", "aggressive", "energetic", "melodic", "emotional", "hard", "bouncy",
+                  "smooth", "epic", "cinematic", "dreamy", "ambient", "gritty", "uplifting", "hype"]
+
+
+_NET = {"t": 0.0, "ok": True}
+
+
+def net_ok() -> bool:
+    """Is the internet reachable? (19 Dec: the 'works better online' chip.) A quick TCP connect to a few big hosts,
+    remembered for 15 s, so the window can ask often without slowing anything."""
+    import socket
+    now = time.time()
+    if now - _NET["t"] < 15:
+        return _NET["ok"]
+    ok = False
+    for host in ("www.youtube.com", "www.google.com", "1.1.1.1"):
+        try:
+            socket.create_connection((host, 443), timeout=2.5).close()
+            ok = True
+            break
+        except OSError:
+            continue
+    _NET.update(t=now, ok=ok)
+    return ok
+
+
+def catalog() -> dict:
+    """Genres, moods and instruments exactly as the studio spells them - the panel only offers what it understands."""
+    S = STATE["S"]
+    if S is None:   # warming up: the composer's own files answer (light), the instruments as listed
+        try:
+            import genre_instruments as gi
+            import composer as C_
+            return {"ready": True, "warming": True, "genres": list(C_.GENRES), "moods": list(MOODS_FALLBACK),
+                    **_inst_catalog(gi, list(gi.NAMES.values())), "by_genre": {g: list(v) for g, v in gi.GENRE_INSTRUMENTS.items()}}
+        except Exception:
+            return {"ready": False}
+    try:   # the composer's own kit on this PC (genre_instruments.py, English names) - the only instruments it plays
+        import genre_instruments as gi
+        kit = set(S.composer_instrument_names())
+        by_genre = {}
+        for g, lst in gi.GENRE_INSTRUMENTS.items():   # the offered list first (most typical), then the rest of its own palette
+            own_ = [gi.NAMES[i] for i in S._comp.genre_own(g) if i in gi.NAMES]
+            by_genre[g] = [i for i in list(dict.fromkeys(list(lst) + own_)) if i in kit]
+        offered = [i for i in gi.NAMES.values() if i in kit]
+    except Exception:
+        by_genre, offered = {}, []
+    try:
+        import genre_instruments as gi
+        cat_ = _inst_catalog(gi, offered)
+    except Exception:
+        cat_ = {"instruments": [{"family": "All", "items": sorted(offered)}], "feel": {}}
+    return {"ready": True, "genres": [g for g in S._comp.GENRES], "moods": list(S._MOODS), **cat_, "by_genre": by_genre}
+
+
+def _inst_catalog(gi, offered) -> dict:
+    """The picker's families (genre_instruments.FAMILY, in its order; anything else -> "Yours") and feel words."""
+    inv = {v: k for k, v in gi.NAMES.items()}
+    fams = {f: [] for f in gi.FAMILY_ORDER}
+    for name in offered:
+        fams[gi.family_of(inv.get(name, name))].append(name)
+    order = {n: i for i, n in enumerate(gi.NAMES.values())}
+    return {"instruments": [{"family": f, "items": sorted(v, key=lambda n: order.get(n, 999))} for f, v in fams.items() if v],
+            "feel": {n: gi.FEEL.get(inv.get(n, n), "") for n in offered}}
+
+
+def _open_path(p: str) -> bool:
+    """Opens a report / the beats folder with its Windows app. Only paths inside the studio's own folders."""
+    P = _paths()
+    p = os.path.abspath(p)
+    allowed = [os.path.abspath(P.BEATS_DIR), os.path.abspath(P.LOG_DIR), os.path.abspath(STUDIO_DIR)]
+    if not any(p == a or p.startswith(a + os.sep) for a in allowed) or not os.path.exists(p):
+        return False
+    if os.name == "nt":
+        os.startfile(p)   # noqa - Windows only
+    return True
+
+
+def _reveal_beat(name: str) -> bool:
+    """File Explorer opens the beats folder with this MP3 selected (18 Dec: 'path shortcut needed')."""
+    P = _paths()
+    p = os.path.join(os.path.abspath(P.BEATS_DIR), os.path.basename(str(name or "")))
+    if not os.path.basename(p) or not os.path.isfile(p):
+        return False
+    if os.name == "nt":
+        subprocess.Popen(["explorer.exe", "/select,", p])
+    return True
+
+
+class H(BaseHTTPRequestHandler):
+    server_version = "MooNxShaDoOWsBeatLab/1.0"
+
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj, code=200):
+        b = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            return json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            return {}
+
+    def _file(self, fp, ctype=None):
+        try:
+            size = os.path.getsize(fp)
+            rng = self.headers.get("Range")
+            ctype = ctype or mimetypes.guess_type(fp)[0] or "application/octet-stream"
+            with open(fp, "rb") as fh:
+                if rng and rng.startswith("bytes="):
+                    a, _, b = rng[6:].partition("-")
+                    a = int(a or 0)
+                    b = min(int(b) if b else size - 1, size - 1)
+                    fh.seek(a)
+                    data = fh.read(b - a + 1)
+                    self.send_response(206)
+                    self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+                else:
+                    data = fh.read()
+                    self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                if ctype.startswith(("text/", "application/javascript")) or fp.endswith((".js", ".css", ".html")):
+                    self.send_header("Cache-Control", "no-cache")   # the window always picks up UI updates
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            self.send_error(404)
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(u.query)
+        if u.path in ("/", "/index.html"):
+            return self._file(os.path.join(UI_DIR, "index.html"), "text/html; charset=utf-8")
+        if u.path.startswith("/ui/"):
+            fp = os.path.normpath(os.path.join(UI_DIR, u.path[4:]))
+            if fp.startswith(UI_DIR) and os.path.isfile(fp):
+                return self._file(fp)
+            return self.send_error(404)
+        if u.path == "/api/status":
+            LOAD_GO.set()
+            el = time.time() - JOB["t0"] if JOB["running"] else 0
+            S = STATE["S"]
+            calib = None
+            try:
+                if S is not None and S._CALIB.get("running"):
+                    calib = {"done": S._CALIB.get("songs_done", 0), "total": S._CALIB.get("songs_total", 0)}
+            except Exception:
+                pass
+            return self._json({"loading": STATE["loading"], "load_error": STATE["load_error"], "running": JOB["running"],
+                               "text": show_text(JOB["text"]), "elapsed": round(el), "stage": _stage_now() if JOB["running"] else "",
+                               "n": JOB["n"], "card": JOB["card"], "stopping": JOB["stopping"], "calib": calib,
+                               "eta": JOB.get("eta"), "kind": JOB.get("kind"), "queue": [show_text(x) for x in QUEUE], "removed": JOB.get("removed") or [], "last": JOB.get("last"),
+                               "timeline": _timeline() if JOB["running"] else [],
+                               "settings": _settings_out(), "profiles": {k: v["label"] for k, v in PROFILES.items()}})
+        if u.path == "/api/beats":
+            try:
+                return self._json({"beats": list_beats()})
+            except Exception as e:
+                return self._json({"beats": [], "error": str(e)})
+        if u.path == "/api/audio":
+            name = os.path.basename((q.get("f") or [""])[0])
+            fp = os.path.join(_paths().BEATS_DIR, name)
+            if name.lower().endswith(".mp3") and os.path.isfile(fp):
+                return self._file(fp, "audio/mpeg")
+            return self.send_error(404)
+        if u.path == "/api/report":
+            name = os.path.basename((q.get("f") or [""])[0])
+            rp = _report_for(name)
+            if rp:
+                return self._json({"text": open(rp, encoding="utf-8", errors="replace").read()})
+            return self._json({"text": ""})
+        if u.path == "/api/preview":   # ~1.5 s of an instrument / bass / kit / 808 (hover a chip, or the Mixer)
+            S = STATE["S"]
+            kind = (q.get("kind") or ["inst"])[0]
+            name = (q.get("name") or [""])[0]
+            if S is None or not name:
+                return self.send_error(404)
+            try:
+                import genre_instruments as gi_
+                inv_ = {v: k for k, v in gi_.NAMES.items()}
+                try:
+                    inv_.update({v: k for k, v in S._mine_words().items()})   # his own sounds, by the name he gave them
+                except Exception:
+                    pass
+                iid = inv_.get(name, name) if kind in ("inst", "bass") else name
+                g_ = re.sub(r"[^a-z&\- ]", "", ((q.get("genre") or [""])[0]).lower())[:20]
+                fp = S.preview_sound(kind, iid, g_) if g_ else S.preview_sound(kind, iid)
+            except Exception:
+                fp = ""
+            return self._file(fp, "audio/wav") if fp and os.path.isfile(fp) else self.send_error(404)
+        if u.path == "/api/mine":   # the user's own sounds (Sound editor variants + imports)
+            S = STATE["S"]
+            if S is None:
+                return self._json({"ok": False, "why": "the studio is still starting"})
+            try:
+                return self._json(S.mine_list())
+            except Exception as e:
+                return self._json({"ok": False, "why": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/mine/preview":   # ?base=<id>&r=<recipe json>&genre=
+            S = STATE["S"]
+            if S is None:
+                return self.send_error(404)
+            try:
+                r_ = json.loads((q.get("r") or ["{}"])[0] or "{}")
+                g_ = re.sub(r"[^a-z&\- ]", "", ((q.get("genre") or [""])[0]).lower())[:20]
+                fp = S.mine_preview((q.get("base") or [""])[0], r_ if isinstance(r_, dict) else {}, g_)
+            except Exception:
+                fp = ""
+            return self._file(fp, "audio/wav") if fp and os.path.isfile(fp) else self.send_error(404)
+        if u.path == "/api/mixer/beat":
+            S = STATE["S"]
+            if S is None:
+                return self._json({"ok": False, "why": "the studio is still starting"})
+            try:
+                return self._json(S.mixer_info(os.path.basename((q.get("f") or [""])[0])))
+            except Exception as e:
+                return self._json({"ok": False, "why": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/mixer/genre":
+            S = STATE["S"]
+            if S is None:
+                return self._json({"ok": False, "why": "the studio is still starting"})
+            g = (q.get("g") or ["trap"])[0]
+            try:
+                return self._json({"ok": True, "settings": S.mixer_settings(), "defaults": S.mixer_defaults(g),
+                                   "choices": S.mixer_choices(), "genres": list(S._comp.GENRES)})
+            except Exception as e:
+                return self._json({"ok": False, "why": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/mixer/presets":
+            S = STATE["S"]
+            if S is None:
+                return self._json({"ok": False, "why": "the studio is still starting"})
+            try:
+                return self._json(S.mixer_presets("list"))
+            except Exception as e:
+                return self._json({"ok": False, "why": f"{type(e).__name__}: {e}"})
+        if u.path == "/api/peaks":
+            try:
+                return self._json({"peaks": peaks(os.path.basename((q.get("f") or [""])[0]))})
+            except Exception as e:
+                return self._json({"peaks": [], "error": str(e)})
+        if u.path == "/api/stats":
+            try:
+                return self._json(stats())
+            except Exception as e:
+                return self._json({"error": str(e)})
+        if u.path == "/api/history":
+            try:
+                h = json.load(open(HISTORY_FILE, encoding="utf-8"))
+            except Exception:
+                h = []
+            return self._json({"history": h[-60:][::-1]})
+        if u.path == "/api/tidy":
+            try:
+                import tidy_studio as td
+                r = td.folder_report()
+                return self._json({"ok": True, **r})
+            except Exception as e:
+                return self._json({"ok": False, "why": str(e)[-200:]}, 500)
+        if u.path == "/api/catalog":
+            return self._json(catalog())
+        if u.path == "/api/net":
+            return self._json({"online": net_ok()})
+        if u.path == "/api/ping":
+            return self._json({"ok": True})
+        return self.send_error(404)
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path == "/api/mine/upload":   # one raw audio file of an import (?tok=&fn=), body = the file's bytes
+            S = STATE["S"]
+            n = int(self.headers.get("Content-Length") or 0)
+            if S is None or n <= 0 or n > 60 * 1024 * 1024:
+                self.rfile.read(min(max(n, 0), 64 * 1024 * 1024))
+                return self._json({"ok": False, "why": "too big (60 MB per file)" if n > 0 else "empty"}, 400)
+            q = urllib.parse.parse_qs(u.query)
+            data = self.rfile.read(n)
+            try:
+                return self._json(S.mine_upload((q.get("tok") or [""])[0], (q.get("fn") or [""])[0], data))
+            except Exception as e:
+                return self._json({"ok": False, "why": f"{type(e).__name__}: {e}"}, 400)
+        d = self._body()
+        if u.path.startswith("/api/mine/"):
+            S = STATE["S"]
+            if S is None:
+                return self._json({"ok": False, "why": "the studio is still starting"}, 409)
+            a_ = u.path.rsplit("/", 1)[-1]
+            try:
+                if a_ == "save":
+                    out = S.mine_save(str(d.get("base") or ""), str(d.get("name") or ""), d.get("recipe") or {}, str(d.get("id") or ""))
+                elif a_ == "import":
+                    out = S.mine_import(str(d.get("tok") or ""), str(d.get("name") or ""), str(d.get("kind") or "auto"))
+                elif a_ == "remove":
+                    out = S.mine_remove(str(d.get("id") or ""))
+                elif a_ == "rename":
+                    out = S.mine_rename(str(d.get("id") or ""), str(d.get("name") or ""))
+                else:
+                    return self._json({"ok": False, "why": "unknown"}, 404)
+                return self._json(out)
+            except Exception as e:
+                return self._json({"ok": False, "why": f"{type(e).__name__}: {e}"}, 400)
+        if u.path == "/api/run":
+            text = str(d.get("text") or "").strip()
+            if not text:
+                return self._json({"ok": False, "why": "empty"}, 400)
+            if STATE["loading"]:   # warming up: it waits in the queue and starts by itself when the engine is ready
+                with QUEUE_LOCK:
+                    QUEUE.append(text)
+                    n_q = len(QUEUE)
+                return self._json({"ok": True, "queued": n_q, "waiting": True})
+            if STATE["S"] is None:
+                return self._json({"ok": False, "why": STATE["load_error"] or "the studio didn't start"}, 409)
+            with JOB_LOCK:
+                if JOB["running"]:
+                    if d.get("queue"):
+                        with QUEUE_LOCK:
+                            QUEUE.append(text)
+                        return self._json({"ok": True, "queued": len(QUEUE)})
+                    return self._json({"ok": False, "why": "busy"}, 409)
+                n_ = _start(text)
+            return self._json({"ok": True, "n": n_})
+        if u.path == "/api/mixer/preset":
+            S = STATE["S"]
+            if S is None:
+                return self._json({"ok": False, "why": "the studio is still starting"}, 409)
+            a_ = str(d.get("action") or "")
+            if a_ not in ("save", "load", "default", "undo", "import", "reveal"):
+                return self._json({"ok": False, "why": "unknown action"}, 400)
+            try:
+                return self._json(S.mixer_presets(a_, str(d.get("name") or ""), str(d.get("text") or ""), by=nickname()))
+            except Exception as e:
+                return self._json({"ok": False, "why": f"{type(e).__name__}: {e}"}, 400)
+        if u.path in ("/api/mixer/save", "/api/mixer/reset"):
+            S = STATE["S"]
+            if S is None:
+                return self._json({"ok": False, "why": "the studio is still starting"}, 409)
+            try:
+                if u.path.endswith("reset"):
+                    out = S.mixer_settings(reset=str(d.get("genre") or "all"))
+                else:
+                    out = S.mixer_settings(update={k: d[k] for k in ("genre", "inst", "volume", "mute", "rules", "feel") if k in d})
+                return self._json({"ok": True, "settings": out})
+            except Exception as e:
+                return self._json({"ok": False, "why": f"{type(e).__name__}: {e}"}, 400)
+        if u.path == "/api/queue":
+            with QUEUE_LOCK:
+                i = d.get("remove")
+                if isinstance(i, int) and 0 <= i < len(QUEUE):
+                    QUEUE.pop(i)
+                if d.get("clear"):
+                    QUEUE.clear()
+                return self._json({"ok": True, "queue": [show_text(x) for x in QUEUE]})
+        if u.path == "/api/stop":
+            S = STATE["S"]
+            if S is not None and JOB["running"]:
+                S._JOB["id"] += 1   # the studio's own stop: the running job quits at its next step
+                JOB["stopping"] = True
+            return self._json({"ok": True})
+        if u.path == "/api/reveal":
+            return self._json({"ok": _reveal_beat(d.get("name"))})
+        if u.path == "/api/open":
+            p = str(d.get("path") or "")
+            if d.get("what") == "beats":
+                p = _paths().BEATS_DIR
+            return self._json({"ok": _open_path(p)})
+        if u.path == "/api/rate":
+            try:
+                return self._json({"ok": True, **rate(os.path.basename(str(d.get("file"))), float(d.get("score")), str(d.get("note") or ""))})
+            except Exception as e:
+                return self._json({"ok": False, "why": str(e)}, 400)
+        if u.path == "/api/settings":
+            if "tag" in d or "tag_file" in d:   # the producer tag lives with the samples (tag.json), not in app settings
+                try:
+                    _apply_tag(on=(str(d["tag"]) == "on") if "tag" in d else None,
+                               own_path=d.get("tag_file") if "tag_file" in d else None)
+                except Exception as e:
+                    return self._json({"ok": False, "why": f"That tag couldn't be used ({e})"}, 400)
+            if "beats_dir" in d:   # check the folder before saving it
+                try:
+                    _apply_beats_dir(str(d["beats_dir"] or ""))
+                except Exception as e:
+                    _apply_beats_dir(SETTINGS.get("beats_dir") or "")
+                    return self._json({"ok": False, "why": f"That folder couldn't be used ({e})"}, 400)
+                SETTINGS["beats_dir"] = str(d["beats_dir"] or "").strip()
+            if "report_lang" in d and str(d["report_lang"]) not in LANG_CODES:
+                return self._json({"ok": False, "why": "unknown language"}, 400)
+            for k in ("profile", "lang", "accent", "chime", "notify", "libview", "theme", "density", "nickname", "album", "report_lang", "stems"):
+                if k in d:
+                    SETTINGS[k] = str(d[k]).strip()[:60] if k in ("nickname", "album") else str(d[k])
+            if SETTINGS["profile"] not in PROFILES:
+                SETTINGS["profile"] = "balanced"
+            save_settings(SETTINGS)
+            _apply_profile()
+            _set_priority(SETTINGS["profile"])
+            return self._json({"ok": True, "settings": _settings_out()})
+        if u.path == "/api/album":
+            return self._json({"ok": True, **set_album(list(d.get("files") or []), str(d.get("album") or ""))})
+        if u.path == "/api/retag":
+            return self._json({"ok": True, **retag_all()})
+        if u.path == "/api/tidy":   # move junk to _to_delete, or empty it (only with DELETE typed)
+            try:
+                import tidy_studio as td
+                if d.get("action") == "move":
+                    m = td.move_junk()
+                    return self._json({"ok": True, **m})
+                if d.get("action") == "empty":
+                    e = td.empty_bin(str(d.get("confirm") or ""))
+                    return self._json(e, 200 if e.get("ok") else 400)
+                return self._json({"ok": False, "why": "unknown action"}, 400)
+            except Exception as e:
+                return self._json({"ok": False, "why": str(e)[-200:]}, 500)
+        if u.path == "/api/remake_word":   # the Word copies of every report, again, in the chosen language
+            try:
+                import report_to_word as rw
+                n = rw.convert_all(redo=True, lang=SETTINGS.get("report_lang") or "en")
+                return self._json({"ok": True, "done": n})
+            except Exception as e:
+                return self._json({"ok": False, "why": str(e)[-200:]}, 500)
+        if u.path == "/api/shutdown":
+            threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start()
+            return self._json({"ok": True})
+        return self.send_error(404)
+
+
+def main():
+    port = 8765
+    try:   # the chosen beats folder, before the library is first listed
+        _apply_beats_dir(SETTINGS.get("beats_dir") or "")
+    except Exception:
+        pass
+    for a in sys.argv[1:]:
+        if a.startswith("--port="):
+            port = int(a.split("=", 1)[1])
+    threading.Thread(target=_load_studio, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    print(f"MooNxShaDoOW's Beat Lab on http://127.0.0.1:{port}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MooNxShaDoOW's Beat Lab</title>
+<link rel="stylesheet" href="/ui/app.css">
+<link rel="icon" href="/ui/icon.png">
+</head>
+<body data-accent="violet">
+<header class="tbar" id="tbar">
+  <div class="tb-brand"><img src="/ui/icon.png" alt=""><b>MooNxShaDoOW's Beat Lab</b><i>/</i><span id="tb-view">Create</span></div>
+  <div class="tb-mid">
+    <button class="tb-chip hidden" id="tb-job" title="Show progress"><s class="dot"></s><span id="tb-job-t">Working</span><u><em id="tb-job-bar"></em></u></button>
+    <button class="tb-chip hidden" id="tb-np" title="Play / pause (Space)"><svg viewBox="0 0 24 24" id="tb-np-ic"><path d="M7 5l12 7-12 7z"/></svg><span id="tb-np-t"></span></button>
+  </div>
+  <div class="tb-ctl">
+    <span class="tb-net hidden" id="tb-net" role="status" aria-live="polite"
+      title="No internet right now - new beats still work; links, remixes and song research need the internet."><svg viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 9.5-2.6M8.5 15.5a5 5 0 0 1 4.3-1.4M12 19.5h.01M3 3l18 18"/></svg><span>Works better online</span></span>
+    <button id="tb-pin" title="Keep on top"><svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></button>
+    <button id="tb-full" title="Full screen (F11)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <span class="tb-sep"></span>
+    <button id="tb-min" title="Minimise"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+    <button id="tb-max" title="Maximise"><svg viewBox="0 0 24 24" id="tb-max-ic"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg></button>
+    <button id="tb-close" class="close" title="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  </div>
+</header>
+<div class="bg"><div class="orb o1"></div><div class="orb o2"></div><div class="grain"></div></div>
+
+<aside class="rail">
+  <div class="brand" title="MooNxShaDoOW's Beat Lab"><img src="/ui/logo.png" class="logo" alt=""></div>
+  <nav>
+    <button class="nav on" data-view="create" title="Create (Ctrl+1)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Create</span></button>
+    <button class="nav" data-view="library" title="Library (Ctrl+2)"><svg viewBox="0 0 24 24"><path d="M4 5h4v14H4zM10 5h4v14h-4zM16.5 5.5l3.5 1-3.5 13-3.5-1z"/></svg><span>Library</span></button>
+    <button class="nav" data-view="mixer" title="Mixer - your instruments, volumes and song rules"><svg viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16"/><rect x="3.5" y="13" width="5" height="3" rx="1"/><rect x="9.5" y="7" width="5" height="3" rx="1"/><rect x="15.5" y="15" width="5" height="3" rx="1"/></svg><span>Mixer</span></button>
+    <button class="nav" data-view="insights" title="Insights (Ctrl+3)"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Insights</span></button>
+    <button class="nav" data-view="ratings" title="Your ratings (Ctrl+4)"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg><span>Ratings</span></button>
+    <button class="nav" data-view="health" title="Health"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span>Health</span></button>
+    <button class="nav" data-view="settings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>Settings</span></button>
+    <button class="nav" data-view="guide" title="Guide"><svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h5v17H6a2 2 0 0 0-2 2zM20 5a2 2 0 0 0-2-2h-5v17h5a2 2 0 0 1 2 2z"/></svg><span>Guide</span></button>
+  </nav>
+  <button class="kbd-hint" id="open-palette" title="Command palette">Ctrl K</button>
+  <div class="status" id="status"><i></i><span>starting…</span></div>
+</aside>
+
+<main>
+  <!-- CREATE -->
+  <section class="view on" id="v-create">
+    <header class="hero">
+      <div class="eyebrow">MooNxShaDoOW's Beat Lab</div>
+      <h1 id="greet">What are we making<span class="grad"> today?</span></h1>
+      <p class="sub">Click what you want - the studio does the rest. The only thing you ever paste is a YouTube link.</p>
+    </header>
+
+    <div class="builder glass" id="builder"></div>
+
+    <div class="warm glass hidden" id="warm"><i></i><span>Warming up the engine - you can look around. Anything you make starts by itself as soon as it's ready.</span></div>
+    <div class="working glass hidden" id="working">
+      <div class="wk-top">
+        <div class="wave" id="wave"></div>
+        <div class="wk-text">
+          <div class="wk-title" id="wk-title">Working…</div>
+          <div class="wk-sub"><span id="wk-stage">starting</span> · <span id="wk-time">0:00</span><span id="wk-eta"></span></div>
+        </div>
+        <button class="ghost danger" id="stop">Stop</button>
+      </div>
+      <div class="progress"><div id="wk-bar"></div></div>
+      <ol class="steps" id="wk-steps"></ol>
+    </div>
+
+    <div class="queue glass hidden" id="queue"><div class="q-head">Up next <button class="link" id="q-clear">clear</button></div><ol id="q-list"></ol></div>
+
+    <div id="results"></div>
+    <div class="next hidden" id="next"><span>Next:</span><div class="chips" id="next-chips"></div></div>
+
+    <div class="recent">
+      <div class="sect-head"><h2>Latest beats</h2><button class="link" data-goto="library">Open library →</button></div>
+      <div class="grid" id="recent"></div>
+    </div>
+  </section>
+
+  <!-- LIBRARY -->
+  <section class="view" id="v-library">
+    <header class="sect-top">
+      <h1>Library</h1>
+      <div class="lib-tools">
+        <input id="lib-search" placeholder="Search beats…  ( / )">
+        <select id="lib-sort"><option value="new">Newest</option><option value="hoq">Best Head of Quality</option><option value="mine">Your score</option><option value="bpm">BPM</option></select>
+        <div class="vt" id="lib-view"></div>
+        <button class="ghost" id="lib-album-bulk" title="Put the beats shown below into an album">Album…</button>
+        <button class="ghost" id="open-folder">Open folder</button>
+      </div>
+    </header>
+    <div class="chips small albums" id="lib-albums"></div>
+    <div class="chips small" id="lib-filter"></div>
+    <div class="list" id="lib-list"></div>
+  </section>
+
+  <!-- MIXER -->
+  <section class="view" id="v-mixer">
+    <header class="sect-top"><h1>Mixer</h1><span class="sub">For experts: your own instruments, volumes and song rules - and any beat, re-played your way.</span></header>
+    <div id="mx"><p class="sub">Loading…</p></div>
+  </section>
+
+  <!-- INSIGHTS -->
+  <section class="view" id="v-insights">
+    <header class="sect-top"><h1>Insights</h1><span class="sub" id="ins-sum"></span></header>
+    <div class="ins-grid">
+      <div class="glass pad"><h3>By genre</h3><div id="ins-genres"></div></div>
+      <div class="glass pad"><h3>How well each judge hears like you</h3><p class="sub tiny">1.0 = exactly like you, 0 = unrelated. Built from your ratings.</p><div id="ins-judges"></div></div>
+      <div class="glass pad wide"><h3>Head of Quality - last 20 beats</h3><div class="spark" id="ins-trend"></div></div>
+    </div>
+  </section>
+
+  <!-- RATINGS -->
+  <section class="view" id="v-ratings">
+    <header class="sect-top"><h1>Your ratings</h1></header>
+    <p class="sub">Your score is the truth. Every rating re-weighs the team by how well each member hears like you.</p>
+    <div class="glass pad" id="cal-box">-</div>
+    <h2 class="mt">Not rated yet</h2>
+    <div class="list" id="unrated"></div>
+  </section>
+
+  <!-- HEALTH -->
+  <section class="view" id="v-health">
+    <header class="sect-top"><h1>Health</h1></header>
+    <p class="sub">The studio's own checks: tools, folders, samples, engines, disk.</p>
+    <div class="row-btns"><button class="go small" id="run-health">Run health check</button><button class="ghost" id="run-selftest">Self test</button></div>
+    <pre class="glass pad mono" id="health-out">-</pre>
+    <div class="glass pad folder-card" id="folder-card">
+      <div class="fc-head"><h3>Folder</h3><span class="sub" id="fc-total"></span><button class="ghost sm" id="fc-scan">Check the folder</button></div>
+      <p class="sub">Keeps the studio folder free of junk: what the program no longer uses moves into _to_delete (nothing is lost), and is deleted for good only when you type DELETE.</p>
+      <div id="fc-body"></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="view" id="v-settings">
+    <header class="sect-top"><h1>Settings</h1></header>
+    <div class="set2">
+      <nav class="set-nav" id="set-nav">
+        <a data-s="sc-lang"><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3c2.6 2.6 2.6 15.4 0 18M12 3c-2.6 2.6-2.6 15.4 0 18"/><circle cx="12" cy="12" r="9"/></svg><span>Language</span></a>
+        <a data-s="sc-you"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span>You</span></a>
+        <a data-s="sc-folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Beats folder</span></a>
+        <a data-s="sc-perf"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span>Performance</span></a>
+        <a data-s="sc-notify"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Notifications</span></a>
+        <a data-s="sc-look"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg><span>Look</span></a>
+        <a data-s="sc-keys"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg><span>Shortcuts</span></a>
+      </nav>
+      <div class="set-main">
+        <section class="sc glass" id="sc-lang">
+          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3c2.6 2.6 2.6 15.4 0 18M12 3c-2.6 2.6-2.6 15.4 0 18"/><circle cx="12" cy="12" r="9"/></svg></span><div><h3>Language</h3><p class="sub">The app and your Word reports use this language.</p></div></div>
+          <div class="lang-grid" id="lang-grid"></div>
+          <div class="sr"><div class="sr-t"><b>Remake my Word reports in this language</b><small id="remake-out"></small></div>
+            <div class="sr-c"><button class="ghost sm" id="remake-word">Remake</button></div></div>
+        </section>
+        <section class="sc glass" id="sc-you">
+          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span><div><h3>You</h3><p class="sub">Your name goes on every beat as the artist (MP3 tags - Explorer, phones, players). New beats go into the album below.</p></div></div>
+          <div class="sr"><div class="sr-t"><b>Nickname</b></div>
+            <div class="sr-c"><input class="sin" id="set-nick" maxlength="60" placeholder="Your producer name" spellcheck="false"></div></div>
+          <div class="sr"><div class="sr-t"><b>Album for new beats</b></div>
+            <div class="sr-c"><input class="sin" id="set-album" maxlength="60" list="album-list" placeholder="" spellcheck="false"></div></div>
+          <datalist id="album-list"></datalist>
+          <div class="sr"><div class="sr-t"><b>Update the tags on all my beats</b><small id="retag-out">Puts your name, a readable title, genre, BPM and key on older beats too. The audio isn't touched.</small></div>
+            <div class="sr-c"><button class="ghost sm" id="retag-all">Update</button></div></div>
+          <label class="sr"><div class="sr-t"><b>Producer tag at the start of each beat</b><small>On by default: MooNxShaDoOW's tag - a credit to the studio's creator. Use your own below, or switch it off.</small></div><span class="tg"><input type="checkbox" id="set-tag"><span></span></span></label>
+          <div class="sr"><div class="sr-t"><b>Your own tag</b><small>An audio file of your tag (up to 8 s). Default = MooNxShaDoOW's tag.</small></div></div>
+          <div class="folder-row"><input id="set-tagfile" spellcheck="false" data-no-tr><button class="ghost sm" id="pick-tag">Choose…</button><button class="ghost sm" id="default-tag">Default</button></div>
+        </section>
+        <section class="sc glass" id="sc-folder">
+          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><div><h3>Beats folder</h3><p class="sub">Where new beats are saved. The library shows this folder.</p></div></div>
+          <div class="folder-row"><input id="set-beats" spellcheck="false" data-no-tr><button class="ghost sm" id="pick-beats">Choose…</button><button class="ghost sm" id="default-beats">Default</button></div>
+          <label class="sr"><div class="sr-t"><b>Save stems with each new beat</b><small>Drums, bass and melody as separate MP3s in the stems folder - about 25 MB more per beat.</small></div><span class="tg"><input type="checkbox" id="set-stems"><span></span></span></label>
+        </section>
+        <section class="sc glass" id="sc-perf">
+          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg></span><div><h3>Performance</h3><p class="sub">Both use every CPU core. Balanced runs the studio at low priority, so whatever you're doing on the PC comes first and the studio uses the rest - smooth on mid-range PCs. Best quality auditions two takes per beat (about twice as long).</p></div></div>
+          <div class="seg wide" id="seg-profile"></div>
+        </section>
+        <section class="sc glass" id="sc-notify">
+          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></span><div><h3>When a job finishes</h3></div></div>
+          <label class="sr"><div class="sr-t"><b>Soft chime</b></div><span class="tg"><input type="checkbox" id="set-chime"><span></span></span></label>
+          <label class="sr"><div class="sr-t"><b>Windows notification when the app is in the background</b></div><span class="tg"><input type="checkbox" id="set-notify"><span></span></span></label>
+        </section>
+        <section class="sc glass" id="sc-look">
+          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></span><div><h3>Look</h3></div></div>
+          <div class="sr"><div class="sr-t"><b>Theme</b></div><div class="sr-c"><div class="seg" id="seg-theme"></div></div></div>
+          <div class="sr"><div class="sr-t"><b>Density</b></div><div class="sr-c"><div class="seg" id="seg-density"></div></div></div>
+          <div class="sr"><div class="sr-t"><b>Accent</b></div><div class="sr-c"><div class="swatches" id="swatches"></div></div></div>
+        </section>
+        <section class="sc glass" id="sc-keys">
+          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg></span><div><h3>Shortcuts</h3></div></div>
+          <div class="keys2"><div class="kr"><span>Commands</span><span class="kbd" data-no-tr>Ctrl K</span></div><div class="kr"><span>Play / pause</span><span class="kbd" data-no-tr>Space</span></div><div class="kr"><span>Seek 5 s</span><span class="kbd" data-no-tr>← →</span></div><div class="kr"><span>Volume</span><span class="kbd" data-no-tr>↑ ↓</span></div><div class="kr"><span>Mute</span><span class="kbd" data-no-tr>M</span></div><div class="kr"><span>Full screen</span><span class="kbd" data-no-tr>F11</span></div><div class="kr"><span>Search</span><span class="kbd" data-no-tr>/</span></div><div class="kr"><span>Pages</span><span class="kbd" data-no-tr>Ctrl 1-4</span></div><div class="kr"><span>Back / forward</span><span class="kbd" data-no-tr>Mouse 4 / 5</span></div><div class="kr"><span>Close</span><span class="kbd" data-no-tr>Esc</span></div></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- RULES -->
+  <section class="view" id="v-guide" data-no-tr>
+    <header class="sect-top"><h1 id="guide-h1">Guide</h1><p class="sub" id="guide-sub"></p></header>
+    <div id="guide"></div>
+  </section>
+</main>
+
+<!-- player -->
+<footer class="player glass hidden" id="player">
+  <button class="pp" id="pp" title="Play / pause (Space)"><svg viewBox="0 0 24 24" id="pp-ic"><path d="M7 5l12 7-12 7z"/></svg></button>
+  <div class="p-meta"><div class="p-title" id="p-title">-</div><div class="p-sub" id="p-sub"></div></div>
+  <div class="p-wave" id="p-wave"><canvas id="p-canvas"></canvas><div class="p-hooks" id="p-hooks"></div></div>
+  <div class="p-time" id="p-time">0:00</div>
+  <div class="p-vol" id="p-vol">
+    <button class="vol-btn" id="vol-btn" title="Mute (M)"><svg viewBox="0 0 24 24" id="vol-ic"></svg></button>
+    <input type="range" id="vol" min="0" max="1" step="0.01" value="0.85" title="Volume (↑ / ↓)" aria-label="Volume">
+  </div>
+  <button class="icon-btn sm" id="p-hook" title="Jump to Hook 1">H1</button>
+  <audio id="audio" preload="metadata"></audio>
+</footer>
+
+<div class="palette hidden" id="palette"><div class="pal-card glass"><input id="pal-in" placeholder="Search pages and commands…"><div id="pal-list"></div></div></div>
+<div class="toast" id="toast"></div>
+<div class="modal hidden" id="modal"><div class="modal-card glass"><button class="x" id="modal-x">×</button><div id="modal-body"></div></div></div>
+<script>
+// self-repair: if the page's code didn't arrive (the window opened before the studio was answering), load the page again
+(function () {
+  var n = +(sessionStorage.getItem("sd_reload") || 0);
+  function again() { if (window.__appReady || n >= 3) return; sessionStorage.setItem("sd_reload", n + 1); location.reload(); }
+  window.__loadFail = function () { setTimeout(again, 1200); };
+  setTimeout(again, 7000);
+})();
+</script>
+<script src="/ui/i18n.js" onerror="__loadFail()"></script>
+<script src="/ui/app.js" onerror="__loadFail()"></script>
+<script src="/ui/builder.js" onerror="__loadFail()"></script>
+<script src="/ui/guide.js" onerror="__loadFail()"></script>
+<script src="/ui/preview.js" onerror="__loadFail()"></script>
+<script src="/ui/mixer.js" onerror="__loadFail()"></script>
+<script src="/ui/mysounds.js" onerror="__loadFail()"></script>
+</body>
+</html>

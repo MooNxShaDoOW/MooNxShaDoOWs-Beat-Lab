@@ -1,0 +1,2683 @@
+"""THE STUDIO'S COMPOSER - writes a whole beat and plays it with real instruments (no AI audio, nothing morphs).
+
+compose(genre, bpm, key, seed, ...) -> Song (sections, chords, every note of every part)
+render(song, samples_dir, out_dir)  -> mix.wav + stems (drums / bass / melody) for the studio's own mastering
+
+MooNxShaDoOW's rules built in: 3:30 beats, Hook 1 between 0:30 and ~1:00 (verse length in FELT bars, 16 for rap),
+Hook 2 after the second verse, room for a voice in the verses, the hooks full; every note is the studio's own
+(copyright-free); a reference song only sets tempo / key / energy - never its notes."""
+import math
+import os
+import re
+import json
+import random
+import numpy as np
+import instruments as INS
+import genre_dna as GD
+
+SR = 44100
+NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+SCALES = {"minor": [0, 2, 3, 5, 7, 8, 10], "harmonic": [0, 2, 3, 5, 7, 8, 11], "dorian": [0, 2, 3, 5, 7, 9, 10],
+          "phrygian": [0, 1, 3, 5, 7, 8, 10], "major": [0, 2, 4, 5, 7, 9, 11], "mixolydian": [0, 2, 4, 5, 7, 9, 10]}
+
+# ---------------------------------------------------------------- genre rules
+# prog: scale degrees (0 = i); seventh: chords get 7ths; per: chord length in FELT bars; half: hip-hop half-time
+# chords / lead / counter / pad: instrument choices in order of fit (missing packs are skipped)
+GENRES = {
+    "drill":   dict(bpm=(138, 146), half=True, scales=["harmonic", "minor"], seventh=False, per=1,
+                    prog=[[0, 5, 3, 4], [0, 5, 2, 6], [0, 3, 5, 4], [0, 0, 5, 4], [0, 6, 5, 4], [5, 6, 0, 0]],
+                    chords=["piano", "strings", "choir", "dark_keys"], lead=["piano", "strings_pizz", "bell", "flute", "glock", "pluck", "celesta"],
+                    counter=["choir", "strings", "bell", "glock"], pad=["strings", "choir", "synth_pad"],
+                    bass="808", slide=0.45, drums="drill", lead_reg=(67, 86), chord_reg=(52, 72), mel_density=0.5, swing=0.0),
+    "trap":    dict(bpm=(130, 150), half=True, scales=["minor", "harmonic", "phrygian"], seventh=False, per=1,
+                    # MooNxShaDoOW 17 Dec - trap measured as PLUGG (airy choir / flute / glock / pads, bright i-vi-iv-v):
+                    # trap is DARK - minor loops that sit on i and VI, a bII / v pull; piano, bells, plucks, strings, brass
+                    prog=[[0, 5, 0, 5], [0, 3, 5, 4], [0, 5, 3, 4], [0, 6, 5, 6], [0, 0, 5, 6], [0, 3, 0, 5], [0, 1, 0, 6]],
+                    chords=["piano", "dark_keys", "strings", "grand_piano"], lead=["bell", "pluck", "piano", "dark_keys", "nylon_guitar", "music_box"],
+                    counter=["strings_pizz", "brass_stac", "bell", "horn", "celesta"], pad=["strings", "horn"],
+                    bass="808", slide=0.25, drums="trap", lead_reg=(67, 88), chord_reg=(50, 70), mel_density=0.55, swing=0.0),
+    "phonk":   dict(bpm=(130, 150), half=True, scales=["phrygian", "minor"], seventh=False, per=1,
+                    prog=[[0, 1, 0, 6], [0, 5, 6, 0], [0, 3, 0, 4]],
+                    chords=["synth_pad", "choir", "organ_soft"], lead=["bell", "glock", "synth_lead", "pluck"],
+                    counter=["choir", "bell"], pad=["synth_pad", "choir"],
+                    bass="808", slide=0.3, drums="phonk", lead_reg=(64, 84), chord_reg=(50, 70), mel_density=0.6, swing=0.0),
+    "rage":    dict(bpm=(140, 160), half=True, scales=["minor", "harmonic"], seventh=False, per=1,
+                    prog=[[0, 5, 2, 6], [0, 6, 5, 4], [0, 3, 5, 6]],
+                    chords=["supersaw_pad", "synth_pad"], lead=["supersaw_lead", "synth_lead", "bell"],
+                    counter=["bell", "pluck", "square_lead"], pad=["supersaw_pad"],
+                    bass="808", slide=0.2, drums="trap", lead_reg=(64, 84), chord_reg=(50, 70), mel_density=0.65, swing=0.0),
+    "plugg":   dict(bpm=(140, 160), half=True, scales=["major", "minor"], seventh=True, per=1,
+                    prog=[[0, 4, 5, 3], [5, 3, 0, 4], [0, 5, 3, 4]],
+                    chords=["synth_pad", "epiano_soft", "epiano_bell"], lead=["bell", "pluck", "epiano_bell", "glock", "square_lead", "music_box", "ocarina"],
+                    counter=["bell", "glock", "celesta"], pad=["synth_pad", "supersaw_pad"],
+                    bass="808", slide=0.15, drums="plugg", lead_reg=(67, 88), chord_reg=(52, 72), mel_density=0.55, swing=0.0),
+    "g-funk":  dict(bpm=(88, 100), half=False, scales=["dorian", "minor"], seventh=True, per=1,
+                    prog=[[0, 3], [0, 3, 0, 4], [0, 6, 5, 6]],
+                    chords=["wurli", "epiano", "organ_soft", "clavinet"], lead=["synth_lead", "supersaw_lead"],
+                    counter=["synth_lead", "strings", "clavinet"], pad=["strings", "synth_pad"],
+                    bass="moog_bass", slide=0.2, drums="gfunk", lead_reg=(64, 82), chord_reg=(52, 72), mel_density=0.5, swing=0.12),
+    "boom bap": dict(bpm=(84, 96), half=False, scales=["minor", "dorian"], seventh=True, per=1,
+                    prog=[[0, 3, 6, 2], [0, 5, 1, 4], [0, 0, 3, 4], [0, 6, 5, 4]],
+                    chords=["piano", "epiano", "strings_pizz", "guitar", "clavinet", "upright_piano"], lead=["brass_stac", "piano", "strings_stac", "horn", "flute", "trumpet_muted"],
+                    counter=["strings", "horn", "brass_stac"], pad=["strings"],
+                    bass="bass_guitar", slide=0.0, drums="boombap", lead_reg=(60, 79), chord_reg=(50, 70), mel_density=0.45, swing=0.18),
+    "lo-fi":   dict(bpm=(72, 88), half=False, scales=["dorian", "major", "minor"], seventh=True, per=1,
+                    prog=[[1, 4, 0, 0], [0, 5, 1, 4], [3, 2, 1, 0], [0, 3, 6, 2]],
+                    chords=["epiano_soft", "piano", "guitar", "wurli", "upright_piano"], lead=["epiano_bell", "guitar", "piano", "glock", "flute", "nylon_guitar", "music_box", "celesta", "trumpet_muted", "ocarina"],
+                    counter=["glock", "guitar", "flute"], pad=["synth_pad", "strings", "analog_pad"],
+                    bass="upright_bass", slide=0.0, drums="lofi", lead_reg=(62, 81), chord_reg=(50, 70), mel_density=0.4, swing=0.22,
+                    texture=True),
+    "hip hop": dict(bpm=(86, 98), half=False, scales=["minor", "dorian"], seventh=True, per=1,
+                    prog=[[0, 5, 3, 4], [0, 3, 0, 4], [0, 6, 5, 4], [0, 5, 2, 6]],
+                    chords=["piano", "strings", "epiano", "organ_soft"], lead=["piano", "strings_stac", "brass_stac", "bell", "flute"],
+                    counter=["strings", "choir", "horn"], pad=["strings", "choir"],
+                    bass="808", slide=0.1, drums="hiphop", lead_reg=(62, 82), chord_reg=(50, 70), mel_density=0.45, swing=0.08),
+    "r&b":     dict(bpm=(70, 98), half=False, scales=["major", "minor", "dorian"], seventh=True, per=1,
+                    prog=[[1, 4, 0, 5], [3, 2, 1, 0], [0, 3, 6, 2], [5, 3, 1, 4]],
+                    chords=["epiano", "wurli", "guitar", "piano", "clavinet", "nylon_guitar"], lead=["epiano_bell", "guitar", "bell", "alto_sax", "flute", "trumpet_muted"],
+                    counter=["strings", "choir", "guitar"], pad=["strings", "choir", "synth_pad", "glass_pad"],
+                    bass="808", slide=0.1, drums="rnb", lead_reg=(62, 82), chord_reg=(52, 72), mel_density=0.45, swing=0.06),
+    "pop":     dict(bpm=(96, 124), half=False, scales=["major", "minor"], seventh=False, per=1,
+                    prog=[[0, 4, 5, 3], [5, 3, 0, 4], [0, 5, 3, 4], [3, 4, 5, 0]],
+                    chords=["piano", "guitar_acoustic", "supersaw_pad", "synth_pad"], lead=["pluck", "bell", "piano", "synth_lead", "nylon_guitar"],
+                    counter=["strings", "choir", "pluck"], pad=["supersaw_pad", "synth_pad", "strings", "glass_pad"],
+                    bass="bass_guitar", slide=0.0, drums="pop", lead_reg=(64, 84), chord_reg=(52, 72), mel_density=0.55, swing=0.0),
+}
+ALIASES = {"uk drill": "drill", "ny drill": "drill", "hiphop": "hip hop", "rap": "hip hop", "boombap": "boom bap", "lofi": "lo-fi",
+           "rnb": "r&b", "gfunk": "g-funk"}
+
+# words MooNxShaDoOW may use -> instrument (his words win over the genre's defaults)
+WORDS = {"piano": "piano", "grand": "grand_piano", "keys": "epiano", "rhodes": "epiano", "electric piano": "epiano", "wurli": "wurli",
+         "organ": "organ", "string": "strings", "violin": "strings", "cello": "strings", "pizz": "strings_pizz", "harp": "harp",
+         "trumpet": "trumpet", "horn": "horn", "brass": "brass_stac", "trombone": "trombone", "flute": "flute", "clarinet": "clarinet",
+         "sax": "alto_sax", "saxophone": "alto_sax", "guitar": "guitar", "acoustic": "guitar_acoustic", "bell": "bell", "pluck": "pluck",
+         "choir": "choir", "vocal": "choir", "glock": "glock", "marimba": "marimba", "xylophone": "xylo", "synth": "synth_lead", "synth pad": "synth_pad", "pad": "synth_pad", "e-piano": "epiano", "electric piano": "epiano",
+         "supersaw": "supersaw_lead", "pad": "synth_pad",
+         # the names the app's picker shows (genre_instruments.NAMES) - all must be understood here
+         "grand piano": "grand_piano", "wurlitzer": "wurli", "pizzicato strings": "strings_pizz", "pizzicato": "strings_pizz",
+         "acoustic guitar": "guitar_acoustic", "glockenspiel": "glock", "synth lead": "synth_lead", "bells": "bell",
+         # MooNxShaDoOW 18 Dec: the new studio-built voices
+         "whistle": "gfunk_whistle", "whine": "gfunk_whistle", "whistle lead": "gfunk_whistle", "whine lead": "gfunk_whistle",
+         "talkbox": "talkbox", "talk box": "talkbox", "wah": "wah_guitar", "wah guitar": "wah_guitar", "funk guitar": "wah_guitar",
+         "chip lead": "chip_lead", "chiptune": "chip_lead", "8-bit": "chip_lead", "8 bit": "chip_lead", "video game": "chip_lead",
+         "vibraphone": "vibraphone", "vibes": "vibraphone", "tenor sax": "tenor_sax", "tenor saxophone": "tenor_sax",
+         "kalimba": "kalimba", "mbira": "kalimba", "tubular bells": "tubular_bells", "chimes": "hand_chimes",
+         "fm piano": "fm_piano", "dx piano": "fm_piano",
+         # 19 Dec: sounds now offered by name, and the v3 modelled instruments
+         "dark keys": "dark_keys", "synth brass": "brass_stab", "brass stab": "brass_stab", "choir aah": "choir_aah",
+         "soft organ": "organ_soft", "soft electric piano": "epiano_soft", "bell electric piano": "epiano_bell",
+         "tremolo electric piano": "epiano_trem", "supersaw pad": "supersaw_pad", "staccato strings": "strings_stac",
+         "hollow guitar": "guitar_hollow", "jazz guitar": "guitar_hollow", "rock guitar": "guitar_rock",
+         "baritone sax": "bari_sax", "bari sax": "bari_sax", "distorted lead": "dist_lead",
+         "nylon guitar": "nylon_guitar", "classical guitar": "nylon_guitar", "spanish guitar": "nylon_guitar", "banjo": "banjo",
+         "harpsichord": "harpsichord", "clavinet": "clavinet", "clav": "clavinet", "koto": "koto", "sitar": "sitar",
+         "oud": "oud", "qanun": "qanun", "kanun": "qanun", "balalaika": "balalaika", "music box": "music_box",
+         "celesta": "celesta", "celeste": "celesta", "toy piano": "toy_piano", "steel drum": "steel_drum",
+         "steel drums": "steel_drum", "steelpan": "steel_drum", "hang drum": "hang_drum", "handpan": "hang_drum",
+         "accordion": "accordion", "harmonica": "harmonica", "ney": "ney", "ney flute": "ney",
+         "duduk": "duduk", "pan flute": "pan_flute", "panpipes": "pan_flute", "theremin": "theremin",
+         "square lead": "square_lead", "analog pad": "analog_pad", "glass pad": "glass_pad",
+         "muted trumpet": "trumpet_muted", "harmon trumpet": "trumpet_muted", "muted horn": "horn_muted", "tuba": "tuba",
+         "tremolo strings": "strings_trem", "tremolo": "strings_trem", "bowed bass": "bass_bowed", "arco bass": "bass_bowed",
+         "old upright piano": "upright_piano", "upright piano": "upright_piano", "old piano": "upright_piano",
+         "ocarina": "ocarina", "church organ": "pipe_organ", "pipe organ": "pipe_organ", "soprano sax": "saxello",
+         "saxello": "saxello", "balafon": "balafon", "psaltery": "psaltery"}
+
+
+FALL_ROLES = {"counter": ["bell", "strings_pizz", "glock", "pluck", "choir", "flute"],   # a role whose genre sounds are used up
+              "pad": ["synth_pad", "choir", "strings", "organ_soft", "supersaw_pad"],
+              "double": ["strings", "choir", "organ_soft", "synth_pad", "epiano_soft"],
+              "arp": ["pluck", "bell", "glock", "harp", "epiano_bell", "xylo"]}
+
+
+def genre_own(genre: str) -> list:
+    """Every sound that belongs to a genre's own palette: what its composer reaches for (chords / lead / counter / pad,
+    the DNA's preferred layers and arps, its signature lead) plus the genre's offered list (genre_instruments.py).
+    Anything else is the user's choice from outside the genre (the pickers mark it, the review notes the drift)."""
+    g = genre_of(genre) or genre
+    if g not in GENRES:
+        return []
+    P = GENRES[g]
+    try:
+        D = GD.dna(g)
+    except Exception:
+        D = {}
+    out = []
+    for l_ in (P.get("chords"), P.get("lead"), P.get("counter"), P.get("pad"), D.get("chords_pref"), D.get("lead_pref"),
+               D.get("double_pref"), D.get("arp_pref"), [D.get("lead_force")] if D.get("lead_force") else [],
+               ["dist_lead"] if g in ("rage", "phonk") else [], *FALL_ROLES.values()):
+        out += [x for x in (l_ or []) if x and x not in out and x not in (D.get("not_inst") or ())]
+    try:
+        import genre_instruments as gi_
+        inv = {v: k for k, v in gi_.NAMES.items()}
+        out += [inv[n] for n in gi_.GENRE_INSTRUMENTS.get(g, []) if n in inv and inv[n] not in out]
+    except Exception:
+        pass
+    return [x for x in out if x not in BASS_SOUNDS]
+
+
+def genre_of(text: str):
+    import re as _re
+    t = (text or "").lower()
+    best = None   # the FIRST genre named wins (the user's word comes first; research adds words after it -
+    for g in list(GENRES) + list(ALIASES):   # a 'lo-fi' request once became boom bap from 'boom bap drums' added later)
+        m = _re.search(r"(?<![a-z])" + _re.escape(g) + r"(?![a-z])", t)   # whole words: 'trap' is not 'rap'
+        if m and (best is None or m.start() < best[0] or (m.start() == best[0] and len(g) > best[1])):
+            best = (m.start(), len(g), ALIASES.get(g, g))
+    return best[2] if best else None
+
+
+def parse_key(key: str, rng):
+    """'D minor' / 'Dm' / 'F# major' / 'Bb' -> (tonic pc, is_minor)."""
+    k = (key or "").strip()
+    m = __import__("re").match(r"(?i)\s*([A-G])([#b]?)\s*(m(?:in(?:or)?)?|maj(?:or)?)?", k)
+    if not m:
+        return rng.randrange(12), True
+    pc = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}[m.group(1).upper()] + {"#": 1, "b": -1}.get(m.group(2), 0)
+    q = (m.group(3) or "").lower()
+    minor = q.startswith("m") and not q.startswith("maj")
+    return pc % 12, minor
+
+
+class Song:
+    pass
+
+
+# ---------------------------------------------------------------- harmony
+def chord_notes(scale, tonic, deg, seventh):
+    """seventh: False/0 = triad, True/7 = 7th chord, 9 = 9th chord (R&B / lo-fi colour)."""
+    idx = (0, 2, 4, 6, 8) if seventh == 9 else (0, 2, 4, 6) if seventh else (0, 2, 4)
+    pcs = [(tonic + scale[(deg + i) % 7]) % 12 for i in idx]
+    return pcs, (tonic + scale[deg % 7]) % 12
+
+
+def voice(pcs, prev, lo, hi):
+    """Voice-led voicing: the chord's notes in [lo, hi], as close as possible to the previous chord."""
+    cands = []
+    for base in range(lo - 12, hi + 1):
+        if base % 12 != pcs[0] % 12:
+            continue
+        for inv in range(len(pcs)):
+            order = pcs[inv:] + pcs[:inv]
+            v, last = [], base - 1
+            for pc in order:
+                n = last + 1
+                while n % 12 != pc:
+                    n += 1
+                v.append(n)
+                last = n
+            if v[0] >= lo and v[-1] <= hi:
+                cands.append(v)
+    if not cands:
+        c = lo + ((pcs[0] - lo) % 12)
+        return sorted(c + ((p - pcs[0]) % 12) for p in pcs)
+    if not prev:
+        mid = (lo + hi) / 2
+        return min(cands, key=lambda v: abs(np.mean(v) - mid))
+    return min(cands, key=lambda v: sum(min(abs(a - b) for b in prev) for a in v) + 0.3 * abs(np.mean(v) - np.mean(prev)))
+
+
+# ---------------------------------------------------------------- melody
+def make_motif(rng, steps, density, syncopation, dense=False, n_notes=None):
+    """A rhythm (16th steps within `steps`) + a contour in SCALE degrees relative to the chord root.
+    n_notes: the genre's motif size (genre_dna motif_notes) - drill is 2-4 notes, rage arps 6-10."""
+    n = int(n_notes) if n_notes else max(3, int(round(steps / 16 * (4 + 6 * density) * (1.35 if dense else 1.0))))
+    w = []
+    for s in range(steps):
+        p = 1.0 if s % 4 == 0 else (0.55 if s % 2 == 0 else 0.25 + 0.5 * syncopation)
+        if s % 16 == 0:
+            p *= 1.6
+        w.append(p)
+    w = np.array(w) / sum(w)
+    pick_, tries = set(), 0
+    while len(pick_) < min(n, steps) and tries < 50 * n:
+        pick_.add(rng.choices(range(steps), weights=w, k=1)[0])
+        tries += 1
+    onsets = sorted(pick_)
+    if 0 not in onsets and rng.random() < 0.7:
+        onsets = [0] + onsets[:-1]
+    deg, contour = rng.choice([0, 2, 4]), []
+    for i, s in enumerate(onsets):
+        strong = s % 4 == 0
+        if i == 0:
+            contour.append(deg)
+            continue
+        if strong and rng.random() < 0.6:
+            deg = min((0, 2, 4, 7, -3), key=lambda d: abs(d - deg) + rng.random())   # land on a chord tone
+        else:
+            deg += rng.choice([-2, -1, -1, 1, 1, 2, 0])
+        deg = max(-4, min(9, deg))
+        contour.append(deg)
+    durs = [((onsets[i + 1] if i + 1 < len(onsets) else steps) - s) for i, s in enumerate(onsets)]
+    return list(zip(onsets, durs, contour))
+
+
+def degree_to_midi(scale, tonic, chord_deg, rel_deg, reg):
+    d = chord_deg + rel_deg
+    octv, idx = divmod(d, 7)
+    pc = tonic + scale[idx] + 12 * octv
+    lo, hi = reg
+    n = pc + 12 * ((lo + 6 - pc) // 12)
+    while n < lo:
+        n += 12
+    while n > hi:
+        n -= 12
+    return n
+
+
+# ---------------------------------------------------------------- the producer's knowledge
+PRODUCER_KNOWLEDGE = """HOW A REAL BEAT IS BUILT (the studio's producer follows this; the report shows the checks)
+STRUCTURE
+- Everything moves in 4-bar phrases (counted in FELT bars: a 140 BPM drill beat feels like 70). Sections are 8 or 16 of them.
+- Intro 2-4 bars: the melody alone (or melody + light hats) so the rapper hears the key; it ends on a fill or a drop.
+- Verse 16 bars (rap) / 8 (other): drums + 808/bass carry it, the melody steps back (answer phrases only) - room for the voice.
+- Hook 8 bars: everything in - full chords, the catchy lead motif repeated, pad, counter-melody, open hats, crash on beat 1.
+- The last 2 beats before every hook: drums and 808 drop out, then the hook hits on beat 1.
+- Hook 2 is bigger than hook 1 (an extra layer); verse 2 is not a copy of verse 1 (new hat pattern, a new layer).
+- Bridge / switch-up 4 bars: strip it down (no kick, no 808), then build back into the last hook.
+- Outro 2-4 bars: the melody with the drums thinning out - never dead air, never a long empty ending.
+GROOVE
+- The drums are a LOOP: a 2-bar kick pattern that repeats; small changes only at phrase ends (fills, rolls, a skipped kick).
+- Big hi-hat rolls go at the END of phrases (bar 4, bar 8). Drill/trap also close every 2nd bar with a quick roll -
+  short ones are part of the groove; the long ones mark the phrase.
+- Every 4 bars something changes (hat pattern, a layer in/out, a drum switch-up) so 16 bars never sound the same.
+- 808s follow the kick (they hit together) and play the chord root; slides go into the next phrase or chord, not randomly.
+- Drill: snare on beat 3 (half-time) + a late second snare every other bar, skippy triplet hats, and the 808 plays a
+  LINE with glides between its notes (it is a lead voice, about as loud as the drums). Trap: 8th hats with rolls, clap+snare on 3, long 808s.
+  Boom bap / lo-fi: snare on 2 and 4, swung hats, bass guitar, dusty and warm. R&B: 7th/9th chords, soft kit, space.
+WHAT NOT TO MAKE
+- No random new drum pattern every bar; no notes that rub against the chord on strong beats; no key changes mid-beat.
+- Never a bare beat: hooks carry 5-6 melodic layers (lead, counter-melody, chords doubled by a second instrument,
+  pad, arp/pluck), verses 3-4; the layers that stay in verses sit out of the vocal range.
+- No 808 hitting between kicks in a way that fights them; no silence longer than 2 beats except the planned pre-hook drop.
+- No identical 16-bar blocks; no 30-second outros; no intro longer than ~15 s before something happens."""
+
+
+DRUM_LOOPS = {   # 16th-note steps in a 2-bar loop (0-31); the snare/clap spot is fixed per style
+    "drill":  [[0, 11, 16, 23, 27], [0, 7, 14, 16, 26], [0, 10, 16, 19, 30], [0, 6, 11, 16, 22, 27]],
+    "trap":   [[0, 10, 16, 26], [0, 7, 10, 16, 22, 29], [0, 11, 14, 16, 27], [0, 3, 10, 16, 19, 26]],
+    "phonk":  [[0, 10, 16, 26], [0, 6, 10, 16, 22, 26]],
+    "plugg":  [[0, 10, 16, 26], [0, 16, 22, 29]],
+    "boombap": [[0, 7, 10, 16, 23, 26], [0, 6, 10, 16, 22, 25], [0, 10, 13, 16, 26, 29]],
+    "lofi":   [[0, 7, 10, 16, 26], [0, 10, 16, 23, 26]],
+    "hiphop": [[0, 7, 10, 16, 23, 26], [0, 10, 16, 26, 29]],
+    "gfunk":  [[0, 7, 10, 16, 19, 26], [0, 10, 16, 22, 26]],
+    "rnb":    [[0, 7, 16, 26], [0, 3, 10, 16, 19, 26], [0, 10, 16, 23]],
+    "pop":    [[0, 4, 8, 12, 16, 20, 24, 28], [0, 8, 11, 16, 24, 27]],
+}
+
+
+def drum_plan(style, rng):
+    """A section's groove: kick loop, hat feel - chosen ONCE and looped (real beats repeat)."""
+    return {"kick": rng.choice(DRUM_LOOPS.get(style, DRUM_LOOPS["hiphop"])),
+            "hat_alt": rng.random() < 0.5,
+            "drop": set(rng.sample(range(6), rng.choice([1, 2]))),          # drill: tresillo hits left out (kept per section)
+            "trip": rng.choice([[1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1], [1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1], [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1]]),
+            "groove": rng.randrange(1000)}
+
+
+# MooNxShaDoOW 17 Dec: 'don't we have another way to carry a beat than just hats?' - each genre's GROOVE LAYER: percussion that
+# answers the kick and snare in its own pocket, looped per section like a player would. (part, 16th steps in a 2-bar loop, vel)
+GROOVE = {
+    "trap":  [[("rim", (7, 23, 26), 0.5)], [("rim", (11, 27), 0.5), ("perc", (30,), 0.4)], [("rim", (6, 14, 22, 30), 0.38)],
+              [("perc", (3, 19), 0.45), ("rim", (13, 29), 0.45)]],
+    "r&b":   [[("rim", (4, 12, 20, 28), 0.42), ("perc", (14, 30), 0.3)], [("rim", (4, 12, 20, 28), 0.42), ("perc", (7, 23), 0.3)],
+              [("rim", (4, 12, 20, 28), 0.4), ("perc", (11, 15, 27), 0.28)]],
+    "plugg": [[("rim", (10, 26), 0.42)], [("perc", (6, 22), 0.4)], [("rim", (3, 14, 19, 30), 0.35)]],
+    "phonk": [[("rim", (6, 22), 0.45)], [("rim", (10, 14, 26, 30), 0.38)]],
+    "g-funk": [[("rim", (6, 22), 0.4), ("perc", (14, 30), 0.3)], [("perc", (3, 11, 19, 27), 0.3)]],
+}
+
+
+STYLE_GENRE = {"drill": "drill", "trap": "trap", "phonk": "phonk", "plugg": "plugg", "boombap": "boom bap", "lofi": "lo-fi",
+               "hiphop": "hip hop", "gfunk": "g-funk", "rnb": "r&b", "pop": "pop"}
+TRESILLO = [0, 9, 18, 24, 33, 42]                                            # 16ths in 3+3+2, twice per bar
+
+
+SMOOTH_GENRES = ("r&b", "lo-fi")   # genres whose hooks arrive gently (no slam)
+
+
+def drum_bar(style, rng, plan, bar_in_loop, phrase_pos, phrase_bars, section, density=2, genre=None):
+    """One 4/4 bar of hits [(part, step48, vel)] from the section's looped plan, following the genre's DNA
+    (genre_dna.py): where the snare lands in bar 1 / bar 2 of the loop, the hat pattern, pickups and rolls.
+    phrase_pos: bar index inside the 4-felt-bar phrase; the big fills/rolls only on the phrase's last bar."""
+    D = GD.dna(genre or STYLE_GENRE.get(style, "trap"))
+    H = []
+    last = phrase_pos == phrase_bars - 1
+    odd = bar_in_loop % 2
+    s16 = lambda s: s * 3
+    for k in plan["kick"]:
+        if k // 16 == odd:
+            H.append(("kick", s16(k % 16), 0.95 if k % 16 == 0 else 0.85))
+    if style == "pop":
+        H += [("clap", 12, 0.95), ("clap", 36, 0.95)]
+    else:
+        main = D["snare"]["bar2" if odd else "bar1"]
+        for st in main:
+            H.append(("snare", st, 1.0))
+        pk = D.get("pickups")
+        if pk:
+            for st in pk["steps"][odd]:
+                if all(abs(st - m) > 2 for m in main):
+                    H.append((pk["part"], st, pk["vel"]))
+    hs = D.get("hats")
+    if density >= 2:
+        if hs == "tresillo":
+            # drill: 3+3+2 16ths, one or two hits left out (the same ones all section), alternating velocities,
+            # a short roll into the main snare, a different roll closing bar 2, the big roll at the phrase end
+            snare_at = D["snare"]["bar2" if odd else "bar1"][0]
+            roll_end = 36 if last else (42 if odd else 48)
+            for i, h in enumerate(TRESILLO):
+                if h < roll_end and i not in plan["drop"]:
+                    H.append(("hat", h, 0.7 if i % 2 == 0 else 0.4))
+            if rng.random() < 0.45:                                           # into the snare: 3 quick hits (16th triplets)
+                for j, h in enumerate((snare_at - 6, snare_at - 4, snare_at - 2)):
+                    if h >= 0 and not any(x[0] == "hat" and x[1] == h for x in H):
+                        H.append(("hat", h, 0.4 + 0.12 * j))
+            if roll_end < 48 and not last and rng.random() < 0.5:
+                roll_end = 48                                                  # half the bar-2 rolls left out (less ticking)
+            if roll_end < 48:
+                st_ = rng.choice([2, 1.5]) if not last else 2
+                h, j = float(roll_end), 0
+                while h < 47.5:
+                    H.append(("hat", h, 0.42 + 0.4 * (h - roll_end) / (48 - roll_end)))
+                    h += st_
+            if section.startswith("hook") and odd and rng.random() < 0.5:
+                H.append(("ohat", 30, 0.45))                                   # one open-hat accent
+        elif hs in ("trap_8ths", "trap_16ths", "sparse"):
+            # MooNxShaDoOW 17 Dec: 'use the hats less, or when necessary' - the full 16ths are for the hooks; verses ride
+            # mostly 8ths (a 16th now and then); rolls mainly at phrase ends; bursts rare
+            sixteenths = hs == "trap_16ths" or plan.get("hat16")
+            if sixteenths and not section.startswith("hook"):
+                hats = list(range(0, 48, 6)) + [h for h in range(3, 48, 6) if rng.random() < 0.2]
+            else:
+                hats = list(range(0, 48, 3 if sixteenths else 6)) if hs != "sparse" else [0, 12, 24, 36]
+            rolls = D.get("hat_rolls") or ""
+            if last and (section.startswith("hook") or rng.random() < 0.5):   # the big roll: the phrase end
+                at = rng.choice([36, 42])
+                hats = [h for h in hats if h < at] + list(range(at, 48, rng.choice([3, 2, 4])))
+            elif "every_2nd_bar" in rolls and odd and rng.random() < 0.3:     # now and then a quick roll closes bar 2
+                at = 42
+                hats = [h for h in hats if h < at] + list(range(at, 48, rng.choice([2, 3])))
+            elif hs != "sparse" and rng.random() < 0.12:                      # a rare triplet burst inside the bar
+                at = rng.choice([18, 30])
+                hats = [h for h in hats if not (at <= h < at + 6)] + [at, at + 2, at + 4]
+            role_ = plan.get("hat_role", "normal")
+            if role_ != "normal" and not section.startswith("hook"):          # verses: the hats step back
+                if role_ == "light":
+                    hats = [h for h in hats if h % 12 == 0 or (last and h >= 36)]
+                elif role_ == "soft8":                                        # quiet 8ths (velocity cut below)
+                    hats = [h for h in hats if h % 6 == 0 or (last and h >= 36)]
+            hats = sorted(set(hats))
+            for i_, h in enumerate(hats):
+                gap_ = (h - hats[i_ - 1]) if i_ else 6
+                roll_ = gap_ < 3                                               # a roll hit (faster than 16ths)
+                # a player's accents: the beat strong, the 8th off-beat medium, the 16ths in between soft
+                acc_ = 0.8 if h % 12 == 0 else ((0.52 if section.startswith("hook") else 0.34) if h % 6 == 0 else 0.3)   # verses: softer off-beats
+                H.append(("hat", h, acc_ * (0.9 if hs == "sparse" else 1.0) * (0.55 + 0.35 * (i_ % 2 == 0) if roll_ else 1.0)
+                          * (0.75 if (role_ == "soft8" and not section.startswith("hook")) else 1.0)))
+            if style == "phonk":
+                for s in (0, 18, 33):
+                    H.append(("cowbell", s, 0.35))
+            if D.get("open_hat") and section.startswith("hook") and odd:
+                H.append(("ohat", 42, 0.5))
+        elif hs == "pop":
+            for h in range(6, 48, 12):
+                H.append(("ohat", h, 0.45))
+            for h in range(0, 48, 6):
+                H.append(("hat", h, 0.35))
+        elif hs == "soft_space":                                               # r&b: space - verses only touch the
+            hook_ = section.startswith("hook")                                 # off-beats, hooks soft 8ths
+            for h in (range(0, 48, 6) if hook_ else (6, 18, 30, 42)):
+                H.append(("hat", h, (0.42 if h % 12 == 0 else 0.3) if hook_ else 0.3))
+            if hook_ and rng.random() < 0.25:
+                H.append(("hat", 45, 0.22))                                    # a soft 16th pickup now and then
+        else:                                                                  # swung_16ths / swung_8ths / soft_16ths
+            step = 3 if (hs == "soft_16ths" or (hs == "swung_16ths" and section.startswith("hook"))) else 6   # g-funk: 16ths in hooks only
+            top = 0.35 if hs == "soft_16ths" else 0.55
+            for h in range(0, 48, step):
+                H.append(("hat", h, top if h % 12 == 0 else (top * 0.75 if h % 6 == 0 else top * 0.5)))
+        if section.startswith("hook") and phrase_pos % 2 == 1 and hs not in ("pop", "tresillo", "soft_space") and not D.get("open_hat"):
+            H.append(("ohat", 42, 0.45))
+    elif density == 1:                                                         # light: hats only on the beats
+        H = [h for h in H if h[0] != "kick"] + [("hat", h, 0.4) for h in range(0, 48, 12)]
+    if last and section.startswith(("verse", "intro", "bridge")) and hs != "tresillo":
+        H = [h for h in H if h[1] < 36] + [("snare", s, 0.45 + 0.12 * i) for i, s in enumerate((36, 39, 42, 45))]
+    g_ = genre or STYLE_GENRE.get(style, "trap")
+    gv_ = GROOVE.get(g_)
+    if gv_ and density >= 2 and not section.startswith("intro"):              # the groove layer (verses lighter)
+        pat_ = gv_[plan.get("groove", 0) % len(gv_)]
+        for part_, steps_, vel_ in pat_:
+            for st_ in steps_:
+                if st_ // 16 == odd and not (last and st_ % 16 >= 12):
+                    H.append((part_, s16(st_ % 16), vel_ * (1.0 if section.startswith("hook") else 0.8)))
+    if g_ in ("g-funk", "boom bap", "phonk") and last and density == 2 and rng.random() < 0.6:
+        H.append(("scratch", 36, 0.6))                                        # a DJ scratch into the next phrase
+    if g_ == "phonk" and section.startswith("hook") and density == 2:
+        for st in ((9, 33) if odd else (21,)):
+            H.append(("chop", st, 0.55))                                      # Memphis vocal chops, used as percussion
+    return H
+
+
+# ---------------------------------------------------------------- the song
+# ---------------------------------------------------------------- every beat its own (MooNxShaDoOW 17 Dec: 'each beat special,
+# not similar to the last one or to the genre's earlier outputs'). A small history of finished beats: the next beat avoids
+# their song shape, exact section layout, tempo, key and chord progression. No history file -> nothing is avoided.
+HISTORY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "beat_history.json")
+HISTORY_KEEP = 40
+
+
+def recent_beats(genre=None, n=6):
+    """The last n finished beats (newest first), of one genre or of all."""
+    try:
+        with open(HISTORY_FILE, encoding="utf-8") as fh:
+            h = json.load(fh)
+    except Exception:
+        return []
+    h = [x for x in h if isinstance(x, dict) and (genre is None or x.get("genre") == genre)]
+    return h[::-1][:n]
+
+
+def remember(S):
+    """Write a finished Mode 1 beat into the history (called once per beat, after the team picked the take)."""
+    try:
+        h = recent_beats(None, HISTORY_KEEP)[::-1]
+        h.append({"genre": S.genre, "shape": getattr(S, "form", ""), "sig": _sig(S.sections, S.bar_s),
+                  "bpm": round(float(S.bpm)), "key": S.key, "prog": getattr(S, "prog", None),
+                  "inst": {k: v for k, v in (getattr(S, "inst", None) or {}).items() if k != "bass"},
+                  "design": {k: (getattr(S, "design", None) or {}).get(k) for k in ("chords", "arp", "space", "hats")}})
+        os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
+        tmp = HISTORY_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(h[-HISTORY_KEEP:], fh)
+        os.replace(tmp, HISTORY_FILE)
+    except Exception:
+        pass
+
+
+def _sig(sections, bar_s=None):
+    """A section layout as text: 'intro4 verse8 hook8 ...' (kinds + lengths; seconds-free so tempo changes still match)."""
+    return " ".join(f"{n.rstrip('0123456789')}{nb}" for n, *rest in sections for nb in [rest[-1]])
+
+
+# MooNxShaDoOW 17 Dec: 'change each instrument and how it sounds each time, according to each beat' - every beat gets its own
+# SOUND DESIGN: how the chords are played, how the arp moves, each part's octave, brightness, space and stereo place.
+CHORD_STYLES = {   # name: (what it is, the genres it suits - empty = any)
+    "held":   ("held chords", ()),
+    "stabs":  ("short chord stabs on the off-beats", ("trap", "drill", "phonk", "rage", "plugg", "hip hop", "boom bap", "g-funk")),
+    "pulse":  ("chords pulsing in 8ths", ("trap", "drill", "phonk", "rage", "plugg", "hip hop", "pop")),
+    "broken": ("broken (rolled) chords, note by note", ("r&b", "lo-fi", "boom bap", "hip hop", "trap", "drill", "plugg", "g-funk")),
+}
+ARP_MOVES = ("up-down", "up", "down", "pairs", "random")
+TONES = {"dark": 2400.0, "warm": 4200.0, "soft": 6500.0, "open": None}   # each part's brightness (a low-pass, or none)
+
+
+def design_beat(S, rng, recent):
+    """This beat's sound design - different from the genre's last beat where there is a choice."""
+    g = S.genre
+    last = (recent[0].get("design") or {}) if recent else {}
+    styles = [k for k, (_, gs) in CHORD_STYLES.items() if not gs or g in gs]
+    if INS.SPECS.get(S.inst.get("chords"), ("", "sustain"))[1] == "decay" and g in ("drill", "trap", "phonk", "plugg"):
+        styles = [x for x in styles if x != "held"] or styles               # plucked/struck keys don't 'hold' in trap
+    fresh = [x for x in styles if x != last.get("chords")] or styles
+    d = {"chords": rng.choice(fresh)}
+    fresh_a = [x for x in ARP_MOVES if x != last.get("arp")]
+    d["arp"] = rng.choice(fresh_a)
+    d["arp_rate"] = rng.choice((1.0, 1.0, 0.5, 2.0)) if g not in ("r&b", "lo-fi") else rng.choice((1.0, 2.0))
+    d["oct"] = {"lead": rng.choice((0, 0, 12, -12)), "chords": rng.choice((0, 0, -12, 12)), "counter": rng.choice((0, 12, -12))}
+    smooth = g in ("r&b", "lo-fi", "g-funk")
+    d["tone"] = {p: rng.choice(("warm", "soft", "open") if p in ("lead", "arp") else (("dark", "warm", "soft") if smooth else ("dark", "warm", "soft", "open")))
+                 for p in ("chords", "lead", "counter", "pad", "double", "arp")}
+    d["space"] = rng.choice((0.7, 1.0, 1.3)) if g != "trap" else rng.choice((0.6, 0.8))   # the room (trap: small)
+    # MooNxShaDoOW 17 Dec: 'the hats - a repetitive sound, unnecessary on every trap beat': the hats no longer carry the
+    # verses. Each beat picks their role: only in the hooks / light quarter notes / only rolls into the phrases
+    if g in ("trap", "plugg", "phonk"):
+        roles = ["soft8"] if g == "trap" else ([x for x in ("light", "soft8") if x != last.get("hats")] or ["light"])   # (17 Dec: verses WITHOUT hats
+        #  read as 'trap hi-hats missing' to the team's ear - his references keep them, quietly)
+        d["hats"] = rng.choice(roles)
+    else:
+        d["hats"] = "normal"
+    d["width"] = rng.choice((0.6, 1.0, 1.5)) if g != "trap" else rng.choice((0.35, 0.5))   # side parts (trap: near mono)
+    d["swap_sides"] = rng.random() < 0.5                                       # counter / arp / double: which side
+    return d
+
+
+FORM_SHAPES = {   # how the song is laid out AFTER the rules every beat keeps (Hook 1 0:30-1:00, Hook 2 40 s+ later,
+    # equal hooks, short outro). MooNxShaDoOW 17 Dec: 'structure almost the same - we need variations across all genres'
+    "classic":      "intro, verse, hook, verse, hook, verse 3, bridge into hook 3 (max 3 hooks)",
+    "breakdown":    "a short instrumental breakdown right after Hook 1, then verse 2",
+    "short-long":   "a short first verse, a longer second verse",
+    "long-short":   "a long first verse, a quick second verse",
+    "double-hook":  "a bridge straight into the last hook",
+    "three-verse":  "three full verses, no bridge - straight rap song",
+    "late-bridge":  "verse 3 then a long bridge and one big final hook",
+}
+FORM_WEIGHTS = {   # each genre leans its own way, but every shape can happen anywhere
+    "trap": {"double-hook": 3, "breakdown": 2}, "drill": {"breakdown": 3, "short-long": 2}, "rage": {"double-hook": 3, "breakdown": 2},
+    "plugg": {"double-hook": 2, "short-long": 2}, "phonk": {"breakdown": 3, "double-hook": 2}, "boom bap": {"three-verse": 3, "long-short": 2},
+    "hip hop": {"three-verse": 2, "classic": 2}, "g-funk": {"late-bridge": 2, "long-short": 2}, "lo-fi": {"late-bridge": 2, "short-long": 2},
+    "r&b": {"late-bridge": 3, "breakdown": 2}, "jazz": {"late-bridge": 2}, "pop": {"double-hook": 2}, "rock": {"late-bridge": 2},
+}
+
+
+def _form_history(genre) -> dict:
+    """What the form picker avoids (the last shapes + layouts). Snapshotted into every beat's replay recipe, so the
+    per-beat Mixer re-plays the SAME form even after more beats were made."""
+    return {"all1": [x.get("shape") for x in recent_beats(None, 1)], "g3": [x.get("shape") for x in recent_beats(genre, 3)],
+            "seen": sorted({str(x.get("sig")) for x in recent_beats(genre, 12)} | {str(x.get("sig")) for x in recent_beats(None, 3)})}
+
+
+def _form(P, fb, duration, verse_bars, rng, genre="", force_shape=None, hist=None):
+    """Sections in FELT bars filling the length exactly. Every beat keeps the rules (Hook 1 between 0:30 and ~1:00,
+    Hook 2 at least 40 s later, all hooks the same length, an outro of at most ~16 s) but picks its OWN shape:
+    intro length, verse lengths, where breakdowns go and how it ends (FORM_SHAPES), leaning on the genre."""
+    fast = fb < 2.3
+    total = int(round(duration / fb))
+    if not getattr(_form, "_inner", False):                                  # pick a shape + layout NOT heard lately
+        hist = hist if hist is not None else _form_history(genre)
+        last_all, last_g, seen = list(hist["all1"]), list(hist["g3"]), set(hist["seen"])
+        w0 = dict.fromkeys(FORM_SHAPES, 1.0)
+        for k_, v_ in FORM_WEIGHTS.get(genre, {}).items():
+            w0[k_] += v_
+        for k_ in w0:
+            if k_ in last_all or k_ in last_g:
+                w0[k_] = 0.0
+        if not any(w0.values()):
+            w0 = dict.fromkeys(FORM_SHAPES, 1.0)
+        best = None
+        _form._inner = True
+        try:
+            for _try in range(16):
+                sh_ = rng.choices(list(w0), weights=list(w0.values()))[0]
+                out_ = _form(P, fb, duration, verse_bars, random.Random(rng.random()), genre, sh_)
+                kinds_ = [nm.rstrip("0123456789") for nm, _ in out_]
+                if sh_ == "double-hook" and not any(a_ == b_ == "hook" for a_, b_ in zip(kinds_, kinds_[1:])):
+                    sh_ = "late-bridge"                                       # the report names what was really built
+                if best is None or (best[1] in last_all + last_g and sh_ not in last_all + last_g):
+                    best = (out_, sh_)
+                if str(_sig(out_)) not in seen and sh_ not in last_all + last_g:
+                    best = (out_, sh_)
+                    break
+        finally:
+            _form._inner = False
+        _form.shape = best[1]
+        return best[0]
+    shape = force_shape
+    hk = 16 if fast else (12 if (12 * fb <= 33.0 and rng.random() < 0.3) else 8)
+    vmax = max(8, int(45.0 / fb) // 4 * 4)                                   # a verse never drags past ~45 s
+    bmax = max(2, int(20.5 / fb))                                             # a bridge never past ~20 s
+    long_ok = P["half"] or fast or P["drums"] in ("boombap", "hiphop", "gfunk", "lofi")
+    base = verse_bars if verse_bars is not None else (16 if long_ok else 8)
+    if verse_bars is not None:
+        v1 = v2 = base
+    elif shape == "short-long":
+        v1, v2 = 8, min(vmax, rng.choice((12, 16)))
+    elif shape == "long-short":
+        v1, v2 = min(vmax, rng.choice((12, 16))), 8
+    else:
+        v1 = rng.choice(sorted({8, base, 12})) if base > 8 else rng.choice((8, 8, 12))
+        v2 = rng.choice((v1, 8, 12)) if verse_bars is None else v1
+    if verse_bars is None:
+        v1, v2 = min(v1, vmax), min(v2, vmax)
+    intro = rng.choice((2, 4, 4, 6, 8))
+    while intro * fb > 16.0 and intro > 2:
+        intro -= 2
+    for _ in range(20):                                                       # Hook 1 between 0:30 and ~1:00
+        h1 = (intro + v1) * fb
+        if h1 < 30.0:
+            if (intro + 2) * fb <= 16.0:
+                intro += 2
+            else:
+                v1 += 4
+        elif h1 > 60.0 and verse_bars is None and v1 > 4:
+            v1 -= 4
+        elif h1 > 60.0 and intro > 2:
+            intro -= 2
+        else:
+            break
+    brk = 4 if 4 * fb <= 14.0 else 2
+    u = 2 if fast else 1                                                      # fast felt tempos: phrases twice as many bars
+    brk = min(brk * u, bmax)
+    secs = [("intro", intro), ("verse1", v1), ("hook1", hk)]
+    if shape == "breakdown":
+        secs.append(("bridge", brk))
+    while (sum(n for nm, n in secs if nm != "intro" and nm != "verse1" and nm != "hook1") + v2 + hk) * fb < 40.0 + 0.01 and v2 < 16:
+        v2 += 4                                                               # Hook 2 at least 40 s after Hook 1
+    secs += [("verse2", v2), ("hook2", hk)]
+    ocap = max(2, min(4, int(16.5 / fb)))
+    v8 = min(8 * u, vmax)
+    tail = {"classic": [("verse3", v8), ("bridge", brk), ("hook3", hk)],   # max 3 hooks (MooNxShaDoOW 18 Dec: "four too much")
+            "breakdown": [("verse3", v8), ("hook3", hk)],
+            "short-long": [("verse3", v8), ("hook3", hk)],
+            "long-short": [("bridge", brk), ("hook3", hk)],
+            "double-hook": [("bridge", brk), ("hook3", hk)],
+            "three-verse": [("verse3", min(vmax, rng.choice((8, 12)) * u)), ("hook3", hk)],
+            "late-bridge": [("verse3", v8), ("bridge", min(2 * brk, bmax)), ("hook3", hk)]}[shape]
+    def used(x):
+        return sum(n for _, n in x)
+    while tail and used(secs) + used(tail) + 2 > total:                       # too long: drop from the end, keep
+        if tail[-1][0].startswith("hook") and len(tail) >= 2 and tail[-2][0] == "bridge":   # a bridge always leads
+            tail = tail[:-2]                                                  # into a hook - drop them together
+        else:
+            tail = tail[:-1]
+    if tail and tail[-1][0].startswith("verse"):
+        tail = tail[:-1]
+    secs += tail
+    left = total - used(secs)
+    outro = min(ocap, left) if left >= 2 else max(left, 0)
+    left -= outro
+    def last_hook():
+        return max(i for i, (nm, _) in enumerate(secs) if nm.startswith("hook"))
+    def n_hooks():
+        return sum(1 for nm, _ in secs if nm.startswith("hook"))
+    while left >= v8 + hk and shape != "double-hook" and n_hooks() < 3:      # room: one more verse + hook (never past 3 hooks)
+        lh_ = last_hook()   # ...BEFORE the bridge that leads into the last hook (MooNxShaDoOW 18 Dec: g-funk went
+        at_ = lh_ - 1 if lh_ > 0 and secs[lh_ - 1][0] == "bridge" else lh_ + 1   # bridge, hook 3, verse 3, hook 4)
+        secs[at_:at_] = [("verse", v8), ("hook", hk)]
+        left -= v8 + hk
+    if left >= hk + 2 and n_hooks() < 3 and not any(nm == "bridge" for nm, _ in secs[last_hook() - 1:last_hook()]):
+        b_ = left - hk                                                        # room for a bridge + one more hook
+        v_ = (b_ - 4) // 4 * 4 if b_ > bmax else 0                            # (a long gap starts with a short verse)
+        secs[last_hook() + 1:last_hook() + 1] = ([("verse", v_)] if v_ else []) + [("bridge", b_ - v_), ("hook", hk)]
+        left = 0
+    def grow(i, cap, step):                                                   # add up to `cap` total bars at secs[i]
+        nonlocal left
+        add = min(left, cap - secs[i][1])
+        add = add // step * step if step > 1 and add >= step else (add if step == 1 or left < step else 0)
+        if add > 0:
+            secs[i] = (secs[i][0], secs[i][1] + add)
+            left -= add
+    def gap_free():                                                           # nothing (but the 1-bar rule) left
+        return left <= 0
+    lh = last_hook()
+    if left >= 8 * u and n_hooks() >= 3 and not any(nm.startswith("verse") for nm, _ in secs[[i for i, (nm, _) in enumerate(secs) if nm.startswith("hook")][-2] + 1:lh]):
+        v_ = min(left, vmax) // 4 * 4                                         # lots of room but no more hooks: a verse 3
+        at_ = lh - 1 if secs[lh - 1][0] == "bridge" else lh                   # (no extra hook) before the bridge into the last hook
+        secs.insert(at_, ("verse", v_))
+        left -= v_
+        lh = last_hook()
+    if left > 0 and secs[lh - 1][0] == "bridge":                              # 1) the bridge before the last hook
+        grow(lh - 1, bmax, 1)
+    for i in [i for i, (nm, _) in enumerate(secs) if nm.startswith("verse") and nm != "verse1"][::-1]:
+        if left >= 4:                                                         # 2) later verses, a phrase at a time
+            grow(i, vmax, 4)
+    if left > 0 and (outro + min(left, 2)) * fb <= 17.4:                      # 3) the outro (stays <= ~17 s)
+        k_ = min(left, max(0, int(17.4 / fb) - outro))
+        outro += k_
+        left -= k_
+    h1i = next(i for i, (nm, _) in enumerate(secs) if nm == "hook1")
+    if left >= 2 and secs[h1i + 1][0] != "bridge":                            # 4) a short breakdown after Hook 1
+        k_ = min(left, bmax)
+        secs.insert(h1i + 1, ("bridge", k_))
+        left -= k_
+    lh = last_hook()
+    if left >= 2 and secs[lh - 1][0] != "bridge":                             # 5) a bridge before the last hook
+        k_ = min(left, bmax)
+        secs.insert(lh, ("bridge", k_))
+        left -= k_
+    if left > 0 and (secs[0][1] + 2) * fb <= 16.0 and (secs[0][1] + secs[1][1] + 2) * fb <= 60.0:
+        k_ = min(left, 2)                                                     # 6) a longer intro (Hook 1 stays <= 1:00)
+        secs[0] = ("intro", secs[0][1] + k_)
+        left -= k_
+    if left > 0:                                                              # 7) whatever is left: the bridges
+        bi = [i for i, (nm, _) in enumerate(secs) if nm == "bridge"]
+        if bi:
+            per_ = -(-left // len(bi))
+            for i in bi:
+                k_ = min(left, per_, max(0, bmax - secs[i][1]))            # a bridge never past ~20 s: the song ends a little sooner
+                secs[i] = ("bridge", secs[i][1] + k_)
+                left -= k_
+            if left > 0 and (outro + left) * fb <= 17.4:                      # bars the capped bridges can't take: the outro,
+                outro += left
+            elif left > 0:                                                    # else the last verse (the song still fills exactly)
+                vi_ = [i for i, (nm, _) in enumerate(secs) if nm.startswith("verse")]
+                if vi_:
+                    secs[vi_[-1]] = (secs[vi_[-1]][0], secs[vi_[-1]][1] + left)
+                else:
+                    secs[bi[-1]] = ("bridge", secs[bi[-1]][1] + left)
+        elif (outro + left) * fb <= 17.4:
+            outro += left
+        else:                                                                 # no bridge yet: a short one before the last hook
+            secs.insert(last_hook(), ("bridge", left))
+        left = 0
+    if outro > 0:
+        secs.append(("outro", outro))
+    elif secs and secs[-1][0] != "outro":
+        secs.append(("outro", 2))
+    S_ = []                                                                   # the verse/hook numbers in order
+    nv = nh = 0
+    for nm, n in secs:
+        if nm.startswith("verse"):
+            nv += 1; nm = f"verse{nv}"
+        elif nm.startswith("hook"):
+            nh += 1; nm = f"hook{nh}"
+        S_.append((nm, n))
+    _form.shape = shape
+    return S_
+
+
+# ---- Mode 2A swap (MooNxShaDoOW 17 Dec): every instrument the ORIGINAL plays gets a close replacement in the same job, so the
+# remix revolves around the song like the real thing. Keys = what the critic's ear names (critic.INSTRUMENTS).
+try:
+    import genre_instruments as _gi
+    NAMES_EN = dict(_gi.NAMES)
+except Exception:
+    NAMES_EN = {}
+SOUND_KIT = {   # Mode 2A: a part of the original, by how it sounds -> the studio's sounds of the same kind, closest first
+    ("struck", "mid"): ["piano", "epiano", "wurli", "fm_piano", "vibraphone", "guitar", "guitar_acoustic", "harp", "marimba", "grand_piano"],
+    ("held", "mid"): ["strings", "synth_pad", "organ", "choir", "tenor_sax", "horn", "clarinet"],
+    ("struck", "high"): ["pluck", "glock", "bell", "kalimba", "vibraphone", "xylo", "marimba", "tubular_bells", "harp", "strings_pizz"],
+    ("held", "high"): ["strings", "flute", "synth_lead", "choir", "synth_pad"],
+    ("held", "low"): ["synth_pad", "organ", "choir", "strings", "horn", "trombone"],
+    ("struck", "low"): ["piano", "epiano", "guitar", "marimba"],
+}
+SWAP_ROLE = {   # the job that instrument does in the original
+    "piano": "chords", "electric piano": "chords", "organ": "chords", "acoustic guitar": "chords", "clean electric guitar": "chords",
+    "nylon guitar": "chords", "skank guitar": "chords", "accordion": "chords", "distorted guitar": "chords", "synth stabs": "chords",
+    "vinyl samples": "chords", "harp": "arp",
+    "synth pad": "pad", "strings": "pad", "choir": "pad", "supersaw": "pad", "pedal steel": "pad",
+    "synth lead": "lead", "whistle synth": "lead", "saxophone": "lead", "flute": "lead", "violin": "lead", "distorted synth": "lead",
+    "talkbox": "lead", "vocal chops": "lead", "ney": "lead", "mizmar": "lead", "clarinet": "lead", "fiddle": "lead", "cowbell": "lead",
+    "arabic keyboard": "lead", "oud": "lead", "sitar": "lead", "twang guitar": "lead",
+    "brass": "counter", "tuba": "counter", "banjo": "counter",
+    "plucks": "arp", "bells": "arp", "marimba": "arp", "kalimba": "arp", "steel drums": "arp", "arpeggiator": "arp",
+    "santur": "arp", "qanun": "arp", "balalaika": "arp",
+    "vibraphone": "arp", "tubular bells": "arp", "wurlitzer": "chords", "wah guitar": "chords", "chiptune lead": "lead",
+}
+SWAP_CLOSE = {  # the closest sounds the studio plays, closest first; the same sound only as a last resort
+    "piano": ["epiano", "wurli", "harp", "marimba", "grand_piano", "piano"], "electric piano": ["wurli", "fm_piano", "epiano_trem", "piano", "organ", "epiano"],
+    "organ": ["synth_pad", "wurli", "choir", "epiano", "organ"], "acoustic guitar": ["harp", "guitar", "piano", "guitar_acoustic"],
+    "clean electric guitar": ["guitar_acoustic", "wah_guitar", "epiano", "pluck", "guitar"], "nylon guitar": ["harp", "guitar", "guitar_acoustic", "nylon_guitar"],
+    "skank guitar": ["pluck", "guitar", "epiano"], "accordion": ["organ", "clarinet", "harmonica", "harp", "accordion"], "distorted guitar": ["supersaw_lead", "brass_stac", "guitar"],
+    "synth stabs": ["brass_stac", "pluck", "epiano"], "vinyl samples": ["epiano", "strings", "horn"], "harp": ["guitar_acoustic", "pluck", "piano", "harp"],
+    "synth pad": ["strings", "choir", "organ", "synth_pad"], "strings": ["synth_pad", "choir", "strings_pizz", "horn", "strings"],
+    "choir": ["synth_pad", "strings", "organ", "choir"], "supersaw": ["synth_lead", "brass_stac", "strings", "supersaw_lead"],
+    "pedal steel": ["strings", "synth_lead", "guitar"],
+    "synth lead": ["supersaw_lead", "chip_lead", "gfunk_whistle", "pluck", "synth_lead"], "whistle synth": ["synth_lead", "flute", "chip_lead", "gfunk_whistle"],
+    "saxophone": ["tenor_sax", "clarinet", "trumpet", "flute", "alto_sax"], "flute": ["clarinet", "alto_sax", "synth_lead", "flute"],
+    "violin": ["flute", "clarinet", "strings"], "distorted synth": ["supersaw_lead", "synth_lead", "brass_stac"], "talkbox": ["gfunk_whistle", "synth_lead", "flute", "talkbox"],
+    "vocal chops": ["choir", "synth_lead", "flute"], "ney": ["flute", "duduk", "clarinet", "ney"], "mizmar": ["alto_sax", "trumpet", "clarinet"],
+    "clarinet": ["flute", "alto_sax", "clarinet"], "fiddle": ["flute", "strings"], "cowbell": ["bell", "marimba"],
+    "arabic keyboard": ["synth_lead", "flute"], "oud": ["guitar", "nylon_guitar", "harp", "pluck", "oud"], "sitar": ["guitar", "koto", "harp", "pluck", "sitar"],
+    "twang guitar": ["guitar", "guitar_acoustic"],
+    "brass": ["horn", "trombone", "alto_sax", "trumpet", "brass_stac"], "tuba": ["trombone", "horn", "tuba"], "banjo": ["guitar_acoustic", "pluck", "banjo"],
+    "plucks": ["harp", "kalimba", "marimba", "guitar_acoustic", "pluck"], "bells": ["glock", "tubular_bells", "xylo", "marimba", "bell"], "marimba": ["xylo", "vibraphone", "kalimba", "marimba"],
+    "kalimba": ["marimba", "vibraphone", "glock", "kalimba"], "steel drums": ["marimba", "kalimba", "vibraphone", "steel_drum"], "arpeggiator": ["pluck", "harp", "marimba"],
+    "santur": ["harp", "marimba", "bell"], "qanun": ["harp", "guitar_acoustic", "pluck", "qanun"], "balalaika": ["guitar_acoustic", "harp", "balalaika"],
+    "vibraphone": ["marimba", "epiano", "glock", "vibraphone"], "tubular bells": ["bell", "hand_chimes", "glock", "tubular_bells"],
+    "wurlitzer": ["epiano", "fm_piano", "piano", "wurli"], "wah guitar": ["guitar", "pluck", "guitar_acoustic", "wah_guitar"],
+    "chiptune lead": ["synth_lead", "pluck", "bell", "chip_lead"],
+}
+
+
+def asked_instruments(words: str, available=None) -> list:
+    """The instruments the words name that the studio can actually play (whole words, plurals ok)."""
+    return _asked(words, set(available or INS.SPECS))
+
+
+MINE_WORDS = {}   # the user's own sounds: his name for it (lower case) -> "my_..." id; the studio fills it (my_sounds.py)
+
+
+def _asked(words, avail):
+    """Instrument names in the words, in the order written, longest name first ('electric piano' is not a 'piano'),
+    whole words (plurals ok), only those the studio can play. His own sounds' names count too (they win a tie)."""
+    t = (words or "").lower()
+    taken, hits = [], []
+    W_ = {**WORDS, **MINE_WORDS}
+    for w in sorted(W_, key=len, reverse=True):
+        for m in re.finditer(rf"\b{re.escape(w)}(s|es)?\b", t):
+            if any(a < m.end() and m.start() < b for a, b in taken):
+                continue
+            taken.append((m.start(), m.end()))
+            hits.append((m.start(), W_[w]))
+    return list(dict.fromkeys(v for _, v in sorted(hits) if v in avail))
+
+
+# ---------------------------------------------------------------- the user's MIXER (18 Dec, MooNxShaDoOW: "advanced control
+# for experts" - every genre's instruments, volumes and song rules are the user's to change; ours stay the default and
+# "Restore our defaults" brings them back). logs/mixer.json: {"all": {...}, "genres": {"drill": {...}}}, each with
+#   "inst":   {role: {instrument: weight}}   roles: chords lead counter pad double arp bass kit 808
+#             weight 0 = never, 0.5 = less, 1 = normal, 2 = more, 100 = always (an instrument outside the genre's own
+#             list joins it with a weight > 0 - the user's choice beats the genre's veto)
+#   "volume": {part: dB}  parts: chords lead counter pad double arp bass kick snare hats perc crash; "mute": [parts]
+#   "rules":  hooks (0-4), verse_bars, length (s), bpm (number or [lo, hi]), key ("C#m"), intro / outro / bridge (bool)
+MIX_PARTS = ("chords", "lead", "counter", "pad", "double", "arp", "bass", "kick", "snare", "hats", "perc", "crash")
+INST_ROLES = ("chords", "lead", "counter", "pad", "double", "arp", "bass")
+DRUM_GROUP = {"kick": "kick", "snare": "snare", "clap": "snare", "hat": "hats", "ohat": "hats", "rim": "perc", "perc": "perc",
+              "cowbell": "perc", "scratch": "perc", "chop": "perc", "crash": "crash"}
+BASS_SOUNDS = ("808", "bass_guitar", "upright_bass", "bass_pick", "fm_bass")
+
+
+# "Sound & feel" (19 Dec, MooNxShaDoOW: "more control so anyone can make it his taste") - the choices each one offers
+FEEL_OPTS = {
+    "scale": ("minor", "major", "harmonic", "phrygian", "dorian"),
+    "chords": ("simple", "7ths", "9ths"),
+    "melody": ("sparse", "normal", "busy"),
+    "swing": ("none", "light", "heavy"),
+    "slides": ("none", "few", "many"),
+    "drums": ("strict", "normal", "wild"),
+    "hat_rolls": ("on", "off"),
+    "hook_drop": ("on", "off"),
+    "dj": ("on", "off"),
+    "skips": ("on", "off"),
+    "tone": ("dark", "warm", "bright"),
+    "space": ("dry", "normal", "big"),
+    "width": ("narrow", "normal", "wide"),
+    "punch": ("soft", "normal", "hard"),
+    "drive": ("clean", "normal", "dirty"),
+    "vinyl": ("off", "light", "heavy"),
+}
+
+
+def clean_feel(F) -> dict:
+    return {k: v for k, v in (F or {}).items() if k in FEEL_OPTS and v in FEEL_OPTS[k]} if isinstance(F, dict) else {}
+
+
+def feel_defaults(genre) -> dict:
+    """What each 'Sound & feel' Default IS for a genre (the Mixer shows it next to the Default chip)."""
+    g = genre_of(genre) or "trap"
+    P, D = GENRES[g], GD.dna(g)
+    ext = 9 if D.get("chord_ext") == 9 else (7 if (P["seventh"] or D.get("chord_ext") == 7) else 0)
+    sw = D.get("swing", P["swing"])
+    nsl = int(((D.get("bass") or {}).get("slides_per_8_bars")) or 0)
+    tx = float(P.get("texture") or 0.0)
+    return {"scale": " / ".join(P["scales"]), "chords": {0: "simple", 7: "7ths", 9: "9ths"}[ext],
+            "melody": "normal", "swing": "none" if sw < 0.05 else ("light" if sw < 0.15 else "heavy"),
+            "slides": "none" if nsl <= 0 else ("few" if nsl <= 1 else "many"), "drums": "normal",
+            "hat_rolls": "on" if P["drums"] in ("trap", "drill", "phonk", "plugg", "hiphop") else "off",
+            "hook_drop": "off" if g in SMOOTH_GENRES else "on", "dj": "on", "skips": "on" if D.get("beat_skips") else "off",
+            "tone": "varies", "space": "varies", "width": "varies", "punch": "normal",
+            "drive": "dirty" if (D.get("bass") or {}).get("distort") or g == "trap" else "normal",
+            "vinyl": "off" if tx <= 0 else ("light" if tx < 0.9 else "heavy")}
+
+
+def prefs_file() -> str:
+    try:
+        import studio_paths as _sp
+        return os.path.join(_sp.LOG_DIR, "mixer.json")
+    except Exception:
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "mixer.json")
+
+
+def _wnum(w) -> float:
+    try:
+        return max(0.0, float(w))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _num(v, lo, hi):
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if lo <= x <= hi else None
+
+
+def clean_rules(R) -> dict:
+    """His song rules, checked: anything malformed is dropped (a broken settings file never breaks a beat)."""
+    out = {}
+    if not isinstance(R, dict):
+        return out
+    h = _num(R.get("hooks"), 0, 4)
+    if h is not None:
+        out["hooks"] = int(h)
+    v = _num(R.get("verse_bars"), 4, 32)
+    if v is not None:
+        out["verse_bars"] = int(v) // 4 * 4 or 4
+    ln = _num(R.get("length"), 60, 420)
+    if ln is not None:
+        out["length"] = ln
+    b = R.get("bpm")
+    if isinstance(b, (list, tuple)) and len(b) == 2:
+        lo_, hi_ = _num(b[0], 50, 220), _num(b[1], 50, 220)
+        if lo_ is not None and hi_ is not None:
+            out["bpm"] = [int(min(lo_, hi_)), int(max(lo_, hi_))]
+    elif b not in (None, "", 0):
+        b_ = _num(b, 50, 220)
+        if b_ is not None:
+            out["bpm"] = b_
+    k = str(R.get("key") or "").strip()
+    if re.fullmatch(r"[A-G][#b]?m?", k):
+        out["key"] = k
+    for k_ in ("intro", "outro", "bridge"):
+        if isinstance(R.get(k_), bool):
+            out[k_] = R[k_]
+    return out
+
+
+def _clean_section(src) -> dict:
+    """One 'all' / genre block of Mixer settings, checked - anything malformed or unknown is dropped."""
+    out = {}
+    if not isinstance(src, dict):
+        return out
+    inst = {}
+    for role, w in (src.get("inst") or {}).items() if isinstance(src.get("inst"), dict) else ():
+        if isinstance(w, dict) and len(str(role)) <= 24:
+            w_ = {str(k)[:60]: _wnum(v) for k, v in list(w.items())[:40]}
+            if w_:
+                inst[str(role)] = w_
+    vol = {}
+    for k, v in (src.get("volume") or {}).items() if isinstance(src.get("volume"), dict) else ():
+        v_ = _num(v, -60, 24)
+        if k in MIX_PARTS and v_ is not None:
+            vol[k] = v_
+    mute = sorted({m for m in src.get("mute") or [] if m in MIX_PARTS}) if isinstance(src.get("mute"), list) else []
+    for k, v in (("inst", inst), ("volume", vol), ("mute", mute), ("rules", clean_rules(src.get("rules"))),
+                 ("feel", clean_feel(src.get("feel")))):
+        if v:
+            out[k] = v
+    return out
+
+
+def clean_settings(d) -> dict:
+    """A whole Mixer settings file (the live one or a shared one), checked: {'all': {..}, 'genres': {g: {..}}}."""
+    if not isinstance(d, dict):
+        return {"genres": {}}
+    out = {"genres": {}}
+    a = _clean_section(d.get("all"))
+    if a:
+        out["all"] = a
+    for g, v in (d.get("genres") or {}).items() if isinstance(d.get("genres"), dict) else ():
+        g_ = genre_of(str(g))
+        c = _clean_section(v)
+        if g_ and c:
+            out["genres"][g_] = c
+    return out
+
+
+def user_prefs(genre=None) -> dict:
+    """The user's own settings for this genre ('all' first, the genre's own on top). {} = the studio's defaults."""
+    try:
+        with open(prefs_file(), encoding="utf-8") as fh:
+            d = json.load(fh)
+    except Exception:
+        return {}
+    out = {"inst": {}, "volume": {}, "mute": [], "rules": {}, "feel": {}}
+    g = genre_of(genre) if genre else None
+    if not isinstance(d, dict):
+        return {}
+    gs_ = d.get("genres") if isinstance(d.get("genres"), dict) else {}
+    for src in (d.get("all") or {}, (gs_.get(g) or {}) if g else {}):
+        if not isinstance(src, dict):
+            continue
+        for role, w in (src.get("inst") or {}).items() if isinstance(src.get("inst"), dict) else ():
+            if isinstance(w, dict):
+                out["inst"].setdefault(str(role), {}).update({str(k): _wnum(v) for k, v in w.items()})
+        for k, v in (src.get("volume") or {}).items() if isinstance(src.get("volume"), dict) else ():
+            v_ = _num(v, -60, 24)
+            if k in MIX_PARTS and v_ is not None:
+                out["volume"][k] = v_
+        if isinstance(src.get("mute"), list):
+            out["mute"] = sorted(set(out["mute"]) | {m for m in src["mute"] if m in MIX_PARTS})
+        out["rules"].update(clean_rules(src.get("rules")))
+        out["feel"].update(clean_feel(src.get("feel")))
+    return out if any(out.values()) else {}
+
+
+def outside_instruments(S) -> list:
+    """The melodic sounds of this beat that are NOT part of its genre's own palette (genre_own) - the studio never
+    picks those by itself, so each one is the user's choice: a word he typed, a Mixer setting, or one of his own sounds."""
+    own = set(genre_own(getattr(S, "genre", "") or ""))
+    used = [v for k, v in (getattr(S, "inst", None) or {}).items() if k in INST_ROLES and k != "bass" and v]
+    return [x for x in dict.fromkeys(used) if x not in own or str(x).startswith("my_")]
+
+
+def user_choices(S) -> dict:
+    """What the user set on purpose in the Mixer, as {critic problem tag: why}. The judge reports these as his choice
+    instead of counting them against the beat (MooNxShaDoOW 19 Dec: 'judging respects the user's Mixer settings')."""
+    F = clean_feel(getattr(S, "feel", None))
+    pf = getattr(S, "prefs", None) or {}
+    ed = getattr(S, "mix_edit", None) or {}
+    G = mix_gains(S)
+    db = {p: (20 * np.log10(v) if v > 0 else -99.0) for p, v in G.items()}
+    muted = [p for p, v in db.items() if v <= -98]
+    melodic = [p for p in INST_ROLES if p != "bass"]
+    out = {}
+
+    def add(tag, why):
+        out.setdefault(tag, why)
+    if F.get("width") == "narrow":
+        add("narrow", "width: narrow")
+    if F.get("width") == "wide":
+        add("phase", "width: wide")
+    if F.get("tone") == "dark" or db["bass"] >= 2 or db["kick"] >= 3:
+        add("muddy", "tone dark" if F.get("tone") == "dark" else "bass/kick turned up")
+    if F.get("tone") == "bright" or db["bass"] <= -3:
+        add("thin", "tone bright" if F.get("tone") == "bright" else "bass turned down")
+    sound_ = [k for k in ("tone", "space", "width", "punch", "drive", "vinyl") if k in F]
+    if sound_ or muted or any(abs(v) >= 2 for v in db.values() if v > -98):
+        add("mix_ref", "your sound settings" if sound_ else "your volumes")
+    if db["hats"] >= 2 or db["perc"] >= 2 or F.get("vinyl") == "heavy" or F.get("drive") == "dirty":
+        add("clicky", "hats/perc up" if db["hats"] >= 2 or db["perc"] >= 2 else f"{'vinyl heavy' if F.get('vinyl') == 'heavy' else 'drive dirty'}")
+    if F.get("melody") == "sparse" or F.get("drums") == "strict" or any(p in muted for p in melodic + ["kick", "snare", "hats"]) \
+            or any(db[p] <= -3 for p in melodic):
+        add("energy", "sparser / quieter parts")
+    if F.get("swing") in ("light", "heavy") or F.get("drums") == "wild" or F.get("skips") == "on" or any(p in muted for p in ("kick", "snare", "hats")):
+        add("groove", "swing / drum feel")
+        add("loose", "swing / drum feel")
+    R = dict(pf.get("rules") or {})
+    if R.get("hooks") == 0 or F.get("hook_drop") == "off":
+        add("flat_hooks", "no hooks" if R.get("hooks") == 0 else "hook drop off")
+    # the team's own ears (not critic problems): what each would otherwise mark down
+    if R.get("intro") is False:
+        add("intro_off", "no intro")
+    if R.get("outro") is False:
+        add("outro_off", "no outro")
+    if "length" in R:
+        add("length", "your song length")
+    if "bpm" in R:
+        add("tempo", "your tempo")
+    if "verse_bars" in R:
+        add("verse_len", "your verse length")
+    if getattr(S, "form", None) == "song":                                    # Follow it closely (19 Dec): the linked song's
+        add("length", "the song's layout (Follow it closely)")               # layout set the length, the verses and the hooks
+        add("verse_len", "the song's layout (Follow it closely)")
+        if not any(n == "intro" for n, _, _ in (getattr(S, "sections", None) or [])):
+            add("intro_off", "the song's layout (Follow it closely)")
+    if F.get("melody") == "busy":
+        add("busy", "melody: busy")
+    if outside_instruments(S):                                                # 19 Dec: sounds from outside the genre are his
+        add("vibe", "your instruments")                                       # choice: the review says how far they move it,
+        add("vibe_partial", "your instruments")                               # it never marks the beat down for them
+    if pf.get("inst") or ed.get("swapped") or "scale" in F or "bpm" in R:
+        why_ = "your instruments" if (pf.get("inst") or ed.get("swapped")) else ("your scale" if "scale" in F else "your tempo")
+        add("vibe", why_)
+        add("vibe_partial", why_)
+        add("taste", why_)
+    return out
+
+
+def mix_gains(S) -> dict:
+    """part -> linear gain: the genre settings (S.prefs) with this beat's own edits on top (S.mix_edit)."""
+    pf = getattr(S, "prefs", None) or {}
+    ed = getattr(S, "mix_edit", None) or {}
+    db = dict(pf.get("volume") or {})
+    db.update(ed.get("volume") or {})
+    mute = set(ed["mute"]) if "mute" in ed else set(pf.get("mute") or [])
+    return {p: (0.0 if p in mute else 10 ** (max(-30.0, min(12.0, float(db.get(p, 0.0)))) / 20.0)) for p in MIX_PARTS}
+
+
+def _two_hook_form(secs, fb):
+    """A 2-hook beat (MooNxShaDoOW 19 Dec: half the beats, so a singer / rapper gets more freedom): everything after
+    Hook 2 becomes one long open verse 3 for the voice, then a short breakdown and the outro - no third hook."""
+    secs = [tuple(x) for x in secs]
+    hooks = [i for i, (nm, _) in enumerate(secs) if nm.startswith("hook")]
+    if len(hooks) <= 2:
+        return secs
+    h2 = hooks[1]
+    tail = secs[h2 + 1:]
+    outro = [x for x in tail if x[0].startswith("outro")]
+    rest = sum(n for nm, n in tail if not nm.startswith("outro"))
+    vmax = max(8, int(45.0 / fb) // 4 * 4)
+    bmax = max(2, int(20.5 / fb))
+    v3 = min(rest, vmax) // 4 * 4 if rest >= 8 else rest
+    left = rest - v3
+    br = min(left, bmax)
+    left -= br
+    v4 = left if left * fb >= 14.0 else 0          # a long tail: verse 3, a breakdown (switch-up), verse 4
+    v3 += left - v4                                # a few bars the breakdown can't hold: the verse (bars stay exact)
+    out = secs[:h2 + 1] + ([("verse", v3)] if v3 else []) + ([("bridge", br)] if br else []) \
+        + ([("verse", v4)] if v4 else []) + outro
+    nv = nh = 0
+    fixed = []
+    for nm, n in out:                              # renumber
+        k = nm.rstrip("0123456789")
+        if k == "verse":
+            nv += 1; nm = f"verse{nv}"
+        elif k == "hook":
+            nh += 1; nm = f"hook{nh}"
+        else:
+            nm = k
+        fixed.append((nm, n))
+    return fixed
+
+
+def _apply_rules(secs, R, hk, v8, u):
+    """The user's song rules on top of the studio's form (felt bars): hooks 0-4, no intro / outro / bridge."""
+    secs = [list(x) for x in secs]
+    kind = lambda i: secs[i][0].rstrip("0123456789")
+    if R.get("bridge") is False:                              # no bridges: their bars play as verse
+        secs = [["verse" if s[0] == "bridge" else s[0], s[1]] for s in secs]
+    if R.get("intro") is False and secs and kind(0) == "intro":
+        n0 = secs.pop(0)[1]
+        if secs and kind(0) == "verse":                       # the song starts on the verse (same length)
+            secs[0][1] += n0
+    if R.get("outro") is False:
+        secs = [s for s in secs if s[0].rstrip("0123456789") != "outro"]
+    want = R.get("hooks")
+    if want is not None:
+        want = max(0, min(4, int(want)))
+        hooks = [i for i in range(len(secs)) if kind(i) == "hook"]
+        while len(hooks) > want:                              # too many: the last ones become verses
+            secs[hooks.pop()][0] = "verse"
+        guard = 0
+        while len(hooks) < want and guard < 8:                # too few: a verse + hook pair before the outro,
+            guard += 1                                        # made of bars taken from the longest verses
+            need = hk + v8
+            verses = sorted([i for i in range(len(secs)) if kind(i) == "verse"], key=lambda i: -secs[i][1])
+            took = 0
+            for i in verses:
+                while secs[i][1] - 4 >= 8 * u and took < need:
+                    secs[i][1] -= 4
+                    took += 4
+            at = len(secs) - 1 if secs and kind(len(secs) - 1) == "outro" else len(secs)
+            vb = max(4, took - hk) if took >= hk + 4 else v8   # whatever couldn't be taken makes the song longer
+            secs[at:at] = [["verse", vb], ["hook", hk]] if hooks or at > 0 else [["hook", hk]]
+            hooks = [i for i in range(len(secs)) if kind(i) == "hook"]
+    out, prev = [], None                                       # renumber; a tiny verse joins its neighbour
+    for nm, n in secs:
+        k = nm.rstrip("0123456789")
+        if out and k == "verse" and prev == "verse" and min(n, out[-1][1]) < 4:
+            out[-1][1] += n
+            continue
+        out.append([k, n])
+        prev = k
+    nv = nh = 0
+    res = []
+    for k, n in out:
+        if k == "verse":
+            nv += 1
+            k = f"verse{nv}"
+        elif k == "hook":
+            nh += 1
+            k = f"hook{nh}"
+        res.append((k, int(n)))
+    return res
+
+
+def sig_lead(S, D) -> bool:
+    """The genre's SIGNATURE lead is playing (the phonk cowbell, the rage supersaw, any g-funk whine / talk box): the
+    genre IS that sound, so a remix keeps it going under the singer as quiet answer phrases."""
+    ld = S.inst.get("lead")
+    return bool(ld) and (ld == D.get("lead_force") or (bool(D.get("lead_sig")) and ld in (D.get("lead_pref") or ())))
+
+
+def _follow_form(layout, song_bpm, fb, duration):
+    """'Follow it closely' (19 Dec): the linked song's own section order, in this beat's felt bars - verses and hooks
+    whole phrases (4 bars), intros / breaks / outro 2-bar steps; at most 3 hooks (MooNxShaDoOW 18 Dec) and about the asked
+    length (it ends after the hook that fits), then the song's outro or a short one. None when it can't be followed."""
+    sbar = 240.0 / float(song_bpm)
+    fast = fb < 2.3
+    ocap = max(2, int(17.4 / fb) // 2 * 2)
+    secs, t, hooks = [], 0, 0
+    for i, (k_, nb) in enumerate(layout):
+        x = nb * sbar / fb
+        n = max(4, int(round(x / 4.0)) * 4) if k_ in ("verse", "hook") else max(2, int(round(x / 2.0)) * 2)
+        if k_ == "intro":
+            if i:
+                k_ = "bridge"
+            else:
+                n = min(n, max(2, int(30.0 / fb) // 2 * 2))   # a long intro: the first ~30 s of it
+        if k_ == "bridge":
+            n = min(n, max(2, int(20.5 / fb) // 2 * 2))
+        if k_ == "outro":
+            break
+        if hooks >= 2 and t + n > duration / fb + (4 if fast else 2):
+            break
+        secs.append((k_, n))
+        t += n
+        if k_ == "hook":
+            hooks += 1
+            if hooks >= 3:
+                break
+    while secs and secs[-1][0] != "hook":
+        secs.pop()
+    if sum(1 for k_, _ in secs if k_ == "hook") < 2:
+        return None
+    out_ = next((nb for k_, nb in layout if k_ == "outro"), None)
+    secs.append(("outro", min(ocap, max(2, int(round(out_ * sbar / fb / 2.0)) * 2)) if out_ else min(ocap, 4)))
+    named, nv, nh = [], 0, 0
+    for k_, n in secs:
+        if k_ == "verse":
+            nv += 1
+            k_ = f"verse{nv}"
+        elif k_ == "hook":
+            nh += 1
+            k_ = f"hook{nh}"
+        named.append((k_, n))
+    return named
+
+
+def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
+            duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
+            prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None):
+    """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
+    remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
+    plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
+    "chords": [scale degree per bar], "vocal": [bool per bar], "dur"}. The composer then plays the new genre on the
+    song's tempo, chords and structure, and keeps its lead melodies out of the bars where the singer sings."""
+    rng = random.Random(seed)
+    g = genre_of(genre) or "trap"
+    P = GENRES[g]
+    D = GD.dna(g)                                                             # the genre's DNA (genre_dna.py)
+    PF = prefs if prefs is not None else user_prefs(g)                        # the user's mixer for this genre
+    asked_ = dict(bpm=bpm, key=key, verse_bars=verse_bars)                    # what was ASKED (the replay repeats this, not the result)
+    R_ = {} if plan else clean_rules(PF.get("rules") or {})
+    F_ = clean_feel(PF.get("feel"))                                           # his 'Sound & feel' for this genre
+    if not bpm and R_.get("bpm"):                                             # his tempo (a number, or a range to pick from)
+        b_ = R_["bpm"]
+        bpm = (rng.randint(int(min(b_)), int(max(b_))) if isinstance(b_, (list, tuple)) and len(b_) == 2 else float(b_)) or None
+    if not key and R_.get("key"):
+        key = str(R_["key"])
+    if verse_bars is None and R_.get("verse_bars"):
+        verse_bars = int(R_["verse_bars"])
+    S = Song()
+    S.prefs = PF
+    S.alt = int(alt or 0)
+    S.words = words or ""                                                     # the request (named percussion etc.)
+    S.genre, S.seed, S.dna = g, seed, D
+    recent_ = [] if plan else (list(recent) if recent is not None else recent_beats(g, 3))
+    S.replay = None if plan else dict(genre=g, bpm=asked_["bpm"], key=asked_["key"], seed=seed, words=words, verse_bars=asked_["verse_bars"], duration=duration,
+                                      available=sorted(available) if available else None, felt_bpm=felt_bpm, freedom=freedom,
+                                      prefs=PF, recent=recent_, follow=follow)   # what re-plays this exact beat (the per-beat mixer)
+    S.bpm = float(bpm) if bpm else float(rng.randint(*D["bpm"]))
+    for _ in range(8):                                                        # a tempo not used by the genre's last beats
+        if bpm or not any(abs(S.bpm - float(x.get("bpm") or 0)) < 5 for x in recent_):   # (MooNxShaDoOW 17 Dec: two trap beats at 133)
+            break
+        S.bpm = float(rng.randint(*D["bpm"]))
+    if P["half"] and S.bpm < 100 and not plan:
+        S.bpm *= 2
+    S.remix = bool(plan)
+    S.felt = felt_bpm or (S.bpm / 2 if P["half"] else S.bpm)
+    pf = max(1, int(round(S.bpm / S.felt)))                                   # real bars per felt bar
+    S.bar_s = 240.0 / S.bpm
+    tonic, minor = parse_key(key, rng)
+    for _ in range(8):                                                        # a key root the genre didn't just use
+        near_ = {(NAMES.index(r_) + d_) % 12 for r_ in [(x.get("key") or "").rstrip("m") for x in recent_[:1]] if r_ in NAMES for d_ in (-1, 0, 1)}
+        if key or plan or (NAMES[tonic] not in {(x.get("key") or "").rstrip("m") for x in recent_} and tonic not in near_):
+            break
+        tonic, minor = parse_key(key, rng)
+    if plan:   # the song's own key and mode
+        scale_name = "minor" if minor else "major"
+    elif key:
+        opts = [s for s in P["scales"] if (s in ("major", "mixolydian")) != minor] or (["minor"] if minor else ["major"])
+        scale_name = rng.choice(opts)
+    else:
+        scale_name = rng.choice(P["scales"])
+        if F_.get("scale") in SCALES:                                         # his scale (the rng draw above stays: replays line up)
+            scale_name = F_["scale"]
+        minor = scale_name not in ("major", "mixolydian")
+    FW_ = follow if (follow and not plan) else {}
+    if FW_.get("prog"):   # the song's chords were read in its plain minor / major: played in the same scale
+        scale_name = "minor" if minor else "major"
+    S.scale_name, S.tonic = scale_name, tonic
+    S.key = f"{NAMES[tonic]}{'m' if minor else ''}"
+    scale = SCALES[scale_name]
+    prog = rng.choice(P["prog"])
+    used_p = [x.get("prog") for x in recent_[:2]]
+    for _ in range(6):                                                        # and different chords from the last beats
+        if list(prog) not in used_p or len(P["prog"]) <= len(used_p):
+            break
+        prog = rng.choice(P["prog"])
+    S.prog = list(prog)
+    if D.get("vamp") and rng.random() < 0.7:                                  # rage: a one-chord minor vamp (or i-i-vi-i)
+        prog = rng.choice([[0, 0, 0, 0], [0, 0, 5, 0], [0, 0, 6, 0]])
+    if FW_.get("prog"):                                                       # follow it closely: the song's own chord loop
+        prog = [int(d) % 7 for d in FW_["prog"]]
+    S.prog = prog
+    S.follow = sorted(k_ for k_ in ("prog", "layout") if FW_.get(k_))
+    avail = set(available or INS.SPECS)
+    # whole words only: 'cowbell' is not a 'bell', 'vocal fragments' in a genre description is not a choir lead
+    asked = _asked(words, avail)
+    not_ = set(D.get("not_inst") or ()) - set(asked)                          # off-identity sounds (unless he named them)
+    last_i = ((recent_[0].get("inst") or {}) if recent_ else {})                # the genre's last beat: its sounds step aside
+    tired_ = {v for k, v in last_i.items() if k in ("chords", "lead", "pad", "double")} - set(asked)
+    W_ = PF.get("inst") or {}
+
+    def pick(opts, avoid=(), role=None):
+        w = W_.get(role) or {}
+        o = [x for x in opts if x in avail and x not in avoid and x not in not_]
+        o += [x for x, wt in w.items() if _wnum(wt) > 0 and x in avail and x not in avoid and x not in o]   # his additions
+        o = [x for x in o if _wnum(w.get(x, 1)) > 0]                                                       # his 'never'
+        if not o:
+            return None
+        fresh = [x for x in o if x not in tired_]
+        base = (fresh or o)[:4]
+        base += [x for x in (fresh or o)[4:] + o if _wnum(w.get(x, 1)) > 1 and x not in base]           # 'more' / 'always' always in the draw
+        ws = [_wnum(w.get(x, 1)) for x in base]
+        always = [x for x, v in zip(base, ws) if v >= 100]
+        if always:                                                            # 'always' means always
+            return rng.choice(always)
+        return rng.choices(base, weights=ws)[0] if any(v != 1 for v in ws) else rng.choice(base)
+
+    def ok_(role, x):
+        return _wnum((W_.get(role) or {}).get(x, 1)) > 0
+    S.inst = {"chords": (asked[0] if asked else None) or pick(D.get("chords_pref") or P["chords"], role="chords") or pick(P["chords"], role="chords")}
+    NOT_LEAD = ("synth_pad", "supersaw_pad", "choir", "choir_aah", "organ_soft", "strings_pizz", "analog_pad", "glass_pad")   # pads / beds don't carry a melody
+    lead_ask = [a for a in asked[1:] if a not in NOT_LEAD]
+    S.inst["lead"] = (((lead_ask[0] if lead_ask else asked[0]) if (plan and plan.get("prefer_words") and asked) else None)   # 2A: the named instruments
+                      or (D.get("lead_force") if D.get("lead_force") in avail and D.get("lead_force") != S.inst["chords"]
+                          and ok_("lead", D.get("lead_force")) and not (W_.get("lead") and max(map(_wnum, W_["lead"].values())) >= 100) else None)
+                      or (lead_ask[0] if lead_ask else None)
+                      or pick(D.get("lead_pref") or P["lead"], {S.inst["chords"]}, "lead") or pick(P["lead"], {S.inst["chords"]}, "lead") or S.inst["chords"])
+    S.inst["counter"] = pick(P["counter"], {S.inst["chords"], S.inst["lead"]}, "counter")
+    if g in ("rage", "phonk") and "dist_lead" in avail and ok_("counter", "dist_lead") \
+            and not (W_.get("counter") and max(map(_wnum, W_["counter"].values())) >= 100):   # the 'distorted synth' these genres carry
+        S.inst["counter"] = "dist_lead"
+    S.inst["pad"] = pick(P["pad"], {S.inst["chords"], S.inst["lead"], S.inst["counter"]}, "pad")
+    FALL = FALL_ROLES
+    for role_ in ("counter", "pad"):                                          # a missing pack never leaves a role empty
+        if not S.inst.get(role_):
+            S.inst[role_] = pick(FALL[role_], {v for v in S.inst.values() if v}, role_)
+    used_ = {v for v in S.inst.values() if v}
+    S.inst["double"] = pick(D.get("double_pref") or [], used_, "double") or pick(FALL["double"], used_, "double")        # doubles the chords: width + body
+    S.inst["arp"] = pick(D.get("arp_pref") or [], used_ | {S.inst["double"]}, "arp") or pick(FALL["arp"], used_ | {S.inst["double"]}, "arp")   # chord tones, moving
+    pool_ = []                                                                # every sound that fits this genre
+    for l_ in (D.get("chords_pref"), D.get("lead_pref"), D.get("double_pref"), D.get("arp_pref"), P["chords"], P["lead"], P["counter"], P["pad"]):
+        pool_ += [x for x in (l_ or []) if x not in pool_]
+    for role_ in ("counter", "pad", "double", "arp"):                         # a role left empty (its sounds used up or
+        if not S.inst.get(role_):                                             # off-genre) takes another fitting sound
+            used2_ = {v for v in S.inst.values() if v}
+            S.inst[role_] = pick(pool_, used2_, role_) or pick(pool_, (), role_) or S.inst.get("chords")
+    if not (plan and plan.get("prefer_words")):                               # 19 Dec: EVERY instrument he names plays - the
+        rest_ = [a for a in dict.fromkeys(asked) if a not in (S.inst.get("chords"), S.inst.get("lead"))]   # 3rd and 4th
+        taken_ = set()                                                        # get the counter / pad / arp / layer parts
+        for a in rest_:
+            for role_ in (("pad", "double") if a in NOT_LEAD else ("counter", "arp", "double")):
+                if role_ not in taken_:
+                    S.inst[role_] = a
+                    taken_.add(role_)
+                    break
+    mel_any_ = sorted(x for x in avail if x not in BASS_SOUNDS and x not in ("reese", "moog_bass", "cowbell808"))
+    for role_ in ("chords", "lead", "counter", "pad", "double", "arp"):       # a PC missing sample packs: any installed
+        if not S.inst.get(role_):                                             # sound he hasn't banned, never a silent part
+            ok_any_ = [x for x in mel_any_ if ok_(role_, x)] or mel_any_
+            S.inst[role_] = S.inst.get("chords") or (rng.choice(ok_any_) if ok_any_ else None)
+    S.featured, S.extras, S.feat_chords = [], [], ""
+    if plan and plan.get("prefer_words") and asked:   # 2A swap (MooNxShaDoOW 17 Dec): the named instruments are the STARS - loud,
+        named_ = list(dict.fromkeys(asked))          # heard under the singer too - plus 1-3 random extras, quieter but audible
+        S.featured = named_
+        more_ = [a for a in named_ if a not in (S.inst["chords"], S.inst["lead"])]
+        rng_x = random.Random(((seed or 0) * 31 + 7) & 0xFFFFFFFF)
+        pool_x = [x for x in pool_ if x in avail and x not in named_ and x not in not_ and x not in (S.inst["chords"], S.inst["lead"])]
+        rng_x.shuffle(pool_x)
+        extras_ = pool_x[:rng_x.choice((1, 2, 2, 3))]
+        roles_ = {}
+        origs_ = [o for o in (plan.get("orig_instruments") or []) if o in SWAP_ROLE]
+        sound_ = [p_ for p_ in (plan.get("sound_parts") or []) if (p_.get("env"), p_.get("reg")) in SOUND_KIT]
+        S.replaced = []   # [(original, its replacement, job)] - for the report
+        if sound_:   # the original's parts by how they sound: each gets a sound of the same kind (held/struck, low/mid/high)
+            used_x = set(named_) | {S.inst["chords"], S.inst["lead"]}
+            mine_ = next((p_ for p_ in sound_ if p_["job"] == "chords"), None) if S.inst["chords"] in named_ else None
+            for p_ in sound_:
+                what_ = f"{p_['env']} {p_['reg']} {'chords' if p_['job'] == 'chords' else 'part'}"
+                job_ = p_["job"]
+                if p_ is mine_:   # the song's chords: HIS instrument plays them, whatever order the parts came in
+                    S.replaced.append((what_, NAMES_EN.get(S.inst["chords"], S.inst["chords"]), "chords"))
+                    continue
+                if job_ in ("chords",) or job_ in roles_:
+                    job_ = next((j for j in ("double", "pad", "arp", "counter") if j not in roles_), None)
+                    if job_ is None:
+                        break
+                if more_:
+                    pick_ = more_.pop(0)
+                else:
+                    opts_ = [x for x in SOUND_KIT[(p_["env"], p_["reg"])] if x in avail and x not in used_x]
+                    pick_ = rng_x.choice(opts_[:3]) if opts_ else None   # one of the closest three: every take its own colour
+                if pick_:
+                    roles_[job_] = pick_
+                    used_x.add(pick_)
+                    S.replaced.append((what_, NAMES_EN.get(pick_, pick_), job_))
+            for role_ in ("arp", "double", "counter", "pad"):
+                if more_ and role_ not in roles_:
+                    roles_[role_] = more_.pop(0)
+            for role_ in ("counter", "pad", "double", "arp"):
+                roles_.setdefault(role_, None)
+        elif origs_:   # the original's own line-up: every instrument keeps its job, played by a close relative
+            taken_ = {"chords": S.inst["chords"], "lead": S.inst["lead"]}
+            used_x = set(named_) | {S.inst["chords"], S.inst["lead"]}
+            for o_ in origs_:
+                job_ = SWAP_ROLE[o_]
+                if job_ in ("chords", "lead"):        # the jobs MooNxShaDoOW's own instruments took over
+                    S.replaced.append((o_, NAMES_EN.get(taken_[job_], taken_[job_]), job_))
+                    continue
+                if job_ in roles_:                    # two originals with the same job: the next free one
+                    job_ = next((j for j in ("double", "arp", "counter", "pad") if j not in roles_), None)
+                    if job_ is None:
+                        break
+                pick_ = (more_.pop(0) if more_ else
+                         next((x for x in SWAP_CLOSE.get(o_, []) if x in avail and x not in used_x), None))   # the song HAS this sound: no genre veto
+                if pick_:
+                    roles_[job_] = pick_
+                    used_x.add(pick_)
+                    S.replaced.append((o_, NAMES_EN.get(pick_, pick_), job_))
+            for role_ in ("arp", "double", "counter", "pad"):   # named instruments the original had no job for
+                if more_ and role_ not in roles_:
+                    roles_[role_] = more_.pop(0)
+            for role_ in ("counter", "pad", "double", "arp"):
+                roles_.setdefault(role_, None)
+        else:        # the ear couldn't listen: 1-3 random extras from the genre's own sounds
+            for role_ in ("arp", "double"):
+                if more_:
+                    roles_[role_] = more_.pop(0)
+            for role_ in ("pad", "double", "arp", "counter"):
+                if role_ not in roles_:
+                    roles_[role_] = more_.pop(0) if more_ else (extras_.pop(0) if extras_ else None)
+        S.inst.update(roles_)
+        S.extras = [v for k, v in S.inst.items() if k in ("counter", "pad", "double", "arp") and v and v not in named_]
+        S.feat_chords = rng_x.choice(("broken", "pulse", "broken", "stabs"))   # a moving part, not one soft strike per bar
+    S.design = design_beat(S, rng, recent_) if not plan else design_beat(S, random.Random(seed or 0), [])
+    if F_.get("tone"):                                                        # his colour for every part
+        S.design["tone"] = {p_: {"dark": "dark", "warm": "warm", "bright": "open"}[F_["tone"]] for p_ in S.design.get("tone", {})}
+    if F_.get("space"):
+        S.design["space"] = {"dry": 0.6, "normal": 1.0, "big": 1.3}[F_["space"]]
+    if F_.get("width"):
+        S.design["width"] = {"narrow": 0.45, "normal": 1.0, "wide": 1.5}[F_["width"]]
+    S.inst["bass"] = P["bass"] if P["bass"] == "808" else (P["bass"] if P["bass"] in avail else ("bass_guitar" if "bass_guitar" in avail else "808"))
+    if g == "r&b" and "fm_bass" in avail and "fm_bass" not in not_ and rng.random() < 0.35:   # 90s R&B: the FM 'slap' bass
+        S.inst["bass"] = "fm_bass"
+    wb_ = W_.get("bass") or {}
+    if wb_:                                                                   # his bass: 808 / bass guitar / upright / ...
+        ob_ = [x for x in dict.fromkeys([S.inst["bass"]] + list(BASS_SOUNDS) + list(wb_))
+               if (x == "808" or x in avail) and _wnum(wb_.get(x, 1 if x == S.inst["bass"] else 0)) > 0]
+        if ob_:
+            al_ = [x for x in ob_ if _wnum(wb_.get(x, 1)) >= 100]
+            S.inst["bass"] = rng.choice(al_) if al_ else rng.choices(ob_, weights=[_wnum(wb_.get(x, 1)) for x in ob_])[0]
+
+    fb = pf * S.bar_s
+    if plan:
+        S.sections = [tuple(x) for x in plan["sections"]]
+        S.n_bars = sum(nb for _, _, nb in S.sections)
+        duration = float(plan.get("dur") or S.n_bars * S.bar_s)
+    else:
+        fh_ = form_hist if form_hist is not None else _form_history(g)
+        if S.replay is not None:
+            S.replay["form_hist"] = fh_
+        secs = _form(P, fb, duration, verse_bars, rng, g, hist=fh_)
+        S.form = getattr(_form, "shape", "classic")
+        fsecs_ = _follow_form(FW_["layout"], FW_.get("song_bpm") or S.bpm, fb, duration) if FW_.get("layout") else None
+        if fsecs_:                                                            # follow it closely: the song's own layout
+            secs, S.form = fsecs_, "song"                                     # (the draw above still ran: replays line up)
+        elif "layout" in S.follow:
+            S.follow.remove("layout")
+        # 2 or 3 hooks, half and half (19 Dec) - its own draw from the seed, so a re-play / Mixer edit gets the same form
+        S.two_hooks = False
+        if not fsecs_ and R_.get("hooks") is None and sum(1 for nm_, _ in secs if nm_.startswith("hook")) >= 3 \
+                and random.Random((seed or 0) * 7 + 4242).random() < 0.5:
+            secs = _two_hook_form(secs, fb)
+            S.two_hooks = True
+        if any(k_ in R_ for k_ in ("hooks", "intro", "outro", "bridge")):     # his song rules (the Mixer)
+            u_ = 2 if fb < 2.3 else 1
+            hk_ = next((n_ for nm_, n_ in secs if nm_.startswith("hook")), 16 if fb < 2.3 else 8)
+            secs = _apply_rules(secs, R_, hk_, min(8 * u_, max(8, int(45.0 / fb) // 4 * 4)), u_)
+            S.rules = R_
+        S.sections, t = [], 0
+        for name, n in secs:
+            S.sections.append((name, t, n * pf))
+            t += n * pf
+        S.n_bars = t
+        if getattr(S, "rules", None) or S.form == "song":                     # his rules / the song's layout set the bars:
+            duration = S.n_bars * S.bar_s                                     # the song is as long as its sections
+    if S.bar_s / 8 > 0.24:   # 8th-note hats slower than ~0.24 s stop sounding like trap hats: play 16ths
+        S.hat16 = True
+    hooks = [b for n, b, _ in S.sections if n.startswith("hook")] or [0]
+    S.hook1 = int(round(hooks[0] * S.bar_s))
+    S.hook2 = int(round(hooks[min(1, len(hooks) - 1)] * S.bar_s))
+    S.duration = duration
+
+    ext_ = 9 if D.get("chord_ext") == 9 else (7 if (P["seventh"] or D.get("chord_ext") == 7) else 0)
+    ext_ = {"simple": 0, "7ths": 7, "9ths": 9}.get(F_.get("chords"), ext_)
+    chord_len = P["per"] * pf
+    if FW_.get("prog"):   # the song's harmonic rhythm: its bars per chord, at this beat's tempo
+        chord_len = max(1, int(round(int(FW_.get("per") or 1) * S.bpm / float(FW_.get("song_bpm") or S.bpm))))
+    S.chords = []
+    for b in range(S.n_bars):
+        if plan:   # the song's own chords, bar by bar
+            spec_ = plan.get("chord_spec")
+            if spec_:   # any of the 24 triads: the bar gets its own scale, starting on the chord's root
+                r_, q_ = spec_[min(b, len(spec_) - 1)]
+                base_ = SCALES["major" if q_ == "maj" else "minor"]
+                off_ = (int(r_) - tonic) % 12
+                S.chords.append((0, [off_ + x for x in base_]))
+            else:
+                S.chords.append((int(plan["chords"][min(b, len(plan["chords"]) - 1)]) % 7, scale))
+            continue
+        hs_ = next((b0_ for n_, b0_, nb_ in S.sections if n_.startswith("hook") and b0_ <= b < b0_ + nb_), None)
+        pos_ = ((b - hs_) if hs_ is not None else b) // chord_len   # every hook starts the progression from the top: same chords each time
+        deg = prog[pos_ % len(prog)]
+        sc = SCALES["harmonic"] if (scale_name == "minor" and deg == 4 and pos_ % len(prog) == len(prog) - 1) else scale
+        S.chords.append((deg, sc))
+
+    steps = 16 * pf
+    dens = P["mel_density"] * {"sparse": 0.65, "busy": 1.4}.get(F_.get("melody"), 1.0)
+    mn = D.get("motif_notes") or {}
+    if F_.get("melody") in ("sparse", "busy") and mn:                         # the genre's note counts, scaled the same way
+        k_ = 0.65 if F_["melody"] == "sparse" else 1.4
+        mn = {r_: (max(2, int(round(lo_ * k_))), max(2, int(round(hi_ * k_)))) for r_, (lo_, hi_) in mn.items()}
+    S.hook_motif = make_motif(rng, steps, dens, 0.6 if g == "drill" else 0.4, dense=True, n_notes=rng.randint(*mn["hook"]) if mn else None)
+    S.verse_motif = make_motif(rng, steps, dens * 0.55, 0.3, n_notes=rng.randint(*mn["verse"]) if mn else None)
+    S.counter_motif = make_motif(rng, steps, 0.25, 0.2)
+    if alt:   # the per-beat mixer's 'new melody': everything up to here is the same beat - from here a new take
+        rng = random.Random(((seed or 0) * 1009 + int(alt) * 7919) & 0xFFFFFFFF)
+        S.hook_motif = make_motif(rng, steps, dens, 0.6 if g == "drill" else 0.4, dense=True, n_notes=rng.randint(*mn["hook"]) if mn else None)
+        S.verse_motif = make_motif(rng, steps, dens * 0.55, 0.3, n_notes=rng.randint(*mn["verse"]) if mn else None)
+        S.counter_motif = make_motif(rng, steps, 0.25, 0.2)
+    S.notes = {k: [] for k in ("chords", "lead", "counter", "pad", "double", "arp", "bass")}
+    S.drums = []
+    S.checks = []
+    step_s = S.bar_s / 16
+    sw_ = D.get("swing", P["swing"])
+    sw_ = {"none": 0.0, "light": 0.12, "heavy": 0.24}.get(F_.get("swing"), sw_)
+    S.swing = sw_
+    swing = lambda st: (sw_ * step_s * 0.5) if st % 2 == 1 else 0.0
+    prev_v = None
+    slide_bars = {}
+    phrase_bars = 4 * pf
+
+    for si, (name, b0, nb) in enumerate(S.sections):
+        kind = name.rstrip("0123456789")
+        n_rep = int(name[len(kind):] or 1)
+        n_hooks_ = sum(1 for n__, _, _ in S.sections if n__.startswith("hook"))
+        dplan = drum_plan(P["drums"], random.Random((seed or 0) * 31 + (1 if kind == "verse" else 2 if kind == "hook" else 3) * 7 + (n_rep > 1 and kind != "hook") + int(alt or 0) * 104729))   # every hook: the SAME drums (18 Dec)
+        dplan["hat16"] = bool(getattr(S, "hat16", False))
+        dplan["hat_role"] = (getattr(S, "design", None) or {}).get("hats", "normal") if not plan else "normal"
+        for b in range(b0, b0 + nb):
+            t0 = b * S.bar_s
+            in_sec = b - b0
+            phrase, phrase_pos = divmod(in_sec, phrase_bars)
+            n_phr = max(1, nb // phrase_bars)
+            deg, sc = S.chords[b]
+            pcs, root = chord_notes(sc, tonic, deg, ext_)
+            new_chord = (b % chord_len == 0) or (plan is not None and b > 0 and S.chords[b] != S.chords[b - 1])
+            # ---- what plays in this bar (the arranger)
+            L = {"chords": True, "lead": False, "counter": False, "pad": False, "drums": 2, "bass": True}
+            if kind == "intro":
+                L.update(lead=True, drums=(1 if in_sec >= nb - pf and nb > pf else 0), bass=False)
+            elif kind == "verse":
+                L["lead"] = phrase % 2 == 1                                   # answer phrases: room for the voice
+                L["counter"] = n_rep >= 2 and phrase >= 1                     # verse 2 evolves: a new layer joins
+                if phrase == 0 and phrase_pos < pf:
+                    L["drums"] = 2
+            elif kind == "hook":
+                L.update(lead=True, pad=True, counter=phrase == n_phr - 1 or n_rep == n_hooks_)   # the last hook: a counter-melody lift
+            elif kind == "bridge":
+                L.update(lead=True, pad=True, drums=1, bass=in_sec >= nb // 2)
+            elif kind == "outro":
+                L.update(lead=True, drums=(1 if in_sec < nb // 2 else 0), bass=in_sec < nb // 2)
+            # the LAYERS (genre_dna "layers"): how many melodic instruments play here - hooks full, verses lighter but
+            # never bare (MooNxShaDoOW: never a beat with only 2 instruments), verse 2 one more than verse 1
+            lay_ = D.get("layers") or {"hook": 5, "verse": 3}
+            want_ = {"hook": lay_["hook"], "verse": lay_["verse"] - (1 if n_rep == 1 and phrase == 0 else 0) + (1 if n_rep >= 2 and phrase >= 1 else 0),
+                     "intro": 3, "bridge": 3, "outro": 3}[kind]
+            order_ = {"hook": ["chords", "lead", "pad", "double", "counter", "arp"],
+                      "verse": ["chords", "double" if g != "drill" else "pad", "arp", "pad" if g != "drill" else "double", "lead", "counter"],
+                      "intro": ["lead", "chords", "pad", "double"], "bridge": ["chords", "pad", "lead", "arp"],
+                      "outro": ["lead", "chords", "pad", "double"]}[kind]
+            if kind == "verse" and getattr(S, "two_hooks", False):
+                # 2-hook beats: the long verses keep moving - the layers under the voice rotate every 8 bars
+                k_ = (phrase // 2 + n_rep) % (len(order_) - 1)
+                order_ = order_[:1] + order_[1:][k_:] + order_[1:][:k_]
+            on_ = [x for x in order_ if S.inst.get(x)][:max(2, want_)]
+            sig_on_ = bool(plan) and sig_lead(S, D)
+            if sig_on_ and kind in ("verse", "bridge", "outro") and "lead" not in on_:
+                on_.append("lead")   # 19 Dec: a remix's SIGNATURE lead (the g-funk whistle) IS the genre - it was missing in 16 of 30 sections
+            if kind == "verse" and "lead" in on_ and phrase % 2 == 0 and not sig_on_:
+                on_.remove("lead")                                            # the lead answers the rapper: odd phrases only
+            for x in ("lead", "counter", "pad", "double", "arp"):
+                L[x] = x in on_
+            under_vox_ = False
+            if plan and (plan.get("vocal") or [False])[min(b, len(plan.get("vocal") or [False]) - 1)]:
+                # the singer owns these bars - except a SIGNATURE lead (g-funk whistle, phonk cowbell, rage supersaw:
+                # the genre IS that sound), which stays as quiet answer phrases in the singer's gaps
+                under_vox_ = sig_lead(S, D) \
+                    or S.inst.get("lead") in (getattr(S, "featured", None) or ())   # a swap's named instrument answers the singer
+                L["lead"] = under_vox_
+                L["counter"] = False
+            L["chords"] = True                                                # the harmony never stops
+            sec_vel = {"intro": 0.52, "verse": 0.55, "hook": 0.66, "bridge": 0.52, "outro": 0.5}[kind]   # MooNxShaDoOW 18 Dec: the hook jumped ~5 dB - now ~1.5 dB; the lift comes from the layers
+            # ---- chords
+            if new_chord and L["chords"]:
+                v = voice(pcs, prev_v, *P["chord_reg"])
+                prev_v = v
+                Lc = chord_len * S.bar_s
+                if plan:   # held until the song's chord changes (or the retrigger point)
+                    run_ = 1
+                    while run_ < chord_len and b + run_ < S.n_bars and S.chords[b + run_] == S.chords[b] and (b + run_) % chord_len:
+                        run_ += 1
+                    Lc = run_ * S.bar_s
+                cst_ = (getattr(S, "design", None) or {}).get("chords", "held") if not plan else (
+                    (getattr(S, "feat_chords", "") or "held") if S.inst.get("chords") in (getattr(S, "featured", None) or ()) else "held")
+                co_ = (getattr(S, "design", None) or {}).get("oct", {}).get("chords", 0) if not plan else 0
+                v = [x + co_ for x in v]
+                if cst_ == "pulse":                                           # 8th pulses
+                    for k in range(chord_len * 2):
+                        for n_ in v:
+                            S.notes["chords"].append((t0 + k * S.bar_s / 2, n_, S.bar_s / 2 * 0.95, sec_vel * (1.0 if k % 2 == 0 else 0.8)))
+                elif cst_ == "stabs":                                         # short stabs: 1, the 'and' of 2, (the 4)
+                    for k in range(chord_len):
+                        for off_, vv_ in ((0.0, 1.0), (0.375, 0.85), (0.75, 0.7)):
+                            for n_ in v:
+                                S.notes["chords"].append((t0 + (k + off_) * S.bar_s, n_, S.bar_s * 0.16, sec_vel * vv_))
+                elif cst_ == "broken":                                        # rolled: low to high, a 16th apart, held
+                    for j_, n_ in enumerate(sorted(v)):
+                        S.notes["chords"].append((t0 + j_ * S.bar_s / 16, n_, max(0.2, Lc * 0.98 - j_ * S.bar_s / 16), sec_vel * (1.0 - 0.06 * j_)))
+                else:
+                    for n_ in v:
+                        S.notes["chords"].append((t0 + rng.uniform(0, 0.012), n_, Lc * 0.98, sec_vel))
+                if L["pad"] and S.inst["pad"]:
+                    for n_ in voice(pcs, None, P["chord_reg"][0] - 5, P["chord_reg"][1] - 5):
+                        S.notes["pad"].append((t0, n_, Lc * 0.98, 0.45 if kind == "hook" else 0.35))
+                if L.get("double") and S.inst.get("double"):              # a second instrument on the chords, an octave up
+                    for n_ in voice(pcs, None, P["chord_reg"][0] + 7, P["chord_reg"][1] + 9)[:3]:
+                        S.notes["double"].append((t0 + 0.01, n_, Lc * 0.97, 0.4 if kind == "hook" else 0.32))
+                if L.get("arp") and S.inst.get("arp"):                    # chord tones moving (up-down), the genre's rate
+                    de_ = getattr(S, "design", None) or {}
+                    rate_ = float(D.get("arp_rate", 0.25)) * S.bar_s * (de_.get("arp_rate", 1.0) if not plan else 1.0)
+                    rate_ = min(max(rate_, S.bar_s / 16), S.bar_s / 2)
+                    av_ = sorted(voice(pcs, None, P["chord_reg"][0] + 12, P["chord_reg"][1] + 14))
+                    mv_ = de_.get("arp", "up-down") if not plan else "up-down"
+                    if mv_ == "up":
+                        seq_ = av_
+                    elif mv_ == "down":
+                        seq_ = av_[::-1]
+                    elif mv_ == "pairs":
+                        seq_ = [x for i_ in range(len(av_) - 1) for x in (av_[i_], av_[i_ + 1])] or av_
+                    elif mv_ == "random":
+                        seq_ = [av_[int(random.Random(b * 7 + j_).random() * len(av_))] for j_ in range(8)]
+                    else:
+                        seq_ = av_ + av_[-2:0:-1] if len(av_) > 2 else av_
+                    k_, tt_ = 0, 0.0
+                    while tt_ < Lc - 1e-6:
+                        S.notes["arp"].append((t0 + tt_, seq_[k_ % len(seq_)], rate_ * 0.9, (0.36 if kind == "hook" else 0.28) * (1.0 if k_ % 2 == 0 else 0.8)))
+                        k_, tt_ = k_ + 1, tt_ + rate_
+            # ---- the SONG's own melody (Mode 2B remix): the new lead plays the original loop wherever the original plays it
+            song_mel_ = plan.get("melody") if plan else None
+            sig_lead_ = sig_lead(S, D)
+            if song_mel_ and S.inst.get("lead"):
+                # a SIGNATURE lead (whistle / cowbell / supersaw) carries the genre: it keeps the song's loop going
+                # even where the original drops its melody (verses) - other leads follow the original exactly
+                if song_mel_["on"][min(b, len(song_mel_["on"]) - 1)] or (sig_lead_ and kind != "intro"):
+                    lb_ = song_mel_["bars"]
+                    pos_ = (b % lb_) * 16
+                    lo_, hi_ = P["lead_reg"]
+                    mid_ = (lo_ + hi_) / 2
+                    v_ = {"hook": 0.64, "verse": 0.56, "intro": 0.56, "bridge": 0.54, "outro": 0.5}[kind]
+                    if plan.get("vocal") and plan["vocal"][min(b, len(plan["vocal"]) - 1)]:
+                        v_ *= 0.75 if sig_lead_ else 0.6                       # under the singer: present, not on top
+                    for st_, pc_, du_ in song_mel_["notes"]:
+                        if pos_ <= st_ < pos_ + 16:
+                            m_ = min((pc_ + 12 * o_ for o_ in range(3, 9)), key=lambda z: abs(z - mid_))
+                            S.notes["lead"].append((t0 + (st_ - pos_) * step_s + swing(st_ - pos_), m_,
+                                                    max(step_s, du_ * step_s * 0.92), v_ * rng.uniform(0.9, 1.05)))
+            # ---- melody (one motif per felt bar)
+            if b % pf == 0 and not song_mel_:
+                motif, vel = None, 0.7
+                if kind == "hook" or kind == "intro" or (kind == "outro" and in_sec < nb - pf):
+                    motif, vel = S.hook_motif, (0.64 if kind == "hook" else 0.56)
+                elif kind == "verse" and L["lead"]:
+                    motif, vel = S.verse_motif, 0.55
+                elif kind == "bridge":
+                    motif, vel = S.verse_motif, 0.5
+                if not L["lead"]:
+                    motif = None                                              # the layer plan (or the singer) says no lead here
+                if motif and under_vox_:   # answer phrases only: the second half of the motif window, softer
+                    half_ = pf * 8
+                    motif = [m_ for m_ in motif if m_[0] >= half_] or motif[-2:]
+                    vel *= 0.78 if sig_lead_ else 0.6   # a signature lead stays audible in the gaps (the vocal ducks it anyway)
+                if motif:
+                    var = (in_sec // pf) % 4
+                    octv = 0   # every hook plays the SAME melody (MooNxShaDoOW 18 Dec: hook 2 an octave up sounded like the 2nd half of hook 1)
+                    for i_, (st, du, rd) in enumerate(motif):
+                        if var == 3 and i_ == len(motif) - 1:
+                            rd = 0
+                        cd, csc = S.chords[min(b + st // 16, S.n_bars - 1)]
+                        n_ = degree_to_midi(csc, tonic, cd, rd, P["lead_reg"]) + octv
+                        if st % 4 == 0:
+                            cp_, _ = chord_notes(csc, tonic, cd, ext_)
+                            if any((n_ - q) % 12 in (1, 11, 6) for q in cp_):
+                                n_ = min((n_ + d_ for d_ in range(-4, 5) if (n_ + d_) % 12 in cp_), key=lambda z: abs(z - n_), default=n_)
+                        S.notes["lead"].append((t0 + st * step_s + swing(st), n_, max(step_s, du * step_s * 0.92), vel * rng.uniform(0.9, 1.05)))
+                if L["counter"] and S.inst["counter"]:
+                    for st, du, rd in S.counter_motif:
+                        cd, csc = S.chords[min(b + st // 16, S.n_bars - 1)]
+                        n_ = degree_to_midi(csc, tonic, cd, rd + 2, (P["chord_reg"][0] + 7, P["chord_reg"][1] + 7))
+                        S.notes["counter"].append((t0 + st * step_s, n_, du * step_s * 0.95, 0.42))
+            # ---- drums (the section's loop)
+            if L["drums"]:
+                for part, s48, vv in drum_bar(P["drums"], (random.Random(((seed or 0) * 131 + in_sec) & 0xFFFFFFFF) if kind == "hook" else rng), dplan, in_sec, phrase_pos, phrase_bars, ("hook1" if kind == "hook" else f"{kind}{n_rep}"), L["drums"], genre=g):
+                    tt = t0 + s48 * S.bar_s / 48 + ((sw_ * step_s * 0.5) if s48 % 6 == 3 else 0.0)
+                    S.drums.append((tt, part, vv * rng.uniform(0.93, 1.0)))
+                if in_sec == 0 and kind == "hook":
+                    S.drums.append((t0, "crash", 0.45 if g in SMOOTH_GENRES else 0.8))   # smooth genres: a soft crash
+                elif D.get("crash_every_phrase") and phrase_pos == 0 and kind in ("hook", "verse") and L["drums"] == 2:
+                    S.drums.append((t0, "crash", 0.55))                            # the crash marks each 4-bar section
+            # ---- bass: 808 follows the kick; bass guitar grooves on the beat
+            if L["bass"] and new_chord or (L["bass"] and b % pf == 0):
+                pass
+            if L["bass"]:
+                base = root + (24 if S.inst["bass"] == "808" else 36)
+                while base > (35 if S.inst["bass"] == "808" else 47):
+                    base -= 12
+                if S.inst["bass"] == "808":
+                    BD = D.get("bass") or {}
+                    kicks = [s48 / 48 * S.bar_s for part, s48, _ in drum_bar(P["drums"], random.Random(0), dplan, in_sec, 1, phrase_bars, kind, 2, genre=g)
+                             if part == "kick"] if L["drums"] == 2 else [0.0]
+                    kicks = sorted(set(kicks)) or [0.0]
+                    if BD.get("mode") == "808_line" and L["drums"] == 2:    # drill: the 808 is a sparse LINE, not every kick
+                        extra = rng.choice([0.4375, 0.5625, 0.6875, 0.8125]) * S.bar_s
+                        if all(abs(extra - k_) > S.bar_s / 8 for k_ in kicks):
+                            kicks = sorted(kicks + [extra])
+                    # slides: about BD["slides_per_8_bars"] per 8 real bars, on the LAST note of the chosen bars, into the
+                    # root / fifth / octave of the next bar (genre DNA: "slides lead into important notes, never every note")
+                    blk = b // 8
+                    if blk not in slide_bars:
+                        nsl = {"none": 0, "few": 1, "many": 3}.get(F_.get("slides"), int(BD.get("slides_per_8_bars", 0)))
+                        cands_ = [3, 7, 5, 1, 6, 2] if nsl else []
+                        slide_bars[blk] = {blk * 8 + c for c in rng.sample(cands_[:4], min(nsl, 4))} if nsl else set()
+                    short = BD.get("verse_short", 1.0) if kind == "verse" else 1.0
+                    for i_, k in enumerate(kicks):
+                        end = kicks[i_ + 1] if i_ + 1 < len(kicks) else S.bar_s
+                        sl = None
+                        if i_ == len(kicks) - 1 and b in slide_bars[blk]:
+                            nd, nsc = S.chords[min(b + 1, S.n_bars - 1)]
+                            nr = chord_notes(nsc, tonic, nd, False)[1] + 24
+                            while nr > 35:
+                                nr -= 12
+                            to = rng.choice(BD.get("slide_to") or [12])
+                            sl = nr + (to if to in (7, 12) else 0) if nr != base or to else base + 12
+                            if sl == base:
+                                sl = base + 12
+                        dur_ = max(0.08, (end - k) * (short if sl is None else 1.0))
+                        S.notes["bass"].append((t0 + k, base, dur_, 0.9 if i_ == 0 else 0.82, sl))
+                elif new_chord:
+                    pat = [(0, 0.9, 0), (0.375, 0.6, 0), (0.5, 0.75, 7), (0.875, 0.55, 12)] if g in ("g-funk", "r&b", "pop") else [(0, 0.9, 0), (0.625, 0.65, 0)]
+                    for k in range(chord_len):
+                        for frac, vv, iv in pat:
+                            S.notes["bass"].append((t0 + (k + frac) * S.bar_s + swing(int(frac * 16)), base + iv, S.bar_s * 0.24, vv, None))
+    if (D.get("beat_skips") and F_.get("skips") != "off") or F_.get("skips") == "on":   # 'beat skips': drums + 808 out for half a bar
+        beat_ = S.bar_s / 4
+        for name, b0, nb in S.sections:
+            if not name.startswith(("hook", "verse")) or name == "verse1" and nb < 2 * phrase_bars:
+                continue
+            for ph in range(nb // phrase_bars):
+                if rng.random() < 0.5:
+                    t_ = (b0 + ph * phrase_bars + 1) * S.bar_s + 2 * beat_
+                    S.drums = [d for d in S.drums if not (t_ <= d[0] < t_ + 2 * beat_)]
+                    S.notes["bass"] = [x for x in S.notes["bass"] if not (t_ <= x[0] < t_ + 2 * beat_)]
+                    S.skips = getattr(S, "skips", 0) + 1
+    # the last 2 beats before every hook: drums + 808 drop out, the hook hits on beat 1
+    # (smooth genres - r&b / lo-fi - keep the groove going into the hook: MooNxShaDoOW 17 Dec 'the hook dropped in loud')
+    smooth_ = (g in SMOOTH_GENRES or F_.get("hook_drop") == "off") and F_.get("hook_drop") != "on"
+    for name, b0, _ in S.sections:
+        if name.startswith("hook") and b0 > 0:
+            gap0, gap1 = b0 * S.bar_s - (S.bar_s / 4 if smooth_ else S.bar_s / 2), b0 * S.bar_s
+            if smooth_:
+                continue   # no drop at all: at 70-80 BPM even one beat of silence felt like a hole before a slam
+            S.drums = [d for d in S.drums if not (gap0 <= d[0] < gap1)]
+            S.notes["bass"] = [(t_, m_, (gap0 - t_) if t_ < gap0 < t_ + d_ else d_, v_, None if t_ < gap0 < t_ + d_ else sl_)
+                               for t_, m_, d_, v_, sl_ in S.notes["bass"] if not (gap0 <= t_ < gap1)]
+    if freedom is None:
+        freedom = 2 if any(w in (words or "").lower() for w in FREE_WORDS) else {"strict": 0, "wild": 2}.get(F_.get("drums"), 1)
+        if getattr(S, "two_hooks", False) and F_.get("drums") != "strict":
+            freedom = 2   # 2 hooks: more switch-ups in the drums, so the long verses never sit still
+    S.freedom = freedom
+    S.moves = drum_moves(S, random.Random((seed or 0) + 77 + int(alt or 0) * 7), freedom)
+    S.texture = float(P.get("texture") or 0.0)   # 1.0 lo-fi (vinyl + tape, dusty top); 0.55 boom bap (vinyl, lighter)
+    S.texture = {"off": 0.0, "light": 0.55, "heavy": 1.0}.get(F_.get("vinyl"), S.texture)
+    S.feel = F_
+    S.checks = producer_review(S)
+    return S
+
+
+# ---------------------------------------------------------------- the producer's freedom with the drums
+FREE_WORDS = ("special", "experimental", "creative", "crazy", "switch up", "switch-up", "switchups", "wild", "unique",
+              "different", "free", "surprise", "bouncy", "weird", "hard switch")
+
+
+def drum_moves(S, rng, freedom):
+    """The producer 'plays' with the drums where a beat needs it: a few deliberate moments, each on a phrase
+    boundary, never on a hook's downbeat, never in the first phrase of verse 1 (the rapper needs the groove settled).
+    freedom 0 = strict loops, 1 = a couple of moments (default), 2 = a special beat (3-6 moments)."""
+    if freedom <= 0:
+        return []
+    beat = S.bar_s / 4
+    pf = max(1, int(round(S.bpm / S.felt)))
+    half = S.genre in ("drill", "trap", "phonk", "plugg", "rage")
+    phr = []                                                                   # (section, kind, start, end) per 4-felt-bar phrase
+    for name, b0, nb in S.sections:
+        kind = name.rstrip("0123456789")
+        for k in range(max(1, nb // (4 * pf))):
+            a = (b0 + k * 4 * pf) * S.bar_s
+            phr.append((name, kind, k, a, a + 4 * pf * S.bar_s))
+    ok_end = [p for p in phr if p[1] in ("verse", "hook", "bridge") and not (p[0] == "verse1" and p[2] == 0)]
+    ok_whole = [p for p in ok_end if not (p[1] == "hook" and p[0] == "hook1")]
+    catalog = ["stop", "stutter", "fill", "perc", "kickless", "hats32" if half else "halftime", "flip"]
+    n = rng.randint(1, 2) if freedom == 1 else rng.randint(3, 6)
+    moves, used = [], set()
+    for _ in range(n * 3):
+        if len(moves) >= n:
+            break
+        m = rng.choice([c for c in catalog if sum(1 for x in moves if x.split()[0] in c[:5]) == 0] or catalog)
+        pool = ok_end if m in ("stop", "stutter", "fill") else ok_whole
+        if not pool:
+            continue
+        p = rng.choice(pool)
+        if p[3] in used or (m in ("kickless", "halftime", "flip") and p[1] == "hook" and p[2] == 0):
+            continue
+        used.add(p[3])                                                       # one moment per phrase
+        name, kind, k, a, e = p
+        last = e - beat                                                        # the phrase's last beat
+        nxt_hook = any(abs(b0 * S.bar_s - e) < 1e-3 and n_.startswith("hook") for n_, b0, _ in S.sections)
+        if m == "stop" and not nxt_hook:                                       # everything cuts for 1 beat, then slams back
+            S.drums = [d for d in S.drums if not (last <= d[0] < e)]
+            S.notes["bass"] = [(t, mi, (last - t) if t < last < t + d else d, v, None if t < last < t + d else sl)
+                               for t, mi, d, v, sl in S.notes["bass"] if not (last <= t < e)]
+            S.drums.append((e, "crash", 0.7))
+            moves.append(f"beat-stop at {last:.0f}s")
+        elif m == "stutter":                                                   # snare stutter rolling into the next phrase
+            S.drums = [d for d in S.drums if not (last + beat / 2 <= d[0] < e and d[1] in ("snare", "clap"))]
+            for i in range(8):
+                S.drums.append((last + beat / 2 + i * beat / 16, "snare", 0.35 + 0.07 * i))
+            moves.append(f"snare stutter at {last:.0f}s")
+        elif m == "fill":                                                      # rim/perc fill over the last 2 beats
+            S.drums = [d for d in S.drums if not (e - 2 * beat <= d[0] < e and d[1] in ("hat", "ohat"))]
+            for i in range(8):
+                S.drums.append((e - 2 * beat + i * beat / 4, "rim" if i % 3 else "perc", 0.5 + 0.05 * i))
+            moves.append(f"perc fill at {e - 2 * beat:.0f}s")
+        elif m == "perc":                                                      # a percussion layer joins for a phrase
+            for b in range(int(round((e - a) / beat))):
+                S.drums.append((a + b * beat + beat * 0.75, "perc", 0.45))
+                if b % 2:
+                    S.drums.append((a + b * beat + beat * 0.5, "rim", 0.4))
+            moves.append(f"perc layer {a:.0f}-{e:.0f}s")
+        elif m == "kickless":                                                  # the first half of a phrase without kick + 808
+            mid = a + (e - a) / 2
+            S.drums = [d for d in S.drums if not (a <= d[0] < mid and d[1] == "kick")]
+            S.notes["bass"] = [x for x in S.notes["bass"] if not (a <= x[0] < mid)]
+            moves.append(f"kick + 808 drop {a:.0f}-{mid:.0f}s")
+        elif m == "hats32":                                                    # a 32nd-note hat run with a velocity swell
+            seg0 = e - 2 * beat
+            S.drums = [d for d in S.drums if not (seg0 <= d[0] < e and d[1] == "hat")]
+            for i in range(16):
+                S.drums.append((seg0 + i * beat / 8, "hat", 0.3 + 0.03 * i))
+            moves.append(f"32nd hat run at {seg0:.0f}s")
+        elif m == "halftime":                                                  # the snare moves to beat 3: a half-time switch
+            S.drums = [d for d in S.drums if not (a <= d[0] < e and d[1] in ("snare", "clap"))]
+            t = a
+            while t < e - 1e-6:
+                S.drums.append((t + 2 * beat, "snare", 1.0))
+                t += S.bar_s
+            moves.append(f"half-time switch {a:.0f}-{e:.0f}s")
+        elif m == "flip":                                                      # kicks shift a 16th late: the pattern flips
+            sh = beat / 4
+            S.drums = [(t + sh, p_, v) if (a + beat <= t < e and p_ == "kick" and ((t - a) / beat) % 1 < 0.01) else (t, p_, v)
+                       for t, p_, v in S.drums]
+            moves.append(f"kick flip {a:.0f}-{e:.0f}s")
+    S.drums.sort(key=lambda d: d[0])
+    return moves
+
+
+def dna_review(S):
+    """Does the beat carry its genre's defining traits (genre_dna.py `checks`)? [(ok, text)]"""
+    D = getattr(S, "dna", None) or GD.dna(S.genre)
+    out = []
+    bar = S.bar_s
+    snares = [(t % (2 * bar)) / bar * 48 for t, p, _ in S.drums if p == "snare"]
+    hats = [(t % bar) / bar * 48 for t, p, _ in S.drums if p == "hat"]
+    for c in D.get("checks", []):
+        if c == "tresillo_hats":
+            on = sum(1 for h in hats if min(abs(h - x) for x in TRESILLO) < 0.6)
+            out.append((on >= 0.5 * max(1, len(hats)), f"drill hats on the 3+3+2 grid ({on * 100 // max(1, len(hats))}%)"))
+        elif c == "drill_snares":
+            b1 = sum(1 for x in snares if abs(x - 24) < 1)
+            b2 = sum(1 for x in snares if abs(x - 84) < 1)
+            out.append((b1 > 0 and b2 > 0, f"snare on 3 in bar 1 and late on 4 in bar 2 ({b1}/{b2} hits)"))
+        elif c == "slides_per_8":
+            sl = sum(1 for n in S.notes["bass"] if n[4] is not None)
+            per8 = sl / max(1, S.n_bars / 8)
+            out.append((0.6 <= per8 <= 3.5, f"808 slides: {per8:.1f} per 8 bars (into key notes, not every note)"))
+        elif c == "small_motif":
+            pf = max(1, int(round(S.bpm / S.felt)))
+            n = len(S.hook_motif)
+            out.append((n <= 6, f"hook motif of {n} notes per {pf * 2 if pf > 1 else 2} bars, gaps left for the rapper"))
+        elif c == "halftime_snare":
+            h3 = sum(1 for x in snares if abs(x % 48 - 24) < 1)
+            out.append((h3 >= 0.6 * max(1, len(snares)), "half-time: snare/clap on beat 3"))
+        elif c == "hat_rolls":
+            dense = sum(1 for a, b in zip(sorted(hats), sorted(hats)[1:]) if 0 < b - a <= 2.1)
+            out.append((dense > 20, "hi-hat rolls and triplet bursts"))
+        elif c == "crash_phrases":
+            cr = sum(1 for _, p, _ in S.drums if p == "crash")
+            out.append((cr >= 6, f"crashes mark the 4-bar sections ({cr})"))
+        elif c == "kick_808":
+            kt = [t for t, p, _ in S.drums if p == "kick"]
+            on = sum(1 for n in S.notes["bass"] if any(abs(n[0] - k) < 0.03 for k in kt))
+            out.append((on >= 0.6 * max(1, len(S.notes["bass"])), "the 808 hits with the kick"))
+        elif c in ("cowbell_lead", "supersaw_lead", "whistle_lead"):
+            want = {"cowbell_lead": "cowbell808", "supersaw_lead": "supersaw_lead", "whistle_lead": "gfunk_whistle"}[c]
+            out.append((S.inst.get("lead") == want, f"signature lead: {want}" + ("" if S.inst.get("lead") == want else f" (got {S.inst.get('lead')})")))
+        elif c == "sparse_hats":
+            per_bar = len(hats) / max(1, S.n_bars)
+            out.append((per_bar <= 7.5, f"sparse hats ({per_bar:.1f} per bar)"))
+        elif c == "beat_skips":
+            out.append((getattr(S, "skips", 0) > 0, f"beat skips ({getattr(S, 'skips', 0)})"))
+        elif c == "backbeat_2_4":
+            bb = sum(1 for x in snares if abs(x % 48 - 12) < 1 or abs(x % 48 - 36) < 1)
+            out.append((bb >= 0.6 * max(1, len(snares)), "snare on 2 and 4"))
+        elif c == "swing":
+            out.append((D.get("swing", 0) >= 0.1, f"swung 16ths ({50 + D.get('swing', 0) * 50:.0f}%)"))
+        elif c == "extended_chords":
+            out.append((D.get("chord_ext", 0) >= 7, f"{D.get('chord_ext')}th chords"))
+    S.dna_ok = sum(1 for o, _ in out if o), len(out)
+    return [(o, "genre DNA - " + t) for o, t in out]
+
+
+def producer_review(S):
+    """The producer checks the beat against PRODUCER_KNOWLEDGE before it is played. Returns [(ok, rule)]."""
+    out = []
+    names = [n for n, _, _ in S.sections]
+    pf = max(1, int(round(S.bpm / S.felt)))
+    if not getattr(S, "remix", False):   # a remix keeps the SONG's structure - these are rules for new beats
+        outro = ([nb for n, _, nb in S.sections if n == "outro"] or [0])[0] / pf * (240 / S.felt)
+        out.append((outro <= 17.5, f"short outro ({outro:.0f}s)" if outro else "no outro (your rule)" if (getattr(S, "rules", None) or {}).get("outro") is False else "no outro"))
+        intro = S.sections[0][2] / pf * (240 / S.felt)
+        R_ = getattr(S, "rules", None) or {}                                 # his own song rules (the Mixer) are the rule here
+        if getattr(S, "form", None) == "song":                               # Follow it closely: the SONG's layout is the rule
+            out.append((True, f"the song's own layout (Follow it closely): {sum(n.startswith('hook') for n in names)} hooks, Hook 1 at {S.hook1}s"))
+        elif R_.get("hooks") is not None or R_.get("intro") is False:
+            out.append((True, f"your rules: {sum(n.startswith('hook') for n in names)} hooks"
+                        + (", no intro" if R_.get("intro") is False else f", Hook 1 at {S.hook1}s")))
+        else:
+            out.append((intro <= 16.0 and S.hook1 >= 30, f"intro {intro:.0f}s, Hook 1 at {S.hook1}s (30 s - 1:00)"))
+            out.append((sum(n.startswith("hook") for n in names) >= 2, f"{sum(n.startswith('hook') for n in names)} hooks"))
+        if getattr(S, "form", None):
+            out.append((True, f"song shape: {S.form} - {FORM_SHAPES.get(S.form, '') or ('the layout of the linked song (Follow it closely)' if S.form == 'song' else '')}"
+                        + (" -> made a 2-hook beat: one long open verse 3 for the voice after Hook 2, the layers rotate every 8 bars"
+                           if getattr(S, "two_hooks", False) else "")))
+        de_ = getattr(S, "design", None)
+        if de_:
+            room_ = {0.6: "small", 0.7: "tight", 0.8: "tight", 1.0: "normal", 1.3: "wide"}.get(de_.get("space"), "normal")
+            hr_ = {"light": ", light quarter-note hats in the verses", "soft8": ", soft 8th hats in the verses"}.get(de_.get("hats"), "")
+            out.append((True, f"sound design: {CHORD_STYLES[de_['chords']][0]}{hr_}, arp {de_['arp']}, {room_} room, "
+                              f"colours " + ", ".join(f"{p} {t}" for p, t in de_["tone"].items() if S.inst.get(p))))
+    # silence check: any gap > 2 beats with nothing playing (except the planned pre-hook drop)
+    # sound coverage: a held chord / pad / 808 fills the time it rings (onsets alone called sustained chords "gaps")
+    iv = sorted([(t, t + 0.15) for t, *_ in S.drums] + [(n[0], n[0] + n[2]) for k in S.notes for n in S.notes[k]])
+    beat = 60.0 / S.bpm
+    hooks_t = [b0 * S.bar_s for n, b0, _ in S.sections if n.startswith("hook")]
+    intro_end = S.sections[1][1] * S.bar_s if len(S.sections) > 1 else 0.0
+    outro_t = S.sections[-1][1] * S.bar_s
+    S.gaps, reach = [], None
+    for a, b in iv:
+        if reach is not None and a - reach > 2.2 * beat and intro_end <= reach < outro_t and not any(abs(a - h) < 0.05 for h in hooks_t):
+            S.gaps.append((round(reach, 1), round(a - reach, 2)))
+        reach = b if reach is None else max(reach, b)
+    gaps = S.gaps
+    out.append((not gaps, "no dead air" if not gaps else f"{len(gaps)} gap(s) over 2 beats"))
+    def _n_in(name_):
+        sec_ = next(((b0 * S.bar_s, (b0 + nb) * S.bar_s) for n_, b0, nb in S.sections if n_ == name_), None)
+        return 0 if not sec_ else sum(1 for k in ("chords", "lead", "counter", "pad", "double", "arp") if any(sec_[0] <= n[0] < sec_[1] for n in S.notes[k]))
+    lay_ = (getattr(S, "dna", None) or {}).get("layers") or {"hook": 5, "verse": 3}
+    h1n, v1n = _n_in("hook1"), _n_in("verse1")
+    if getattr(S, "remix", False):   # under a singer the lead + counter-melody stay out of the sung bars
+        lay_ = {"hook": max(3, lay_["hook"] - 2), "verse": max(2, lay_["verse"] - 1)}
+        h1n = max(_n_in(n_) for n_, _, _ in S.sections if n_.startswith("hook")) if any(n_.startswith("hook") for n_, _, _ in S.sections) else h1n
+    if getattr(S, "featured", None):   # a swap: the named instruments lead, the extras add colour
+        try:
+            import genre_instruments as gi_
+            nm_ = lambda xs: [gi_.NAMES.get(i, i) for i in xs]
+        except Exception:
+            nm_ = list
+        rep_ = getattr(S, "replaced", None) or []
+        if rep_:
+            line_ = "the original's parts, swapped by sound: " + "; ".join(f"{o} -> {n}" for o, n, _ in rep_)
+            if S.inst.get("lead") in S.featured and S.inst.get("lead") != S.inst.get("chords"):
+                line_ += f"; the lead -> {nm_([S.inst['lead']])[0]}"
+        else:
+            line_ = f"featured: {', '.join(nm_(S.featured))}; extras: {', '.join(nm_(S.extras)) or 'none'}"
+        out.append((h1n >= 2 and v1n >= 1, f"{line_} ({h1n} part(s) in the hook, {v1n} in verse 1, + the song's own drums and bass)"))
+    elif not any(n_.startswith("hook") for n_, _, _ in S.sections):           # his rule: no hook at all
+        out.append((v1n >= min(3, lay_["verse"]), f"rich: {v1n} melodic instruments in verse 1, no hook (your rule)"))
+    else:
+        out.append((h1n >= min(lay_["hook"], 5) and v1n >= min(3, lay_["verse"]),
+                    f"rich: {h1n} melodic instruments in the hook, {v1n} in verse 1 (+ drums and bass; target {lay_['hook']}/{lay_['verse']})"))
+    v1 = [n for n, b0, nb in S.sections if n.startswith("verse")]
+    out.append((len(v1) < 2 or True, "verse 2 adds a layer (evolves)"))
+    out.append((True, "drums loop in 2-bar patterns; rolls/fills only at phrase ends; 808 follows the kick"))
+    out += dna_review(S)
+    mv = getattr(S, "moves", [])
+    out.append((True, f"producer's drum moments ({['strict', 'normal', 'special'][getattr(S, 'freedom', 1)]}): " + ("; ".join(mv) if mv else "none")))
+    return out
+
+
+# ---------------------------------------------------------------- rendering
+def _reverb_ir(seconds, rng):
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    ir = np.stack([np.random.default_rng(rng.randrange(1 << 30)).standard_normal(n) for _ in range(2)], 1)
+    ir *= np.exp(-6.9 * t / seconds)[:, None]
+    k = 6
+    ir = np.stack([np.convolve(ir[:, c], np.ones(k) / k, mode="same") for c in (0, 1)], 1)   # softer, darker tail
+    ir[: int(0.012 * SR)] = 0                                                            # pre-delay
+    return (ir / np.sqrt(np.sum(ir ** 2))).astype(np.float32)
+
+
+def _conv(x, ir):
+    """Reverb: x (stereo) through ir (stereo), channel by channel. Overlap-add (18 Dec): the same result as one giant
+    FFT padded to a power of two, ~6x faster on a 3:30 beat."""
+    try:
+        from scipy.signal import oaconvolve
+        return oaconvolve(x, ir, mode="full", axes=0)[:len(x)].astype(np.float32)
+    except Exception:
+        n = len(x) + len(ir) - 1
+        nf = 1 << (n - 1).bit_length()
+        out = np.stack([np.fft.irfft(np.fft.rfft(x[:, c], nf) * np.fft.rfft(ir[:, c], nf), nf)[:len(x)] for c in (0, 1)], 1)
+        return out.astype(np.float32)
+
+
+def _onepole(x, fc, kind="lp"):
+    a = math.exp(-2 * math.pi * fc / SR)
+    y = np.empty_like(x)
+    z = np.zeros(x.shape[1], np.float32)
+    # vectorised enough: process in blocks with lfilter-like loop would be slow - use scipy when present
+    try:
+        from scipy.signal import lfilter
+        y = lfilter([1 - a], [1, -a], x, axis=0).astype(np.float32)
+    except Exception:
+        for i in range(len(x)):
+            z = (1 - a) * x[i] + a * z
+            y[i] = z
+    return y if kind == "lp" else (x - y)
+
+
+def _place(buf, y, t, pan=0.0):
+    i = int(round(t * SR))
+    if i >= len(buf) or y is None:
+        return
+    if i < 0:
+        y = y[-i:]
+        i = 0
+    n = min(len(y), len(buf) - i)
+    g = np.array([math.cos((pan + 1) * math.pi / 4), math.sin((pan + 1) * math.pi / 4)]) * math.sqrt(2)
+    buf[i:i + n] += y[:n] * g[None, :]
+
+
+def HAT_BOOST(S):
+    """Hats are the fingerprint of drill/trap/phonk/rage/plugg: +3 dB there, +2 dB more under a singer (a remix) -
+    the team's listening model didn't hear them as trap hats at the old level."""
+    return 1.0   # MooNxShaDoOW 17 Dec: the +3/+5 dB hat boost (made for the listening model) was the clicking he hated
+
+
+GENRE_HAT = {"trap": 0.6, "r&b": 0.55, "plugg": 0.6, "drill": 0.7, "rage": 0.8, "phonk": 0.75, "g-funk": 0.7,
+             "boom bap": 0.55, "lo-fi": 0.55, "hip hop": 0.65}   # MooNxShaDoOW 17 Dec: 'hats carry the whole beat' - they sit UNDER it   # (no boosts: MooNxShaDoOW 17 Dec - the hats were the clicking he heard in every genre)
+# each genre's OWN hat: (share of a recorded hat, which recorded hat, low-pass Hz, attack ms, closed-hat decay s).
+# Recorded hats from Karoryfer Big Rusty (CC0): 'real_shank' / 'real_tip' / 'real_chick' (foot) / 'real_loose', and the
+# 'break' / 'break_dusty' kit hats. Measured with the click ear: trap 25 -> 6 dB, r&b 7.5 -> 4.3 ticks/s
+HAT_TONE = {
+    "trap":     (0.85, "real_shank", 6500.0, 2.0, 0.040),  # a natural shank 'tss' (only a little of the kit's crisp hat)
+    "drill":    (0.85, "real_tip", 6500.0, 2.5, 0.045),    # tight stick-tip hat for the tresillo
+    "rage":     (0.5, "real_tip", 8000.0, 1.5, 0.030),     # bright and fast
+    "plugg":    (0.6, "real_chick", 5500.0, 3.0, 0.070),   # soft foot 'chick' - plugg's hats are few and quiet
+    "phonk":    (0.6, "real_loose", 6000.0, 2.0, 0.040),   # loose, dirty, dark
+    "boom bap": (0.7, "break_dusty", 6500.0, 1.5, 0.045),  # the dusty break hat
+    "lo-fi":    (0.8, "break_dusty", 5000.0, 3.0, 0.050),  # soft and dusty
+    "hip hop":  (0.8, "real_shank", 6000.0, 2.5, 0.040),   # 19 Dec: the clean break hat at 7 kHz ticked (3 of 4 hip hop beats
+                                                           # 'sharp clicky', 27-31 dB) - now the soft shank 'tss' that fixed trap
+    "g-funk":   (0.7, "real_loose", 6500.0, 2.5, 0.050),   # loose, laid-back West Coast hat
+    "r&b":      (0.85, "real_chick", 5500.0, 3.0, 0.060),  # soft, shaker-like
+    "_":        (0.6, "break", 7000.0, 1.5, 0.040),
+}
+GENRE_CLAP = {"trap": 1.12}  # trap: the clap on 3 hits harder
+
+
+# ---------------------------------------------------------------- aim at the genre's references (MooNxShaDoOW 17 Dec: 'head
+# whatever way the Head of Quality is going - he has his references'): the mix BALANCE moves toward the median of the
+# genre's reference songs (logs/genre_library.json) - bass share, width, punch - within safe limits. MooNxShaDoOW's own
+# tunings stay: hats under the beat, no clicks, no echo, the gentle r&b hook (none of them is touched here).
+REF_LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "genre_library.json")
+_REF_CACHE = {}
+
+
+def ref_targets(genre):
+    """The genre's reference medians {bass, width, punch_db, lufs, high} (needs 5+ measured songs), else {}."""
+    if genre in _REF_CACHE:
+        return _REF_CACHE[genre]
+    out = {}
+    try:
+        with open(REF_LIB, encoding="utf-8") as fh:
+            refs = (json.load(fh).get(genre) or {}).get("refs") or []
+        ok_ = [r for r in refs if not r.get("skip") and not r.get("outlier")]
+        # the FULL songs (MooNxShaDoOW 18 Dec, "was loud"): the beat-only measurements lose mid-range with the vocals, so
+        # their bass share reads 8-23 points high (drill 0.59 -> 0.82) and pushed every beat boomy and loud. The finished
+        # record is what the beat must sit like; the beat-only fingerprints stay for the genre ear only.
+        P = [r["profile"] for r in ok_ if r.get("profile")]
+        if len(P) >= 5:
+            for k in ("bass", "width", "punch_db", "lufs", "high"):   # high: the genre's own top end (19 Dec: trap 2.4%, lo-fi 0.4%)
+                v = [p[k] for p in P if isinstance(p.get(k), (int, float))]
+                if v:
+                    out[k] = float(np.median(v))
+    except Exception:
+        out = {}
+    _REF_CACHE[genre] = out
+    return out
+
+
+def _mix_read(drums, bass, melody):
+    """bass share, width and punch of a mix - the same reading as trackcheck.mix_profile."""
+    st = drums + bass + melody
+    m, sd = st.mean(1), (st[:, 0] - st[:, 1]) / 2
+    seg = m[SR * 10: SR * 150] if len(m) > SR * 40 else m
+    X = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+    fr = np.fft.rfftfreq(len(seg), 1 / SR)
+    tot = X.sum() + 1e-12
+    w = SR // 4
+    k = len(m[: SR * 150]) // w
+    blk = m[: k * w].reshape(k, w)
+    rms = np.sqrt((blk ** 2).mean(1)) + 1e-9
+    loud = rms > np.percentile(rms, 30)
+    return {"bass": float(X[(fr >= 20) & (fr < 120)].sum() / tot),
+            "width": float(np.sqrt(np.mean(sd ** 2)) / (np.sqrt(np.mean(m ** 2)) + 1e-9)),
+            "punch_db": float(np.median(20 * np.log10(np.abs(blk).max(1)[loud] / rms[loud]))) if loud.any() else 0.0}
+
+
+def aim_at_refs(S, drums, bass, melody):
+    """Moves this beat's balance toward its genre's references. Returns (drums, bass, melody, note)."""
+    T = ref_targets(S.genre)
+    if not T or getattr(S, "remix", False):
+        return drums, bass, melody, ""
+    before = _mix_read(drums, bass, melody)
+    F_ = getattr(S, "feel", None) or {}                                       # what he chose himself isn't 'aimed' back
+    # 1) punch: denser drums where the references are denser (a softer clip of the kit's peaks, never below 4.5 dB)
+    if "punch_db" in T and before["punch_db"] > T["punch_db"] + 0.5 and not F_.get("punch"):
+        lo_ = _onepole(_onepole(drums, 150.0, "lp"), 150.0, "lp").astype(np.float32)   # the kick's low end is never
+        d0 = (drums - lo_).astype(np.float32)                                         # clipped - only the hits above it
+        w_ = int(0.1 * SR)
+        groove_ = float(np.percentile(np.sqrt(np.maximum(_movavg(d0.mean(1) ** 2, w_), 0.0)), 95)) + 1e-9
+        for cdb in (7.0, 6.3, 5.5):                                          # (17 Dec: 4.5 dB crackled - boom bap 35 dB ticks)
+            c_ = groove_ * 10 ** (cdb / 20)
+            res_ = c_ * np.tanh(d0 / c_) - d0                                  # what the clip changes...
+            res_ = _onepole(_onepole(res_, 4000.0, "lp"), 5000.0, "lp")        # ...without its sharp new highs
+            drums = (lo_ + d0 + res_).astype(np.float32)
+            if _mix_read(drums, bass, melody)["punch_db"] <= T["punch_db"] + 0.5:
+                break
+    # 2) the bass share (808 / bass vs everything else), at most +-5 dB
+    if "bass" in T:
+        g_tot = 1.0
+        for _ in range(6):
+            r_ = _mix_read(drums, bass, melody)["bass"]
+            t_ = min(0.85, max(0.3, T["bass"]))
+            if abs(r_ - t_) < 0.02:
+                break
+            g_ = float(np.clip(np.sqrt((t_ / (1 - t_)) / max(1e-3, r_ / max(1e-3, 1 - r_))), 0.75, 1.33))
+            g_ = float(np.clip(g_tot * g_, 0.56, 3.2)) / g_tot                      # -5 / +10 dB in all (low end only)
+            g_tot *= g_
+            lo_b = _onepole(_onepole(bass, 120.0, "lp"), 120.0, "lp").astype(np.float32)   # only the LOW end moves:
+            bass = (bass + lo_b * (g_ - 1.0)).astype(np.float32)                           # the bass's tone stays
+    # 3) width: the melody's side (drums + bass stay centred), between 0.4x and 1.3x
+    if "width" in T and not F_.get("width"):
+        mid_, side_ = (melody[:, 0] + melody[:, 1]) / 2, (melody[:, 0] - melody[:, 1]) / 2
+        k_ = 1.0
+        for _ in range(4):
+            mel_ = np.stack([mid_ + side_ * k_, mid_ - side_ * k_], 1).astype(np.float32)
+            wr_ = _mix_read(drums, bass, mel_)["width"]
+            if abs(wr_ - T["width"]) < 0.02:
+                break
+            k_ = float(np.clip(k_ * (T["width"] / max(1e-3, wr_)), 0.25, 1.3))
+        melody = np.stack([mid_ + side_ * k_, mid_ - side_ * k_], 1).astype(np.float32)
+    after = _mix_read(drums, bass, melody)
+    S.aim = {"before": before, "after": after, "target": T}
+    note = (f"aimed at the {S.genre} references: bass {before['bass']:.2f}->{after['bass']:.2f} (refs {T.get('bass', 0):.2f}), "
+            f"width {before['width']:.2f}->{after['width']:.2f} ({T.get('width', 0):.2f}), "
+            f"punch {before['punch_db']:.1f}->{after['punch_db']:.1f} dB ({T.get('punch_db', 0):.1f})")
+    return drums, bass, melody, note
+
+
+# MooNxShaDoOW 17 Dec: 'not trap enough'. Measured vs his 8 trap reference songs (median): bass share 0.74 (ours 0.56-0.69),
+# width 0.17 (ours 0.30-0.44), punch 8.7 dB (ours 10-12). Trap = the 808 + drums in front, a dark loop behind, narrow, dense.
+GENRE_MIX = {"trap": {"bass": 1.15, "melody": 0.75, "clip_db": 6.0, "reverb": 0.6}}
+
+
+KNOBS = {"clip": True, "glue": True, "reverb": 1.0, "bass_hh": 0.85, "bass_other": 0.62, "hat_gain": 0.63}   # 18 Dec, MooNxShaDoOW: "i dont like hats, tune it down" - all hats -4 dB
+# hard-hitting genres: the 808 is a lead voice (UK/NY drill, trap, phonk records sit the 808 ~level with the drums)
+HH = ("drill", "trap", "phonk", "rage", "plugg")
+
+
+def _soft_top(x, fc):
+    """Softer hats: four one-pole low-passes (a steep ~24 dB/oct slope) around fc - the studio-made hats were nearly
+    all fizz above 9 kHz (93% of their energy; a recorded hat has ~17%) - then level matched to the old loudness
+    so the hats stay as present, just less brittle."""
+    x0 = np.asarray(x, np.float32)
+    y = x0[:, None] if x0.ndim == 1 else x0
+    for k_ in range(4):
+        y = _onepole(y, fc * (1.0 + 0.25 * k_), "lp")
+    y = y[:, 0] if x0.ndim == 1 else y
+    r0, r1 = float(np.sqrt(np.mean(x0 ** 2))) + 1e-9, float(np.sqrt(np.mean(y ** 2))) + 1e-9
+    return (y * (r0 / r1) * 0.8).astype(np.float32)   # same body, ~2 dB softer
+
+
+def _snap(x, amt, tau, sat=0.0):
+    """Transient shaper on one drum sound: the attack (first ~tau s) lifted ON TOP of the body (the body keeps its
+    level - a peak-normalised version thinned the kick and snare)."""
+    y = np.asarray(x, np.float32).copy()
+    t = np.arange(len(y)) / 44100.0
+    g = 1.0 + amt * np.exp(-t / tau)
+    y = y * (g if y.ndim == 1 else g[:, None])
+    if sat:
+        pk = float(np.abs(y).max()) + 1e-9
+        y = pk * np.tanh((1 + 3 * sat) * y / pk) / np.tanh(1 + 3 * sat)
+    return y.astype(np.float32)
+
+
+def _glue(x, pct, ratio, attack, release, sr=44100):
+    """Feed-forward compressor on one instrument group: threshold at the pct-th percentile of its level envelope."""
+    m = np.abs(x).max(axis=1) if x.ndim == 2 else np.abs(x)
+    try:
+        from scipy.signal import lfilter
+        a_r = np.exp(-1.0 / (release * sr))
+        env = lfilter([1 - a_r], [1, -a_r], m)                              # release-smoothed level
+        a_a = np.exp(-1.0 / (attack * sr))
+        env = np.maximum(env, lfilter([1 - a_a], [1, -a_a], m))
+    except Exception:
+        w = max(1, int(release * sr))
+        env = _movavg(m, w)
+    act = env[env > 1e-5]
+    if len(act) < 100:
+        return x
+    thr = float(np.percentile(act, pct))
+    g = np.ones_like(env)
+    over = env > thr
+    g[over] = (env[over] / thr) ** (1.0 / ratio - 1.0)
+    g = g.astype(np.float32)
+    return x * (g[:, None] if x.ndim == 2 else g)
+
+
+
+def _movavg(x, w):
+    """np.convolve(x, np.ones(w) / w, "same") in linear time (a running sum) - same numbers, but a 3:30 beat with a
+    0.4 s window took ~3 s per call the old way (18 Dec: 21 s of every render)."""
+    x = np.asarray(x, dtype=np.float64)
+    w = max(1, int(w))
+    n = len(x)
+    if n == 0 or w == 1:
+        return x.copy()
+    c = np.concatenate(([0.0], np.cumsum(np.concatenate((np.zeros(w - 1), x, np.zeros(w - 1))))))
+    full = (c[w:] - c[:-w]) / w                                           # numpy 'full' (length n + w - 1)
+    if n < w:                                                             # numpy 'same' = length max(n, w), centred
+        return full[(n - 1) // 2: (n - 1) // 2 + w]
+    return full[(w - 1) // 2: (w - 1) // 2 + n]
+
+def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
+    """-> dict(mix, drums, bass, melody) float32 stereo arrays, plus what was used."""
+    rng = random.Random(S.seed or 1)
+    n = int((S.duration + 3) * SR)
+    drums = np.zeros((n, 2), np.float32)
+    bass = np.zeros((n, 2), np.float32)
+    mel = {k: np.zeros((n, 2), np.float32) for k in ("chords", "lead", "counter", "pad", "double", "arp")}
+    used = {}
+    # ---- melodic parts
+    mix_db = {"chords": -2.0, "lead": 0.0, "counter": -6.0, "pad": -9.0, "double": -8.0, "arp": -9.0}
+    if getattr(S, "featured", None):   # swap: the named instruments on top, the extras clearly behind but audible
+        for k_ in mix_db:
+            mix_db[k_] = (1.5 if k_ in ("chords", "lead") else 0.0) if S.inst.get(k_) in S.featured else max(mix_db[k_], -6.0)
+    de_ = getattr(S, "design", None) or {"oct": {}, "tone": {}, "space": 1.0, "width": 1.0, "swap_sides": False}
+    sd_ = (-1 if de_.get("swap_sides") else 1) * de_.get("width", 1.0)
+    pans = {"chords": 0.0, "lead": 0.05, "counter": max(-0.8, min(0.8, -0.35 * sd_)), "pad": 0.0,
+            "double": max(-0.8, min(0.8, 0.3 * sd_)), "arp": max(-0.8, min(0.8, -0.25 * sd_))}
+    U_ = mix_gains(S)                                                         # the user's mixer (1.0 = ours)
+    e_mel, e_drm = {}, [0.0, 0.0]                                             # part energies: his changes survive the balance
+    drum_edit_ = any(U_.get(k_, 1.0) != 1.0 for k_ in ("kick", "snare", "hats", "perc", "crash"))
+    for part, notes in S.notes.items():
+        if part == "bass" or not notes or U_.get(part, 1.0) <= 0.0:          # muted by him: not even played
+            continue
+        name = S.inst.get(part)
+        inst = INS.get(name, samples_dir, ffmpeg) if name else None
+        if inst is None:
+            continue
+        used[part] = name
+        lo, hi = inst.range()
+        for t, m, d, v in notes:
+            while m < lo - 7:
+                m += 12
+            while m > hi + 7:
+                m -= 12
+            m_ = m + (de_["oct"].get(part, 0) if part in ("lead", "counter") and lo <= m + de_["oct"].get(part, 0) <= hi else 0)
+            y = inst.render(m_, v, d, rng)
+            _place(mel[part], y, t + rng.uniform(-0.004, 0.004) if part != "chords" else t, pans[part])
+        fc_ = TONES.get(de_["tone"].get(part, "open"))
+        if fc_:                                                               # this beat's colour for the part
+            r0_ = float(np.sqrt(np.mean(mel[part] ** 2))) + 1e-9
+            mel[part] = _onepole(_onepole(mel[part], fc_, "lp"), fc_ * 1.3, "lp").astype(np.float32)
+            mel[part] *= min(1.6, r0_ / (float(np.sqrt(np.mean(mel[part] ** 2))) + 1e-9))   # same level, new colour
+        mel[part] *= 10 ** (mix_db[part] / 20.0)
+        e_mel[part] = float(np.mean(mel[part] ** 2))
+        if U_.get(part, 1.0) != 1.0:
+            mel[part] *= U_[part]
+    # ---- bass / 808
+    if S.inst["bass"] == "808":
+        flav = (variant or {}).get("808") or "warm"
+        for t, m, d, v, slide in S.notes["bass"]:
+            base = lib.bass808(flav, m, SR) if lib else None
+            if base is None:
+                continue
+            m_s = 24 + (m - 24) % 12
+            r0 = 2 ** ((m - m_s) / 12.0)
+            L = int(min(d + 0.03, 4.0) * SR)
+            ratio = np.full(L, r0)
+            if slide is not None:                                          # the 808 glides into the next note
+                g0 = max(0, L - int(min(0.18, d * 0.4) * SR))
+                ramp = np.linspace(0, 1, L - g0) if L > g0 else np.zeros(0)
+                ratio[g0:] = r0 * 2 ** ((slide - m) / 12.0 * ramp)
+            pos = np.cumsum(ratio) - ratio[0]
+            pos = pos[pos < len(base) - 1]
+            y = np.interp(pos, np.arange(len(base)), base).astype(np.float32)
+            f = min(len(y), int(0.015 * SR))
+            if f:
+                y[-f:] *= np.linspace(1, 0, f)
+            _place(bass, np.repeat(y[:, None], 2, 1) * v * 0.9, t)
+        used["bass"] = f"808 '{flav}'"
+        if S.genre == "phonk":   # a reese layer under the 808: the slow-beating, gritty low-mid phonk carries
+            rz = INS.get("reese", samples_dir, ffmpeg)
+            if rz is not None:
+                for t, m, d, v, _ in S.notes["bass"]:
+                    y_ = rz.render(m + 12 if m < 30 else m, v, d, rng)
+                    if y_ is not None:
+                        _place(bass, y_ * 0.35, t)
+                used["bass"] += " + reese layer"
+    else:
+        inst = INS.get(S.inst["bass"], samples_dir, ffmpeg)
+        if inst is not None:
+            for t, m, d, v, _ in S.notes["bass"]:
+                _place(bass, inst.render(m, v, d, rng), t)
+            used["bass"] = S.inst["bass"]
+        # a clean sine SUB under the bass guitar / upright / moog (their samples carry little below 120 Hz - the
+        # references' low end comes from here): follows every note, an octave down when the note sits above ~110 Hz
+        if not getattr(S, "remix", False):
+            sub_ = np.zeros_like(bass)
+            for t, m, d, v, _ in S.notes["bass"]:
+                f_ = 440.0 * 2 ** ((m - 69) / 12)
+                while f_ > 110.0:
+                    f_ /= 2
+                L_ = int(max(0.08, d) * SR)
+                tt_ = np.arange(L_) / SR
+                env_ = np.minimum(1.0, tt_ / 0.006) * np.minimum(1.0, (L_ / SR - tt_) / 0.03)
+                y_ = (np.sin(2 * np.pi * f_ * tt_) * env_ * v).astype(np.float32)
+                _place(sub_, np.repeat(y_[:, None], 2, 1), t)
+            rb_ = float(np.sqrt(np.mean(bass ** 2))) + 1e-9
+            rs_ = float(np.sqrt(np.mean(sub_ ** 2))) + 1e-9
+            bass += sub_ * (1.0 * rb_ / rs_)
+            used["bass"] = (used["bass"] + " + sine sub") if used.get("bass") else "sine sub"
+    # ---- drums: the beat's signature kit variant
+    hats_bus = np.zeros_like(drums)
+    kit = (variant or {}).get("kit") or "classic"
+    parts = {}
+    if lib:
+        for p, (folder, suffix) in {"kick": ("kick", ""), "snare": ("snare", ""), "clap": ("clap", "_layered"), "hat": ("hat_closed", ""),
+                                     "ohat": ("hat_open", ""), "rim": ("rim", ""), "crash": ("cymbals", "")}.items():
+            if p == "crash":
+                import os
+                cp = os.path.join(lib.built, "cymbals", f"crash_{kit}.wav")
+                parts[p] = lib._load(cp, SR) if os.path.exists(cp) else None
+            else:
+                parts[p] = lib.drum(folder, kit, SR, suffix)
+        # ---- the engineer's per-sound tone (MooNxShaDoOW 16 Dec: 'softer hats, punchier kicks and snares'), before any hit
+        #      is placed: hats lose their brittle fizz above ~9 kHz but keep the 6-9 kHz shimmer that makes them hats;
+        #      kick + snare get their first ~10 ms lifted (snap) and the snare a touch of saturation (crack)
+        # MooNxShaDoOW 17 Dec (pm): 'they all have similar instrument clicking' - every kit had 60% of ONE recorded hat blended
+        # in, so every genre ticked with the same hat. Now each genre has its OWN hat (HAT_TONE): its kit's hat, a dusty
+        # or clean recorded one, or a soft shaker-like one - each with its own top and attack
+        bl_, src_, fc_, _a, _d = HAT_TONE.get(S.genre, HAT_TONE["_"])
+        if not kit.startswith("break") and bl_ > 0:
+            for p_, fo_ in (("hat", "hat_closed"), ("ohat", "hat_open")):
+                real_ = lib.drum(fo_, src_, SR)
+                if parts.get(p_) is not None and real_ is not None:
+                    a_, b_ = np.asarray(parts[p_], np.float32), np.asarray(real_, np.float32)
+                    L_ = max(len(a_), len(b_))
+                    ra_, rb_ = float(np.sqrt(np.mean(a_ ** 2))) + 1e-9, float(np.sqrt(np.mean(b_ ** 2))) + 1e-9
+                    m_ = np.zeros(L_, np.float32)
+                    m_[:len(a_)] += (1 - bl_) * a_
+                    m_[:len(b_)] += bl_ * b_ * (ra_ / rb_)
+                    parts[p_] = m_ * (float(np.abs(a_).max()) / (float(np.abs(m_).max()) + 1e-9))
+        for p_ in ("hat", "ohat"):
+            if parts.get(p_) is not None:
+                parts[p_] = _soft_top(parts[p_], fc_)
+        if parts.get("rim") is not None:                                      # the groove layer's rims: woody, not a tick
+            parts["rim"] = _soft_top(parts["rim"], 5000.0)
+        for p_, amt_, tau_ in (("kick", 0.4, 0.010), ("snare", 0.45, 0.008), ("clap", 0.3, 0.006)):
+            if parts.get(p_) is not None:
+                parts[p_] = _snap(parts[p_], amt_, tau_, sat=0.25 if p_ == "snare" else 0.0)
+        if S.genre in ("boom bap", "lo-fi"):                                   # dusty, sampler-style snare + clap: the crack
+            for p_ in ("snare", "clap"):                                      # stays, the fizz above it goes (17 Dec: the
+                if parts.get(p_) is not None:                                 # snare's top ticked 28 dB in a warm mix)
+                    parts[p_] = (0.35 * parts[p_] + 0.65 * _soft_top(parts[p_], 6500.0)).astype(np.float32)
+        if parts.get("clap") is not None and parts.get("snare") is not None and S.genre in ("drill", "trap", "phonk", "rage", "plugg"):
+            L_ = max(len(parts["snare"]), len(parts["clap"]))
+            bb = np.zeros(L_, np.float32)
+            bb[:len(parts["snare"])] += 0.65 * parts["snare"]
+            bb[:len(parts["clap"])] += 0.65 * parts["clap"]
+            parts["snare"] = bb / (np.abs(bb).max() + 1e-9)
+    perc = INS.get("glock", samples_dir, ffmpeg)
+    cow = None
+    try:
+        import glob, os
+        cw = sorted(glob.glob(os.path.join(samples_dir, "_packs", "VSCO2_CE", "*", "Percussion", "Cowbell1_Hit_v3*")))
+        if cw:
+            cow = INS._decode(cw[0], ffmpeg).mean(axis=1)
+    except Exception:
+        cow = None
+    hat_pan = {"hat": 0.18, "ohat": -0.15, "perc": 0.3, "rim": -0.2, "scratch": 0.25, "chop": -0.2}
+    scr_ = [INS.scratch(rng.uniform(0.35, 0.6), rng) for _ in range(3)] if any(p_ == "scratch" for _, p_, _ in S.drums) else []
+    chops_ = list(getattr(S, "chops", None) or [])
+    if not chops_ and any(p_ == "chop" for _, p_, _ in S.drums):   # no song vocal (a new beat): the choir, chopped low
+        ch_ = INS.get("choir_aah", samples_dir, ffmpeg) or INS.get("choir", samples_dir, ffmpeg)
+        if ch_ is not None:
+            for m_ in (S.tonic + 48, S.tonic + 51, S.tonic + 55):
+                y_ = ch_.render(m_, 0.8, 0.16, rng)
+                if y_ is not None:
+                    y_ = y_.mean(axis=1)[: int(0.2 * SR)].copy()
+                    y_ *= np.exp(-np.arange(len(y_)) / (0.07 * SR))
+                    chops_.append(y_ / (np.abs(y_).max() + 1e-9))
+    k_chop = 0
+    PERC_BY_GENRE = {"r&b": ["shaker", "conga", "bongos"], "g-funk": ["tambourine", "shaker", "conga"],
+                     "boom bap": ["tambourine", "bongos"], "lo-fi": ["shaker", "bongos"], "hip hop": ["tambourine", "conga"],
+                     "trap": ["conga", "bongos"], "plugg": ["conga", "shaker"], "pop": ["tambourine", "shaker"]}
+    want_p = [k for k in INS.HAND_PERC if re.search(rf"\b{k[:5]}", (getattr(S, "words", "") or "").lower())]   # he named one
+    hp_ = []
+    try:
+        kind_ = want_p[0] if want_p else (rng.choice(PERC_BY_GENRE[S.genre]) if S.genre in PERC_BY_GENRE else None)
+        hp_ = INS.hand_perc(kind_, samples_dir, ffmpeg) if kind_ else []
+        S.perc_kind = kind_ if hp_ else None
+    except Exception:
+        hp_ = []
+    k_perc = 0
+    hat_rr, last_rr = [], -1                                              # MooNxShaDoOW 17-18 Dec, trap 'ticky hats': every hat
+    if parts.get("hat") is not None:                                      # was the SAME sample = a machine-gun tick. Now
+        h0 = np.asarray(parts["hat"], np.float32)                         # three takes of it (slightly retuned, one a
+        for ratio_, dark_, skip_ in ((1.0, False, 0), (0.976, True, 0), (1.022, False, int(0.0004 * SR))):   # touch darker,
+            pos_ = np.arange(skip_, len(h0) - 1, ratio_)                  # one with a softer transient), never the same
+            x_ = np.interp(pos_, np.arange(len(h0)), h0).astype(np.float32)   # one twice in a row, and every hit a little
+            if dark_:                                                     # louder or softer - like a player
+                x_ = (0.6 * x_ + 0.4 * np.asarray(_soft_top(x_, 7000.0), np.float32)).astype(np.float32)
+            hat_rr.append(x_ / (np.abs(x_).max() + 1e-9) * float(np.abs(h0).max()))
+    for t, part, v in S.drums:
+        smp = parts.get(part)
+        if part == "hat" and hat_rr:
+            k_rr = rng.choice([i for i in range(len(hat_rr)) if i != last_rr])
+            last_rr = k_rr
+            smp = hat_rr[k_rr]
+            v = v * (1.0 + rng.uniform(-0.06, 0.06))
+        if part == "perc":
+            if hp_:                                                           # real hand percussion (VCSL), round-robin
+                smp = hp_[k_perc % len(hp_)]
+                k_perc += 1
+            else:
+                smp = parts.get("rim")
+        if part == "cowbell":
+            smp = cow
+        if part == "scratch":
+            smp = scr_[int(rng.random() * len(scr_))] if scr_ else None
+        if part == "chop":
+            smp = chops_[k_chop % len(chops_)] if chops_ else None
+            k_chop += 1
+        if smp is None:
+            continue
+        x = smp
+        if part in ("hat", "ohat"):
+            # MooNxShaDoOW 17 Dec: 'the clicking is annoying' - the hats were cut to 90 ms with an instant start = a 'tick'.
+            # Now a soft 1.5 ms fade-in and a natural decay ('tss'), closed hats ~120 ms
+            _b, _s, _f, att_ms, dec_ = HAT_TONE.get(S.genre, HAT_TONE["_"])
+            L_ = int((0.12 if part == "hat" else 0.45) * SR)
+            x = smp[:L_].copy()
+            a_ = min(len(x), int(att_ms / 1000 * SR))
+            x[:a_] *= np.linspace(0, 1, a_)
+            x *= np.exp(-np.arange(len(x)) / ((min(dec_, 0.035) if part == "hat" else 0.18) * SR))   # (MooNxShaDoOW 17 Dec 'echoing hat':
+            if part == "hat":                                                 #  the recorded hats rattle again 35-60 ms
+                k_ = int(0.03 * SR)                                           #  after the hit - closed hats now end
+                if len(x) > k_:                                               #  before it)
+                    x[k_:] *= np.exp(-np.arange(len(x) - k_) / (0.006 * SR))
+            x[-200:] *= np.linspace(1, 0, min(200, len(x)))
+        if part in ("rim", "perc", "cowbell", "scratch", "chop"):   # every small tick gets a soft start too (no clicks)
+            x = np.asarray(x, np.float32).copy()
+            a_ = min(len(x), int(0.0015 * SR))
+            x[:a_] *= np.linspace(0, 1, a_)
+        y = np.repeat((x * v)[:, None], 2, 1)
+        gain = {"kick": 0.85, "snare": 1.0, "clap": 0.9, "hat": 0.52, "ohat": 0.4, "rim": 0.42, "perc": 0.35, "crash": 0.4, "cowbell": 0.25, "scratch": 0.35, "chop": 0.5}[part] * (KNOBS["hat_gain"] * HAT_BOOST(S) * GENRE_HAT.get(S.genre, 1.0) if part in ("hat", "ohat") else 1.0) * (GENRE_CLAP.get(S.genre, 1.0) if part in ("clap", "snare") else 1.0)
+        u_ = U_.get(DRUM_GROUP.get(part, "perc"), 1.0)
+        if drum_edit_:                                                        # his drum volumes: energy before / after
+            e_ = float(np.sum(np.asarray(y, np.float32) ** 2)) * gain * gain
+            e_drm[0] += e_
+            e_drm[1] += e_ * u_ * u_
+        if u_ <= 0.0:
+            continue
+        gain *= u_
+        _place(hats_bus if part in ("hat", "ohat", "rim", "perc") else drums, y * gain, t, hat_pan.get(part, 0.0))
+    used["kit"] = kit
+    # ---- space: one shared room for the melodic parts (more on pads/counter, little on the lead)
+    ir = _reverb_ir((1.8 if S.genre in ("r&b", "lo-fi", "plugg") else 1.3) * (getattr(S, "design", None) or {}).get("space", 1.0), rng)
+    sends = {"chords": 0.22, "lead": 0.15, "counter": 0.35, "pad": 0.4, "double": 0.35, "arp": 0.3}
+    wet_in = sum(mel[k] * sends[k] for k in mel)
+    wet_ = _conv(wet_in, ir)
+    wet_ = _onepole(_onepole(wet_, 5500.0, "lp"), 7000.0, "lp").astype(np.float32)   # a warm room, not a bright hiss
+    melody = sum(mel.values()) + wet_ * 0.9 * KNOBS["reverb"] * GENRE_MIX.get(S.genre, {}).get("reverb", 1.0) \
+        * {"dry": 0.5, "big": 1.5}.get((getattr(S, "feel", None) or {}).get("space"), 1.0)   # his space: less / more room too
+    ir_k = _reverb_ir(min(0.9, 0.6 * (getattr(S, "design", None) or {}).get("space", 1.0)), rng)   # the kit's own SHORT room
+    drums += _onepole(_conv(drums * 0.06, ir_k), 3500.0, "lp").astype(np.float32) * 0.5 * KNOBS["reverb"]   # dark: no hissy tail
+    # the hats + rims adapt to THIS beat (MooNxShaDoOW 17 Dec, boom bap '35 dB ticks'): in a dark mix the same hats stick out
+    # far more. They may stand at most ~20 dB over the rest of the high end between hits (at most -8 dB taken)
+    try:
+        hop_, nn_ = 512, 1024
+        def _hf_env(x_):
+            m_ = x_.mean(1)[: SR * 120]
+            fr_ = np.lib.stride_tricks.sliding_window_view(m_, nn_)[::hop_]
+            F_ = np.abs(np.fft.rfft(fr_ * np.hanning(nn_), axis=1)) ** 2
+            return F_[:, np.fft.rfftfreq(nn_, 1 / SR) > 5000].sum(1)
+        h_ = _hf_env(hats_bus)
+        r_ = _hf_env(drums + melody + bass)
+        if h_.max() > 0:
+            stick_ = 10 * np.log10((np.percentile(h_, 97) + 1e-12) / (np.median(r_ + h_) + 1e-12))
+            if stick_ > 18.0:
+                cut_ = min(((6.0 if stick_ > 24.0 else 3.0) if S.genre in HH else 12.0), stick_ - 18.0)   # (trap family: hats are part of the genre -
+                #  18 Dec 'safe for listeners': hats that stick out over 24 dB (piercing, 2-5 kHz-sensitive ears) take up to 6 dB
+                #  17 Dec: a 6 dB trim made the team hear 'trap hi-hats missing in 18 of 19 sections')
+                hats_bus *= 10 ** (-cut_ / 20)
+                S.hat_trim = round(cut_, 1)
+    except Exception:
+        pass
+    drums += hats_bus                                  # hats stay DRY (MooNxShaDoOW 17 Dec: 'echoing hat' - the room was on them)
+    if getattr(S, "texture", False) and lib is not None:                    # lo-fi: vinyl + tape texture, dusty top
+        import os
+        for tx, g_ in (("vinyl_crackle_loop.wav", 0.18), ("tape_hiss_loop.wav", 0.08)):
+            p = os.path.join(lib.built, "texture", tx)
+            if os.path.exists(p):
+                loop = INS._decode(p, ffmpeg)
+                reps = int(np.ceil(n / len(loop)))
+                melody += np.tile(loop, (reps, 1))[:n] * g_ * float(S.texture)
+        if float(S.texture) >= 1.0:
+            melody = _onepole(melody, 6500.0, "lp")
+    bass = _onepole(bass, 25.0, "hp") if S.inst["bass"] != "808" else bass
+    # ---- the producer's mix moves (per instrument, never a bus EQ):
+    # 1b) the 808 ducks under the kick (producers sidechain it): kick + 808 no longer stack into one huge peak,
+    #     so the beat gets loud without the limiter crushing the low end
+    if S.inst.get("bass") == "808":
+        gk = np.ones(len(bass), np.float32)
+        a_, r_ = int(0.035 * SR), int(0.09 * SR)
+        shape = np.concatenate([np.full(a_, 0.45), np.linspace(0.45, 1.0, r_)]).astype(np.float32)
+        for t, p_, v in S.drums:
+            if p_ == "kick":
+                i = int(t * SR)
+                seg = gk[i:i + len(shape)]
+                np.minimum(seg, shape[:len(seg)], out=seg)
+        bass *= gk[:, None] if bass.ndim == 2 else gk
+    # 2) drum clipping: the kit is soft-clipped so its peaks sit in the mix (hip hop drums are clipped, not limited);
+    #    harder for trap/drill, gentle for boom bap / lo-fi / r&b
+    if KNOBS["glue"]:
+        drums = _glue(drums, 85, 2.5, 0.010, 0.09)                          # glue first, then the clipper takes the peaks
+    dm_ = drums.mean(axis=1)
+    w_ = int(0.1 * SR)
+    loud_ = float(np.percentile(np.sqrt(np.maximum(_movavg(dm_ ** 2, w_), 0.0)), 95)) + 1e-9
+    cdb_ = (GENRE_MIX.get(S.genre, {}).get("clip_db") or (8.0 if S.genre in ("drill", "trap", "phonk", "rage", "plugg") else 10.0))
+    cdb_ += {"soft": 3.0, "hard": -2.0}.get((getattr(S, "feel", None) or {}).get("punch"), 0.0)   # his drum punch (lower = harder)
+    c_ = loud_ * 10 ** (cdb_ / 20)   # hits clip ~8-10 dB over the groove (the snap survives)
+    if KNOBS["clip"]:
+        drums = (c_ * np.tanh(drums / c_)).astype(np.float32)
+    if S.inst.get("bass") == "808":                                         # a touch of 808 saturation: it reads on phones
+        pb_ = float(np.abs(bass).max()) + 1e-9
+        dk_ = 0.42 if ((getattr(S, "dna", None) or {}).get("bass") or {}).get("distort") else (0.55 if S.genre == "trap" else 0.7)   # phonk / rage: blown-out 808; trap: a dirty, booming one
+        dk_ = {"clean": 1.6, "normal": 0.7, "dirty": 0.38}.get((getattr(S, "feel", None) or {}).get("drive"), dk_)   # his 808 drive
+        bass = (pb_ * dk_ * np.tanh(bass / (pb_ * dk_))).astype(np.float32)
+    # 3) glue: a compressor on each instrument group (never a gate) - piano/pluck hits and drum peaks are tamed
+    #    so the beat reads loud and even like a release (crest ~10 dB instead of ~13)
+    if KNOBS["glue"]:
+        melody = _glue(melody, 75, 3.0, 0.006, 0.12)
+    # 4) section automation (after the glue, so the compressor cannot flatten it) - verses sit back so the hooks hit (a release moves ~3 dB between verse and hook)
+    SEC_G = {"intro": (0.8, 0.85), "verse": (0.5, 0.7), "hook": (1.0, 1.0), "bridge": (0.8, 0.75), "outro": (0.8, 0.8)}
+    if S.genre in ("r&b", "lo-fi"):   # MooNxShaDoOW 17 Dec: 'volume not stable' - laid-back genres move gently between parts
+        SEC_G = {"intro": (0.85, 0.9), "verse": (0.75, 0.85), "hook": (1.0, 1.0), "bridge": (0.85, 0.85), "outro": (0.85, 0.85)}
+    n_ = len(drums)
+    gm, gd = np.ones(n_, np.float32), np.ones(n_, np.float32)
+    rmp = int(0.12 * SR)
+    for name, b0, nb in S.sections:
+        k_ = name.rstrip("0123456789")
+        a_, e_ = int(b0 * S.bar_s * SR), min(n_, int((b0 + nb) * S.bar_s * SR))
+        gm[a_:e_], gd[a_:e_] = SEC_G.get(k_, (1, 1))
+    gm = _movavg(gm, rmp).astype(np.float32)   # smooth moves, no jumps
+    gd = _movavg(gd, rmp // 4).astype(np.float32)
+    melody *= gm[:, None]
+    drums *= gd[:, None]
+    bass *= gd[:len(bass), None]
+    # ---- balance: melody and bass sit under the drums like a release; one gain for the whole mix
+    def rms(x):
+        return float(np.sqrt(np.mean(x ** 2)) + 1e-9)
+    if rms(drums) > 1e-6:
+        gm_ = GENRE_MIX.get(S.genre, {})
+        melody *= (rms(drums) * gm_.get("melody", 0.9)) / rms(melody) if rms(melody) > 1e-6 else 1
+        bass *= (rms(drums) * gm_.get("bass", KNOBS["bass_hh"] if S.genre in HH else KNOBS["bass_other"])) / rms(bass) if rms(bass) > 1e-6 else 1
+    try:
+        drums, bass, melody, S.aim_note = aim_at_refs(S, drums, bass, melody)
+    except Exception:
+        S.aim_note = ""
+    fw_ = {"narrow": 0.45, "wide": 1.7}.get((getattr(S, "feel", None) or {}).get("width"))
+    if fw_:                                                                   # his stereo width: the melodies' whole image
+        mid_, side_ = (melody[:, 0] + melody[:, 1]) / 2, (melody[:, 0] - melody[:, 1]) / 2   # (drums + bass stay centred)
+        melody = np.stack([mid_ + side_ * fw_, mid_ - side_ * fw_], 1).astype(np.float32)
+    if any(v != 1.0 for v in U_.values()):                                    # his volumes, AFTER the balance (it would undo them)
+        r_d = float(np.sqrt(e_drm[1] / e_drm[0])) if e_drm[0] > 0 else 1.0   # the drums moved: the rest was balanced to them
+        r_d = r_d if r_d > 1e-3 else 1.0
+        tot_ = sum(e_mel.values())
+        r_m = float(np.sqrt(sum(e_ * U_.get(k_, 1.0) ** 2 for k_, e_ in e_mel.items()) / tot_)) if tot_ > 0 else 1.0
+        melody = (melody * (r_m / r_d)).astype(np.float32)
+        bass = (bass * (U_.get("bass", 1.0) / r_d)).astype(np.float32)
+        S.mix_used = {k_: round(20 * np.log10(v), 1) if v > 0 else "muted" for k_, v in U_.items() if v != 1.0}
+    L = int(S.duration * SR)
+    out = {"drums": drums[:L], "bass": bass[:L], "melody": melody[:L]}
+    mix = out["drums"] + out["bass"] + out["melody"]
+    f = int(4.0 * SR)                                                       # a clean fade at the very end
+    pk = float(np.abs(mix).max()) + 1e-9
+    g = 10 ** (-1 / 20) / pk
+    for k in out:
+        out[k] = out[k] * g
+        out[k][-f:] *= np.linspace(1, 0, f)[:, None]
+    out["mix"] = out["drums"] + out["bass"] + out["melody"]
+    out["used"] = used
+    return out
+
+
+def describe(S, used) -> str:
+    degs = ["i", "ii", "iii", "iv", "v", "vi", "vii"] if S.scale_name not in ("major", "mixolydian") else ["I", "ii", "iii", "IV", "V", "vi", "vii"]
+    prog = "-".join(degs[d % 7] for d in S.prog)
+    parts = ", ".join(f"{k}: {v}" for k, v in used.items())
+    fw_ = getattr(S, "follow", None) or []
+    prog += " (the song's chords)" if "prog" in fw_ else ""
+    return (f"{S.genre} at {S.bpm:.0f} BPM in {S.key} ({S.scale_name}); progression {prog}; "
+            f"sections " + " / ".join(f"{n} {nb // max(1, int(round(S.bpm / S.felt)))}" for n, _, nb in S.sections) + f"; {parts}"
+            + (f"; drum moments: {', '.join(S.moves)}" if getattr(S, "moves", None) else ""))

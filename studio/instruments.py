@@ -1,0 +1,737 @@
+"""Playable instruments for the composer: every free pack + the studio's own sounds, as sample-based instruments.
+
+Each instrument is a folder pattern under samples/. The note of each file is read from its NAME, and the pack's
+octave numbering is CALIBRATED by measuring the real pitch of a few files (packs disagree: VCSL / VSCO / Weresax
+call middle C 'C3', Karoryfer basses call it 'C4'). The result is cached in samples/_index/<name>.json.
+
+Instrument.render(midi, velocity, seconds) -> mono or stereo float32 audio of one played note."""
+import os
+import re
+import glob
+import json
+import random
+import subprocess
+import numpy as np
+
+SR = 44100
+NOTE_RE = re.compile(r"(?:^|[_\-\s])([A-Ga-g])(#|b|s)?(-?\d)(?=[_\-\s.]|$)")
+STEP = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}
+DYN = {"ppp": 0.05, "pp": 0.15, "p": 0.3, "mp": 0.45, "mf": 0.6, "f": 0.75, "ff": 0.9, "fff": 1.0,
+       "quiet": 0.3, "soft": 0.3, "medium": 0.6, "loud": 0.9}
+SKIP = re.compile(r"(?i)release|_rel_|_rel\.|noise|mute|perc_|fingering|pickrest|_fx_|gliss|blower|fall|buzz|harmon(?!ica)|straightm|ghost|fake")
+
+# name: (folder globs under samples/, kind, release seconds, keep-file regex or None, default gain dB)
+# kind: "sustain" (held as long as the note) or "decay" (rings out on its own: piano, guitar, pluck, mallets)
+SPECS = {
+    # pianos / keys
+    "piano":          (["_packs/VCSL_Keys/Upright Piano, Y/Sustains/*"], "decay", 0.25, None, 0),
+    "grand_piano":    (["_packs/VCSL_Keys/Grand Piano, K/Sustains/*", "_packs/VCSL_Keys/Grand Piano, K/*"], "decay", 0.25, r"(?i)sus", 0),
+    "epiano":         (["studio_built/rhodes/*"], "decay", 0.3, None, 0),
+    "epiano_soft":    (["studio_built/rhodes_soft/*"], "decay", 0.3, None, 0),
+    "epiano_bell":    (["studio_built/rhodes_bell/*"], "decay", 0.3, None, 0),
+    "epiano_trem":    (["studio_built/rhodes_trem/*"], "decay", 0.3, None, 0),   # Rhodes through the suitcase tremolo
+    # MooNxShaDoOW 18 Dec: more CC0 instruments from VCSL (get_more_samples.bat -> _packs/VCSL_More)
+    "vibraphone":     (["_packs/VCSL_More/*/*/Vibraphone/Soft Mallets"], "decay", 0.4, None, 0),
+    "tenor_sax":      (["_packs/VCSL_More/*/*/Tenor Saxophone/Vibrato"], "sustain", 0.15, None, 0),
+    "kalimba":        (["_packs/VCSL_More/*/*/Kalimba*"], "decay", 0.25, None, 0),
+    "tubular_bells":  (["_packs/VCSL_More/*/*/Tubular Bells 1"], "decay", 0.6, None, -3),
+    "hand_chimes":    (["_packs/VCSL_More/*/*/Hand Chimes"], "decay", 0.5, None, -2),
+    "fm_piano":       (["_packs/VCSL_More/*/*/FM Piano"], "decay", 0.3, None, 0),
+    # 19 Dec: "add any instruments if available and good quality" (VCSL, CC0) - checked: clean noise floor, clear pitch
+    "ocarina":        (["_packs/VCSL_More/*/*/Ocarina, Typical/Sustains/Sus"], "sustain", 0.2, None, 0),
+    "pipe_organ":     (["_packs/VCSL_More/*/*/Pipe Organ/Quiet"], "sustain", 0.4, None, -2),
+    "saxello":        (["_packs/VCSL_More/*/*/Saxello/Vibrato"], "sustain", 0.2, None, 0),
+    "balafon":        (["_packs/VCSL_More/*/*/Balafon/Soft Mallet"], "decay", 0.25, None, 0),
+    "psaltery":       (["_packs/VCSL_More/*/*/Psaltery*/Pluck"], "decay", 0.25, None, -2),
+    "wurli":          (["studio_built/wurli_reed/*"], "decay", 0.25, None, 0),
+    "organ":          (["studio_built/organ_tonewheel/*"], "sustain", 0.12, None, -2),
+    "organ_soft":     (["studio_built/organ_tonewheel_soft/*"], "sustain", 0.12, None, -2),
+    # synths (studio-made)
+    "supersaw_lead":  (["studio_built/supersaw_lead/*"], "sustain", 0.2, None, -2),
+    "supersaw_pad":   (["studio_built/supersaw_pad/*"], "sustain", 0.8, None, -2),
+    "synth_pad":      (["studio_built/synth2_pad/*"], "sustain", 0.8, None, -2),
+    "pluck":          (["studio_built/synth2_pluck/*"], "decay", 0.15, None, 0),
+    "bell":           (["studio_built/synth2_bell/*"], "decay", 0.4, None, 0),
+    "synth_lead":     (["studio_built/synth2_lead/*"], "sustain", 0.15, None, -2),
+    "dark_keys":      (["studio_built/synth2_dark_keys/*"], "decay", 0.3, None, 0),
+    "brass_stab":     (["studio_built/synth2_brass/*"], "decay", 0.15, None, 0),
+    "choir":          (["studio_built/choir2_ooh/*"], "sustain", 0.6, None, -2),
+    "choir_aah":      (["studio_built/choir2_aah/*"], "sustain", 0.6, None, -2),
+    # v3 (19 Dec): modelled in code (studio_synth.INSTR_V3) - legally clean, nothing sampled from anyone
+    "nylon_guitar":   (["studio_built/nylon_guitar/*"], "decay", 0.15, None, 0),
+    "banjo":          (["studio_built/banjo/*"], "decay", 0.12, None, 0),
+    "harpsichord":    (["_packs/VCSL_More/*/*/Harpsichord, Flemish/Sustains/Low"], "decay", 0.15, None, -2),   # real; the modelled one until it's here
+    "clavinet":       (["studio_built/clavinet/*"], "decay", 0.1, None, -2),
+    "koto":           (["studio_built/koto/*"], "decay", 0.2, None, 0),
+    "sitar":          (["studio_built/sitar/*"], "decay", 0.25, None, 0),
+    "oud":            (["studio_built/oud/*"], "decay", 0.15, None, 0),
+    "qanun":          (["studio_built/qanun/*"], "decay", 0.2, None, 0),
+    "balalaika":      (["studio_built/balalaika/*"], "decay", 0.12, None, 0),
+    "music_box":      (["studio_built/music_box/*"], "decay", 0.4, None, -2),
+    "celesta":        (["studio_built/celesta/*"], "decay", 0.4, None, -1),
+    "toy_piano":      (["studio_built/toy_piano/*"], "decay", 0.3, None, -1),
+    "steel_drum":     (["studio_built/steel_drum/*"], "decay", 0.3, None, 0),
+    "hang_drum":      (["studio_built/hang_drum/*"], "decay", 0.5, None, 0),
+    "accordion":      (["studio_built/accordion/*"], "sustain", 0.15, None, -2),
+    "harmonica":      (["studio_built/harmonica/*"], "sustain", 0.12, None, -2),
+    "ney":            (["studio_built/ney/*"], "sustain", 0.2, None, -1),
+    "duduk":          (["studio_built/duduk/*"], "sustain", 0.2, None, -1),
+    "pan_flute":      (["studio_built/pan_flute/*"], "sustain", 0.2, None, -2),
+    "theremin":       (["studio_built/theremin/*"], "sustain", 0.25, None, -2),
+    "square_lead":    (["studio_built/square_lead/*"], "sustain", 0.1, None, -3),
+    "analog_pad":     (["studio_built/analog_pad/*"], "sustain", 0.8, None, -2),
+    "glass_pad":      (["studio_built/glass_pad/*"], "sustain", 0.8, None, -2),
+    # orchestra (VSCO 2 CE)
+    "strings":        (["_packs/VSCO2_CE/*/Strings/Violin Section/sus*", "_packs/VSCO2_CE/*/Strings/Viola Section/sus*",
+                        "_packs/VSCO2_CE/*/Strings/Cello Section/sus*"], "sustain", 0.5, None, 0),
+    "strings_pizz":   (["_packs/VSCO2_CE/*/Strings/Violin Section/[Pp]izz*", "_packs/VSCO2_CE/*/Strings/Viola Section/[Pp]izz*",
+                        "_packs/VSCO2_CE/*/Strings/Cello Section/[Pp]izz*"], "decay", 0.15, None, 0),
+    "strings_stac":   (["_packs/VSCO2_CE/*/Strings/Violin Section/[Ss]pic*", "_packs/VSCO2_CE/*/Strings/Viola Section/[Ss]pic*",
+                        "_packs/VSCO2_CE/*/Strings/Cello Section/[Ss]pic*"], "decay", 0.12, None, 0),
+    "harp":           (["_packs/VSCO2_CE/*/Strings/Harp"], "decay", 0.3, None, 0),
+    "trumpet":        (["_packs/VSCO2_CE/*/Brass/Trumpet/sus"], "sustain", 0.2, None, 0),
+    "horn":           (["_packs/VSCO2_CE/*/Brass/F Horn/sus"], "sustain", 0.3, None, 0),
+    "trombone":       (["_packs/VSCO2_CE/*/Brass/Tenor Trombone/sus"], "sustain", 0.25, None, 0),
+    "brass_stac":     (["_packs/VSCO2_CE/*/Brass/Trumpet/stac", "_packs/VSCO2_CE/*/Brass/F Horn/stac",
+                        "_packs/VSCO2_CE/*/Brass/Tenor Trombone/stac"], "decay", 0.12, None, 0),
+    "flute":          (["_packs/VSCO2_CE/*/Woodwinds/Flute/**"], "sustain", 0.2, None, 0),
+    "clarinet":       (["_packs/VSCO2_CE/*/Woodwinds/Clarinet/**"], "sustain", 0.2, None, 0),
+    "glock":          (["_packs/VSCO2_CE/*/Percussion/Glock"], "decay", 0.5, None, -4),
+    "marimba":        (["_packs/VSCO2_CE/*/Percussion/Marimba"], "decay", 0.3, None, 0),
+    "xylo":           (["_packs/VSCO2_CE/*/Percussion/Xylo"], "decay", 0.3, None, -2),
+    # guitars / basses / saxes (Karoryfer)
+    "guitar":         (["_packs/Karoryfer_Shinyguitar/*/Samples/electric"], "decay", 0.15, None, 0),
+    "guitar_acoustic": (["_packs/Karoryfer_Shinyguitar/*/Samples/acoustic"], "decay", 0.15, None, 0),
+    "guitar_hollow":  (["_packs/Karoryfer_Black_And_Green_Guitars/*/green/ord", "_packs/Karoryfer_Black_And_Green_Guitars/Samples/green/ord"],
+                       "decay", 0.15, None, 0),
+    "guitar_rock":    (["_packs/Karoryfer_Emilyguitar/*/notes"], "decay", 0.12, None, 0),
+    "bass_guitar":    (["_packs/Karoryfer_Fashionbass/*/notes"], "decay", 0.08, None, 0),
+    "bass_pick":      (["_packs/Karoryfer_Black_And_Blue_Basses/*/babyblue/reg", "_packs/Karoryfer_Black_And_Blue_Basses/Samples/babyblue/reg"],
+                       "decay", 0.08, None, 0),
+    "upright_bass":   (["_packs/Karoryfer_Meatbass/*/Samples/pizz"], "decay", 0.1, None, 0),
+    # 19 Dec: more real CC0 recordings already on every PC (VSCO 2 CE, VS Upright Nr. 1) - never offered before
+    "trumpet_muted":  (["_packs/VSCO2_CE/*/Brass/Trumpet/harmonM-sus"], "sustain", 0.2, r"harmonM", 0),
+    "horn_muted":     (["_packs/VSCO2_CE/*/Brass/F Horn/mute"], "sustain", 0.25, None, 0),
+    "tuba":           (["_packs/VSCO2_CE/*/Brass/Tuba/sus"], "sustain", 0.25, None, -1),
+    "strings_trem":   (["_packs/VSCO2_CE/*/Strings/Cello Section/trem"], "sustain", 0.4, None, 0),
+    "bass_bowed":     (["_packs/VSCO2_CE/*/Strings/Solo Contrabass/SusVib"], "sustain", 0.35, None, 0),
+    "upright_piano":  (["_packs/VSCO2_CE/*/Keys/Upright Nr1"], "decay", 0.25, None, 0),
+    "alto_sax":       (["_packs/Karoryfer_Weresax/*/Samples/alto"], "sustain", 0.15, r"_dnm", 0),
+    "bari_sax":       (["_packs/Karoryfer_Bear_Sax/*/Samples", "_packs/Karoryfer_Bear_Sax/Samples"], "sustain", 0.15, r"(?i)close", 0),
+}
+BUILT_ONLY = {k for k, v in SPECS.items() if all(g.startswith("studio_built/") for g in v[0])}
+
+
+# VCSL names notes with C3 = middle C (measured on its vibraphone and tenor sax: +12). The kalimba's and tubular bells'
+# overtones fool the pitch measure (it read the kalimba 3 octaves low), so all VCSL_More packs use the known +12.
+FIXED_OCTAVE = {"vibraphone": 12, "tenor_sax": 12, "tubular_bells": 12, "kalimba": 0,
+                "ocarina": 12, "pipe_organ": 12, "saxello": 12, "balafon": 12, "psaltery": 12,
+                "trumpet_muted": 12, "horn_muted": 12, "tuba": 12, "strings_trem": 12, "bass_bowed": 12, "upright_piano": 0}   # measured 19 Dec   # (fm_piano: measured as usual)
+FINE_TUNE = {"kalimba"}   # a Kenyan mbira is tuned its own way (~half a semitone flat): each file's real pitch is used
+
+
+def fine_pitch(path, nominal, ffmpeg="ffmpeg"):
+    """The file's real pitch (fractional midi): the strongest peak within a semitone of its nominal note, in the
+    ringing part (0.3-1.5 s). The nominal note if nothing clear is there."""
+    try:
+        x = _decode(path, ffmpeg).mean(axis=1)[int(0.3 * SR): int(1.5 * SR)]
+        if len(x) < SR // 4:
+            return nominal
+        sp = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        fr = np.fft.rfftfreq(len(x), 1 / SR)
+        lo, hi = 440 * 2 ** ((nominal - 1 - 69) / 12), 440 * 2 ** ((nominal + 1 - 69) / 12)
+        band = (fr >= lo) & (fr <= hi)
+        if not band.any() or sp[band].max() < 0.05 * sp.max():
+            return nominal
+        f = fr[band][np.argmax(sp[band])]
+        return float(69 + 12 * np.log2(f / 440.0))
+    except Exception:
+        return nominal
+
+FALLBACK = {   # 19 Dec: the real (VCSL) harpsichord; the studio's modelled one plays until it is downloaded
+    "harpsichord": ["studio_built/harpsichord/*"],
+    # MooNxShaDoOW 18 Dec: the keys/organ/choir were remade (studio_synth v2, new folders); until those are built on a PC
+    "epiano": ["studio_built/epiano_classic/*"], "epiano_soft": ["studio_built/epiano_soft/*"],   # the old ones play
+    "epiano_bell": ["studio_built/epiano_bell/*"], "wurli": ["studio_built/wurli/*"],
+    "organ": ["studio_built/organ_gospel/*"], "organ_soft": ["studio_built/organ_soft/*"],
+    "choir": ["studio_built/choir_ooh/*"], "epiano_trem": ["studio_built/epiano_classic/*"],
+    "synth_pad": ["studio_built/synth_pad/*"], "pluck": ["studio_built/synth_pluck/*"], "bell": ["studio_built/synth_bell/*"],
+    "synth_lead": ["studio_built/synth_lead/*"], "dark_keys": ["studio_built/synth_dark_keys/*"],
+    "brass_stab": ["studio_built/synth_brass_stab/*"],   # (18 Dec: the SoundCraft synths, remade as code - synth2_*) "choir_aah": ["studio_built/choir_aah/*"],
+}
+
+def parse_note(name: str):
+    """Note number + dynamic (0..1, None) from a sample file name, in the FILE's own octave numbering."""
+    base = os.path.splitext(os.path.basename(name))[0]
+    m = NOTE_RE.search(base)
+    if not m:
+        return None, None
+    acc = {"#": 1, "s": 1, "b": -1}.get(m.group(2) or "", 0)
+    midi = 12 * (int(m.group(3)) + 1) + STEP[m.group(1).lower()] + acc
+    dyn = None
+    for tok in re.split(r"[_\-\s.]", base.lower()):
+        if tok in DYN:
+            dyn = DYN[tok]
+        mv = re.fullmatch(r"(?:vl|v|dyn)(\d)", tok)
+        if mv:
+            dyn = int(mv.group(1)) / 10.0   # rescaled per instrument below
+    return midi, dyn
+
+
+def _decode(path: str, ffmpeg: str = "ffmpeg"):
+    """Float32 (n, ch) at 44.1 kHz. soundfile first (wav/flac), ffmpeg as the fallback."""
+    try:
+        import soundfile as sf
+        x, sr = sf.read(path, dtype="float32", always_2d=True)
+        if sr != SR:
+            n = int(round(len(x) * SR / sr))
+            idx = np.linspace(0, len(x) - 1, n)
+            x = np.stack([np.interp(idx, np.arange(len(x)), x[:, c]) for c in range(x.shape[1])], 1).astype(np.float32)
+        return x
+    except Exception:
+        b = subprocess.run([ffmpeg, "-v", "error", "-i", path, "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"],
+                           capture_output=True, check=True).stdout
+        return np.frombuffer(b, np.float32).reshape(-1, 2).copy()
+
+
+def measure_midi(x) -> float:
+    """Played pitch of a sample (harmonic product spectrum on 0.15-0.75 s): float MIDI, or None."""
+    m = x.mean(axis=1) if x.ndim > 1 else x
+    seg = m[int(0.15 * SR):int(0.75 * SR)]
+    if len(seg) < int(0.2 * SR) or float(np.abs(seg).max()) < 1e-4:
+        return None
+    seg = seg - seg.mean()
+    n = len(seg)
+    S = np.abs(np.fft.rfft(seg * np.hanning(n), 4 * n))
+    f = np.fft.rfftfreq(4 * n, 1 / SR)
+    hps = S.copy()
+    for h in (2, 3, 4):
+        d = S[::h]
+        hps[:len(d)] *= d
+    msk = (f > 25) & (f < 2500)
+    fr = float(f[msk][np.argmax(hps[msk])])
+    return 69 + 12 * np.log2(fr / 440.0) if fr > 0 else None
+
+
+class Instrument:
+    def __init__(self, name, samples_dir, ffmpeg="ffmpeg"):
+        self.name = name
+        self.root = samples_dir
+        self.ffmpeg = ffmpeg
+        globs, self.kind, self.release, keep, self.gain_db = SPECS[name]
+        self.zones = self._index(globs, keep)
+        self.cache = {}
+
+    # ---------- index (cached) ----------
+    def _files(self, globs, keep):
+        out = []
+        for g in globs:
+            for d in glob.glob(os.path.join(self.root, g), recursive=True):
+                cands = [d] if os.path.isfile(d) else glob.glob(os.path.join(d, "*.*"))
+                for p in cands:
+                    b_ = os.path.basename(p)                                # a keep pattern beats SKIP (the muted trumpet's 'harmonM' files)
+                    if p.lower().endswith((".wav", ".flac")) and ".part." not in p and (not SKIP.search(b_) or (keep and re.search(keep, b_))):
+                        if keep is None or re.search(keep, os.path.basename(p)):
+                            out.append(p)
+        return sorted(set(out))
+
+    def _index(self, globs, keep):
+        files = self._files(globs, keep)
+        if not files and self.name in FALLBACK:                         # v2 sound not built yet: the old one meanwhile
+            files = self._files(FALLBACK[self.name], keep)
+        if not files:
+            return []
+        idx_dir = os.path.join(self.root, "_index")
+        idx_p = os.path.join(idx_dir, f"{self.name}.json")
+        stamp = f"{len(files)}:{os.path.basename(files[0])}:{os.path.basename(files[-1])}"
+        try:
+            with open(idx_p, encoding="utf-8") as fh:
+                c = json.load(fh)
+            if c.get("stamp") == stamp:
+                return [z for z in c["zones"] if os.path.exists(z["file"])]
+        except Exception:
+            pass
+        zones = []
+        for p in files:
+            midi, dyn = parse_note(p)
+            if midi is not None:
+                zones.append({"file": p, "midi": midi, "dyn": dyn})
+        if not zones:
+            return []
+        dyns = sorted({z["dyn"] for z in zones if z["dyn"] is not None})   # dynamics -> 0..1 within this instrument
+        for z in zones:
+            z["dyn"] = 0.6 if z["dyn"] is None or len(dyns) < 2 else (dyns.index(z["dyn"]) / (len(dyns) - 1))
+        offset, how = 0, "studio-made (exact names)"
+        if self.name in FIXED_OCTAVE:     # packs whose numbering is known (bell-like sounds fool the pitch measure)
+            offset = FIXED_OCTAVE[self.name]
+            how = f"known numbering -> names {'+' if offset >= 0 else ''}{offset} semitones"
+        elif self.name not in BUILT_ONLY:   # calibrate the pack's octave numbering by measuring real pitch
+            deltas = []
+            mids = sorted(zones, key=lambda z: (abs(z["dyn"] - 0.6), z["midi"]))
+            pick = sorted(mids[:40], key=lambda z: z["midi"])
+            for z in pick[len(pick) // 4: len(pick) // 4 + 6] or pick[:6]:
+                try:
+                    mm = measure_midi(_decode(z["file"], self.ffmpeg))
+                    if mm is not None:
+                        deltas.append(mm - z["midi"])
+                except Exception:
+                    continue
+            if deltas:
+                octs = [12 * round(d / 12.0) for d in deltas]
+                offset = max(set(octs), key=octs.count)   # the octave most files agree on (one odd reading can't win)
+                how = f"measured {len(deltas)} files -> names {'+' if offset >= 0 else ''}{offset} semitones"
+        for z in zones:
+            z["midi"] += offset
+        if self.name in FINE_TUNE:
+            for z in zones:
+                z["midi"] = round(fine_pitch(z["file"], z["midi"], self.ffmpeg), 2)
+            how += " + each file's own tuning"
+        try:
+            os.makedirs(idx_dir, exist_ok=True)
+            with open(idx_p + ".tmp", "w", encoding="utf-8") as fh:
+                json.dump({"stamp": stamp, "calibration": how, "zones": zones}, fh)
+            os.replace(idx_p + ".tmp", idx_p)
+        except Exception:
+            pass
+        return zones
+
+    @property
+    def ok(self):
+        return bool(self.zones)
+
+    def range(self):
+        ms = [z["midi"] for z in self.zones]
+        return (min(ms), max(ms)) if ms else (0, 0)
+
+    # ---------- playing ----------
+    def _load(self, path):
+        if path not in self.cache:
+            x = _decode(path, self.ffmpeg)
+            if x.shape[1] == 1:
+                x = np.repeat(x, 2, axis=1)
+            x = x[:, :2]
+            body = x[: int(0.6 * SR)]
+            r = float(np.sqrt(np.mean(body ** 2))) + 1e-9
+            self.cache[path] = (x * (0.1 / r)).astype(np.float32)   # every sample at the same loudness
+        return self.cache[path]
+
+    def render(self, midi: float, vel: float, seconds: float, rng=random):
+        """One note: nearest recorded note (same dynamic layer), resampled to the exact pitch, held `seconds`
+        (sustain instruments) or left to ring (decay instruments), then a click-free release."""
+        if not self.zones:
+            return None
+        vel = float(min(1.0, max(0.05, vel)))
+        best = min(abs(z["dyn"] - vel) for z in self.zones)
+        layer = [z for z in self.zones if abs(z["dyn"] - vel) <= best + 1e-6]
+        dmin = min(abs(z["midi"] - midi) for z in layer)
+        cands = [z for z in layer if abs(z["midi"] - midi) <= dmin + 1e-6]
+        z = rng.choice(cands)                                          # round-robins: a different take each hit
+        x = self._load(z["file"])
+        ratio = 2 ** ((midi - z["midi"]) / 12.0)
+        rel = int(self.release * SR)
+        want = int(seconds * SR) + rel
+        if self.kind == "decay":
+            want = max(want, int(min(len(x) / max(ratio, 1e-3), (seconds + 2.5) * SR)))
+        n_src = min(len(x) - 2, int(want * ratio) + 2)
+        if n_src < 64:
+            return None
+        if abs(ratio - 1.0) > 1e-4:
+            pos = np.arange(0, n_src, ratio)
+            y = np.stack([np.interp(pos, np.arange(len(x)), x[:, c]) for c in (0, 1)], 1)
+        else:
+            y = x[:n_src].copy()
+        hold = min(len(y), int(seconds * SR))
+        if self.kind == "sustain" and len(y) > hold:
+            r_ = min(rel, len(y) - hold)
+            y = y[: hold + r_]
+            y[hold:] *= np.linspace(1, 0, len(y) - hold)[:, None] ** 2
+        elif self.kind == "decay" and len(y) > hold + rel:
+            y = y[: hold + rel]                                      # note-off: the string is damped
+            y[hold:] *= np.linspace(1, 0, rel)[:, None] ** 2
+        f = min(len(y), 64)
+        y[:f] *= np.linspace(0, 1, f)[:, None]
+        g = (0.25 + 0.75 * vel) ** 1.6 * 10 ** (self.gain_db / 20.0)
+        return (y * g).astype(np.float32)
+
+
+_SYN_CACHE = {}   # (synth, note, length, velocity, the note it slides from) -> audio; 18 Dec: hooks repeat exactly
+
+
+class _Synth:
+    """Studio-made voices a genre needs that no free pack has (the genre's signature sound)."""
+    ok = True
+    kind = "decay"
+
+    def __init__(self, name):
+        self.name = name
+        self.last = None                                                # for the whistle's portamento
+
+    def range(self):
+        return {"cowbell808": (62, 90), "gfunk_whistle": (72, 96), "talkbox": (55, 79), "chip_lead": (64, 91), "fm_bass": (28, 55), "moog_bass": (28, 55), "reese": (26, 52),
+                "dist_lead": (55, 88)}.get(self.name, (40, 90))
+
+    def render(self, midi: float, vel: float, seconds: float, rng=random):
+        vel = float(min(1.0, max(0.05, vel)))
+        key = (self.name, round(float(midi), 2), round(float(seconds), 3), round(vel, 2), self.last)
+        hit = _SYN_CACHE.get(key)
+        if hit is not None:                                             # the same note again (hooks repeat): reuse it
+            self.last = midi
+            return hit.copy()
+        y = self._render(midi, vel, seconds, random.Random(hash(key) & 0xFFFFFFFF))   # its own dice: cached = fresh
+        if y is not None:
+            if len(_SYN_CACHE) >= 160:
+                _SYN_CACHE.pop(next(iter(_SYN_CACHE)))                  # oldest out - memory stays small
+            _SYN_CACHE[key] = y
+            return y.copy()
+        return y
+
+    def _render(self, midi, vel, seconds, rng):
+        if self.name == "cowbell808":
+            # the TR-808 cowbell: two square waves a fifth-ish apart (540/800 Hz at its native pitch), band-passed,
+            # a fast decay - here pitched to the note so it can play the phonk melody
+            f1 = 440.0 * 2 ** ((midi - 69) / 12.0)
+            f2 = f1 * 1.48
+            n = int((min(seconds, 0.45) + 0.25) * SR)
+            t = np.arange(n) / SR
+            sq = np.sign(np.sin(2 * np.pi * f1 * t)) + 0.8 * np.sign(np.sin(2 * np.pi * f2 * t))
+            # band-pass around the partials: a smoothed difference of two one-pole low-passes
+            def lp(x, fc):
+                a = np.exp(-2 * np.pi * fc / SR)
+                try:
+                    from scipy.signal import lfilter
+                    return lfilter([1 - a], [1, -a], x)
+                except Exception:
+                    k = max(1, int(SR / fc / 2))
+                    return np.convolve(x, np.ones(k) / k, "same")
+            y = lp(lp(sq, min(4500.0, f2 * 2.2)), min(6000.0, f2 * 3)) - lp(sq, f1 * 0.6)   # darker: less ping
+            env = np.exp(-t / 0.06) * 0.75 + np.exp(-t / 0.28) * 0.25
+            y = y * env
+            y[:66] *= np.linspace(0, 1, 66)                                 # 1.5 ms soft start (no click)
+        elif self.name == "gfunk_whistle":
+            y = self._whine(midi, seconds, vel, rng)
+        elif self.name == "talkbox":
+            y = self._talkbox(midi, seconds, vel, rng)
+        elif self.name == "chip_lead":
+            y = self._chip(midi, seconds, vel, rng)
+        elif self.name == "fm_bass":
+            y = self._fm_bass(midi, seconds, vel, rng)
+        elif self.name in ("moog_bass", "reese", "dist_lead"):
+            y = self._analog(midi, seconds)
+        else:
+            return None
+        y = y / (np.sqrt(np.mean(y ** 2)) + 1e-9) * 0.25
+        g = (0.25 + 0.75 * vel) ** 1.6
+        return np.stack([y, y], 1).astype(np.float32) * g
+
+
+
+    def _glide_pitch(self, midi, n, max_jump, glide_s):
+        """Pitch (midi, per sample) gliding from the previous note when it was near - like a mono synth's portamento."""
+        t = np.arange(n) / SR
+        last, self.last = self.last, midi
+        if last is None or not (0 < abs(last - midi) <= max_jump):
+            return np.full(n, float(midi)), t
+        k = 1.0 - np.exp(-t / (glide_s / 3.0))                         # exponential slide, settles in ~glide_s
+        return last + (midi - last) * k, t
+
+    @staticmethod
+    def _additive(pitch, amp_fn, fmax=16000.0, hop=64):
+        """Band-limited additive voice: harmonics 1..K of the (time-varying) pitch, each weighted by
+        amp_fn(k, freq_k, idx). The weights change slowly, so they are worked out every `hop` samples (idx = those
+        sample positions; amp_fn reads its own time curves at idx) and ramped linearly in between, block by block.
+        Harmonic k is z**k (one complex multiply per sample, not a sin()). 18 Dec: ~3x faster, same sound."""
+        f = 440.0 * 2 ** ((pitch - 69) / 12.0)
+        n = len(f)
+        nb = -(-n // hop)                                               # blocks of `hop` samples
+        N = nb * hop
+        fp = np.concatenate((f, np.full(N - n, f[-1]))) if N > n else f
+        ph = 2 * np.pi * np.cumsum(fp) / SR
+        idx = np.minimum(np.arange(nb + 1) * hop, n - 1)                # control points: block edges
+        fc_ = f[idx]
+        ramp = (np.arange(hop) / hop)[None, :]
+        y = np.zeros((nb, hop))
+        z = np.exp(1j * ph)
+        zk = np.ones(N, dtype=np.complex128)
+        for k in range(1, int(fmax / max(f.max(), 20.0)) + 1):
+            zk *= z
+            w = amp_fn(k, k * fc_, idx)
+            if np.isscalar(w):
+                if w == 0:
+                    continue
+                y += w * zk.imag.reshape(nb, hop)
+            else:
+                w = np.asarray(w, dtype=np.float64)
+                y += (w[:-1, None] + (w[1:] - w[:-1])[:, None] * ramp) * zk.imag.reshape(nb, hop)
+        return y.reshape(-1)[:n]
+
+    def _whine(self, midi, seconds, vel, rng):
+        """The G-funk 'whine' (MooNxShaDoOW 18 Dec: 'dr dre snoop 90s west coast'): a Minimoog lead - triangle + a little
+        saw through a 24 dB low-pass that opens on the attack, portamento only into NEAR notes, vibrato that comes in
+        late on held notes like a hand on the mod wheel, a hair of analog drift. Not a sine."""
+        n = int((seconds + 0.16) * SR)
+        pitch, t = self._glide_pitch(midi, n, 7, 0.11)
+        late = np.clip((t - 0.28) / 0.45, 0.0, 1.0)
+        drift = 0.03 * np.sin(2 * np.pi * (0.31 + 0.2 * rng.random()) * t + rng.random() * 6.28)
+        pitch = pitch + 0.075 * np.sin(2 * np.pi * 5.6 * t) * late + drift   # vibrato depth ~7.5 cents
+        f0 = 440.0 * 2 ** ((pitch - 69) / 12.0)
+        fc = f0 * (2.2 + 2.6 * vel * np.exp(-t / 0.09))                  # filter: bright pluck, settles warm
+        def amp(k, fk, idx):
+            tri = (1.0 / k ** 2) * (1 if k % 4 == 1 else -1) if k % 2 else 0.0
+            saw = 0.22 / k
+            return (0.9 * tri + saw) / np.sqrt(1.0 + (fk / fc[idx]) ** 8)
+        y = self._additive(pitch, amp, 12000.0)
+        a = np.minimum(1.0, t / 0.006)
+        r = np.where(t < seconds, 1.0, np.maximum(0.0, 1 - (t - seconds) / 0.16)) ** 2
+        return y * a * r
+
+    VOWELS = {"oo": (300, 870, 2240), "oh": (500, 900, 2400), "ah": (730, 1090, 2440), "eh": (530, 1840, 2480),
+              "ee": (300, 2200, 2900), "ow": (600, 1000, 2400)}
+
+    def _talkbox(self, midi, seconds, vel, rng):
+        """Talk box (Zapp / Roger Troutman, 90s West Coast): a bright synth whose harmonics are shaped by a moving
+        mouth - each note opens from 'oo' into a vowel and closes back to 'oo' at the end ('wow', 'yeah')."""
+        n = int((seconds + 0.14) * SR)
+        pitch, t = self._glide_pitch(midi, n, 5, 0.07)
+        pitch = pitch + 0.06 * np.sin(2 * np.pi * 5.2 * t) * np.clip((t - 0.3) / 0.4, 0.0, 1.0)
+        v = rng.choice(["ah", "ah", "eh", "oh", "ow", "ee"])
+        a_, b_ = np.array(self.VOWELS["oo"], float), np.array(self.VOWELS[v], float)
+        open_ = np.minimum(1.0, t / 0.09) * np.where(t < max(seconds - 0.08, 0.05), 1.0,
+                                                       np.clip(1 - (t - max(seconds - 0.08, 0.05)) / 0.12, 0, 1))
+        F = a_[:, None] + (b_ - a_)[:, None] * open_[None, :]           # 3 formants over time
+        B = np.array([90.0, 120.0, 180.0])[:, None]
+        G = np.array([1.0, 0.7, 0.35])[:, None]
+        def amp(k, fk, idx):
+            src = 1.0 / k                                               # a saw-like source (the synth in the tube)
+            res = (G / (1.0 + ((fk[None, :] - F[:, idx]) / B) ** 2)).sum(0)
+            return src * res
+        y = self._additive(pitch, amp, 7000.0)
+        a = np.minimum(1.0, t / 0.01)
+        r = np.where(t < seconds, 1.0, np.maximum(0.0, 1 - (t - seconds) / 0.12))
+        return y * a * r
+
+    def _chip(self, midi, seconds, vel, rng):
+        """Plugg's 'video-game' lead: a band-limited pulse wave (25% duty, the NES-style square), instant attack,
+        a slight drop to sustain, quick vibrato that only arrives on held notes."""
+        n = int((seconds + 0.07) * SR)
+        t = np.arange(n) / SR
+        pitch = midi + 0.12 * np.sin(2 * np.pi * 6.2 * t) * np.clip((t - 0.22) / 0.2, 0.0, 1.0)
+        duty = 0.25
+        def amp(k, fk, idx):
+            return np.sin(np.pi * k * duty) / k / np.sqrt(1.0 + (fk / 9000.0) ** 4)
+        y = self._additive(pitch, amp, 14000.0)
+        a = np.minimum(1.0, t / 0.002) * (0.78 + 0.22 * np.exp(-t / 0.12))
+        r = np.where(t < seconds, 1.0, np.maximum(0.0, 1 - (t - seconds) / 0.06))
+        return y * a * r
+
+    def _fm_bass(self, midi, seconds, vel, rng):
+        """The 90s R&B / new-jack FM bass (the Yamaha TX81Z 'slap' sound): a sine carrier modulated at 1:1 with
+        a bright index that snaps shut - the pluck - then a round, deep body."""
+        n = int((seconds + 0.09) * SR)
+        t = np.arange(n) / SR
+        f = 440.0 * 2 ** ((midi - 69) / 12.0)
+        idx = 0.7 + (1.6 + 2.2 * vel) * np.exp(-t / 0.07)
+        mod = np.sin(2 * np.pi * f * t + 0.6 * np.sin(2 * np.pi * f * t))   # a touch of 'feedback' grit
+        y = np.sin(2 * np.pi * f * t + idx * mod)
+        y += 0.35 * np.sin(2 * np.pi * f * 0.5 * t) * (midi > 36)               # sub weight under the higher notes
+        a = np.minimum(1.0, t / 0.002) * (0.65 + 0.35 * np.exp(-t / 0.25))
+        r = np.where(t < seconds, 1.0, np.maximum(0.0, 1 - (t - seconds) / 0.08))
+        return y * a * r
+
+    def _analog(self, midi, seconds):
+        """Studio-made analog voices (MooNxShaDoOW 16 Dec: 'add the missing instruments'):
+        moog_bass - G-funk's rubbery Minimoog bass: saw + square an octave down, a 24 dB-ish low-pass with a short
+                    filter 'pluck', gliding from the previous note
+        reese     - two detuned saws (+-9 cents) through a low-pass: the slow beating/phasing bass of phonk & DnB
+        dist_lead - a bright saw lead driven into clipping: rage / phonk 'distorted synth'"""
+        from scipy.signal import lfilter
+        f = 440.0 * 2 ** ((midi - 69) / 12.0)
+        glide_from = self.last if (self.name == "moog_bass" and self.last is not None and abs(self.last - midi) <= 7) else None
+        self.last = midi
+        rel = {"moog_bass": 0.06, "reese": 0.12, "dist_lead": 0.08}[self.name]
+        n = int((seconds + rel) * SR)
+        t = np.arange(n) / SR
+        if glide_from is not None:
+            f0 = 440.0 * 2 ** ((glide_from - 69) / 12.0)
+            fr = f0 + (f - f0) * np.minimum(1.0, t / 0.05)
+        else:
+            fr = np.full(n, f)
+
+        def saw(freq, ph0=0.0):
+            ph = (np.cumsum(freq) / SR + ph0) % 1.0
+            return 2 * ph - 1
+
+        def lp(x, fc):   # one-pole, cascaded by the caller for steeper slopes
+            a = np.exp(-2 * np.pi * np.clip(fc, 20, 18000) / SR)
+            return lfilter([1 - a], [1, -a], x)
+        if self.name == "moog_bass":
+            x = saw(fr) + 0.6 * np.sign(np.sin(2 * np.pi * np.cumsum(fr / 2) / SR))
+            def lp4(x_, fc):
+                for _ in range(4):
+                    x_ = lp(x_, fc)
+                return x_
+            dark, bright = lp4(x, 230.0), lp4(x, 1700.0)
+            y = dark + np.exp(-t / 0.09) * (bright - dark)             # the filter 'pluck' on every note
+            y = np.tanh(1.6 * y)
+        elif self.name == "reese":
+            d = 2 ** (9 / 1200.0)
+            x = saw(fr * d) + saw(fr / d, 0.37) + 0.5 * np.sin(2 * np.pi * np.cumsum(fr / 2) / SR)
+            y = lp(lp(x, 520.0), 520.0)
+            y = np.tanh(1.3 * y)
+        else:   # dist_lead
+            d = 2 ** (6 / 1200.0)
+            x = saw(fr * d) + saw(fr / d, 0.21)
+            y = lp(x, 5200.0)
+            y = np.clip(3.2 * y, -1, 1) * 0.6 + 0.4 * np.tanh(5 * y)    # hard clip + saturation: blown-out
+            y = lp(y, 7500.0)
+        env = np.minimum(1.0, t / 0.004) * np.where(t < seconds, 1.0, np.maximum(0.0, 1 - (t - seconds) / rel))
+        return y * env
+
+
+def scratch(seconds=0.5, rng=random, sr=SR):
+    """A record scratch made in the studio: a vocal-ish 'ahh' tone (noise through formant band-passes) played back
+    and forth like a baby scratch - the platter speed swings positive/negative, pitch and brightness follow it."""
+    from scipy.signal import lfilter
+    n = int(seconds * sr)
+    t = np.arange(n) / sr
+    strokes = rng.choice([2, 3, 4])
+    speed = np.sin(np.pi * strokes * t / seconds) * (1 + 0.3 * np.sin(2 * np.pi * 23 * t))
+    base = 180 * (0.4 + np.abs(speed) * 1.6)
+    ph = np.cumsum(base) / sr
+    src = (2 * (ph % 1.0) - 1) + 0.6 * np.random.default_rng(int(rng.random() * 1e6)).standard_normal(n)
+    y = np.zeros(n)
+    for fc, g in ((700, 1.0), (1150, 0.7), (2600, 0.35)):            # 'ah' formants
+        w = 2 * np.pi * fc / sr
+        r = 0.97
+        y += g * lfilter([1 - r], [1, -2 * r * np.cos(w), r * r], src)
+    y *= np.abs(speed) ** 0.8                                          # loud when the record moves fast
+    y = np.tanh(2.0 * y / (np.abs(y).max() + 1e-9))
+    y[:64] *= np.linspace(0, 1, 64)
+    y[-256:] *= np.linspace(1, 0, 256)
+    return (y / (np.abs(y).max() + 1e-9)).astype(np.float32)
+
+
+class _Wah:
+    """Wah funk guitar (MooNxShaDoOW 18 Dec, G-funk / 90s West Coast): the recorded guitar through an envelope wah - the
+    pedal snaps open on every pick attack and closes again (the funk 'quack'), a little dry guitar underneath."""
+    ok = True
+
+    def __init__(self, base):
+        self.base, self.kind = base, getattr(base, "kind", "decay")
+
+    def range(self):
+        return self.base.range()
+
+    def render(self, midi, vel, seconds, rng=random):
+        y = self.base.render(midi, vel, min(seconds, 0.5), rng)            # funk guitar: short, choked notes
+        if y is None:
+            return None
+        from scipy.signal import lfilter
+        n = len(y)
+        t = np.arange(n) / SR
+        fc = 450.0 + 1700.0 * (1 - np.exp(-t / 0.025)) * np.exp(-t / (0.16 + 0.1 * rng.random()))
+        out = np.zeros_like(y)
+        zi = np.zeros((2, 2))                                           # (filter order, channels)
+        blk, q = 128, 4.0
+        for i in range(0, n, blk):                                      # a band-pass that moves every 3 ms
+            w = 2 * np.pi * fc[min(i + blk // 2, n - 1)] / SR
+            al = np.sin(w) / (2 * q)
+            b = np.array([al, 0.0, -al]) / (1 + al)
+            a = np.array([1.0, -2 * np.cos(w) / (1 + al), (1 - al) / (1 + al)])
+            out[i:i + blk], zi = lfilter(b, a, y[i:i + blk], axis=0, zi=zi)   # both channels in one call
+        out = out * 2.6 + y * 0.25
+        return out.astype(np.float32)
+
+
+SYNTHS = ("cowbell808", "gfunk_whistle", "moog_bass", "reese", "dist_lead", "talkbox", "chip_lead", "fm_bass")
+_POOL = {}
+
+
+def _mine_stamp(samples_dir):
+    try:
+        return os.path.getmtime(os.path.join(samples_dir, "_mine", "sounds.json"))
+    except OSError:
+        return 0
+
+
+def _get_mine(name, samples_dir, ffmpeg):
+    """The user's own sounds (my_sounds.py): a recipe variant of a studio sound, or his imported files."""
+    import my_sounds as _ms
+    key = (name, samples_dir, _mine_stamp(samples_dir))
+    if key in _POOL:
+        return _POOL[key]
+    s = _ms.load(samples_dir)["sounds"].get(name)
+    inst = None
+    try:
+        if s and s.get("type") == "variant" and not str(s.get("base", "")).startswith("my_"):
+            inst = _ms.variant(name, samples_dir, lambda b: get(b, samples_dir, ffmpeg))
+        elif s and s.get("type") == "import":
+            _ms.register(samples_dir, SPECS, FIXED_OCTAVE)
+            i_ = Instrument(name, samples_dir, ffmpeg)
+            inst = i_ if i_.ok else None
+    except Exception:
+        inst = None
+    _POOL[key] = inst
+    return inst
+
+
+def mine(samples_dir) -> dict:
+    """id -> name of the user's own sounds that play on this PC."""
+    try:
+        import my_sounds as _ms
+        return {k: v for k, v in _ms.names(samples_dir).items() if get(k, samples_dir) is not None}
+    except Exception:
+        return {}
+
+
+def get(name, samples_dir, ffmpeg="ffmpeg"):
+    """Cached instrument (None if its pack isn't downloaded)."""
+    if str(name).startswith("my_"):
+        return _get_mine(name, samples_dir, ffmpeg)
+    if name in SYNTHS:
+        return _Synth(name)
+    if name == "wah_guitar":                                            # the recorded guitar + a funk wah
+        b_ = get("guitar", samples_dir, ffmpeg)
+        return _Wah(b_) if b_ is not None else None
+    key = (name, samples_dir)
+    if key not in _POOL:
+        try:
+            inst = Instrument(name, samples_dir, ffmpeg)
+            _POOL[key] = inst if inst.ok else None
+        except Exception:
+            _POOL[key] = None
+    return _POOL[key]
+
+
+def available(samples_dir, ffmpeg="ffmpeg"):
+    return [n for n in SPECS if not n.startswith("my_") and get(n, samples_dir, ffmpeg) is not None] + list(SYNTHS) \
+        + (["wah_guitar"] if get("guitar", samples_dir, ffmpeg) is not None else []) + list(mine(samples_dir))
+
+
+HAND_PERC = {   # MooNxShaDoOW 18 Dec: real hand percussion (VCSL, CC0) for the groove layer's 'perc' hits - they used to be rim ticks
+    "conga": ("Conga", r"(?i)^(conga|quinto)_hitn_"), "bongos": ("Bongos", r"(?i)_hit1_"),   # open tones - no rolls,
+    "shaker": ("Shaker, Small", r"(?i)shakerdouble"), "tambourine": ("Tambourine 1", r"(?i)_hit_"),     # no mutes
+    "darbuka": ("Darbuka", r"(?i)_hit_"),
+}
+
+
+def hand_perc(kind, samples_dir, ffmpeg="ffmpeg", n=6):
+    """Up to n round-robin hits of one hand-percussion sound, mono, peak 1.0 ([] if the pack isn't downloaded)."""
+    if kind not in HAND_PERC:
+        return []
+    folder, keep = HAND_PERC[kind]
+    fs = sorted(glob.glob(os.path.join(samples_dir, "_packs", "VCSL_More", "*", "*", folder, "*.wav")) +
+                glob.glob(os.path.join(samples_dir, "_packs", "VCSL_More", "*", "*", folder, "*.flac")))   # (slim_studio: FLAC)
+    if keep:
+        fs = [f for f in fs if re.search(keep, os.path.basename(f))] or fs
+    mid = [f for f in fs if re.search(r"(?i)_v(l)?2", os.path.basename(f))]   # the middle dynamic: not a slap, not a whisper
+    out = []
+    for f in (mid or fs)[:n]:
+        try:
+            x = _decode(f, ffmpeg).mean(axis=1)
+            x = x[: int(0.6 * SR)]
+            x = x / (np.abs(x).max() + 1e-9)
+            x[-256:] *= np.linspace(1, 0, 256)
+            out.append(x.astype(np.float32))
+        except Exception:
+            pass
+    return out

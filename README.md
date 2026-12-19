@@ -1,0 +1,107 @@
+# MooNxShaDoOW's Beat Lab
+
+A local AI music studio for Windows: it **composes and plays** beats with real recorded instruments and its own synths
+(plus experimental remixes and instrument swaps) - then a team of AI ears reviews every beat against real reference songs.
+
+- 11 genres: drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop
+- New beats and beats in the style of a song - plus, marked **experimental**, remixes in a new genre (the song's vocals
+  stay) and instrument swaps: they work, but they aren't at the level of the new beats yet
+- **Beat like a song -> Follow it closely**: the new beat plays the linked song's chords and follows its layout (where
+  the verses and hooks fall) - the melody is always the studio's own, never copied
+- **The Mixer** for experts: your own instruments per genre (never / less / more / always), volumes, song rules
+  (0-4 hooks, verse and song length, tempo, key, intro / outro / bridge) - and any beat re-played your way: louder or
+  quieter parts, other instruments, a new melody for one part (saved as a new beat, the original stays)
+- **Sound & feel** per genre (scale, chords, swing, 808 slides and drive, tone, space, width, vinyl...) - and
+  **saved Mixer settings** you can share: save them under a name, send the file to a friend, he imports it
+- **84 instruments**, all free to use: made in code by the studio or free CC0 recordings - keys, bells and mallets,
+  strings, guitars and plucks, brass and winds, synths, choir and world instruments. Pick them by family and feel, and
+  hover to hear each one play a short phrase in your genre's tempo and scale
+- **My sounds**: a Sound editor (tone, attack, length, octave, width, drive, room, vibrato, level - save it as your own
+  sound) and **import your own instruments** (one note or a folder of notes, checked for pitch, clipping and noise).
+  They stay on your PC; you're responsible for the sounds you import. Use them in any genre - the review tells you if
+  they pull a beat away from its genre, and never marks you down for your choice
+- Everything by clicking - the only thing you ever paste is a YouTube link - and a built-in **Guide** page: how the studio
+  works, how every review is calculated, tips and tricks
+- 15 languages, its own app window, everything runs on your PC
+
+## Screenshots
+**Create** - everything by clicking; Beat like a song with Follow it closely
+![Create](studio/docs/screenshots/create.png)
+
+**Library** - every beat with the Head of Quality's grade, your rating and the team's score
+![Library](studio/docs/screenshots/library.png)
+
+**Mixer** - your instruments, volumes, song rules and sound per genre
+![Mixer](studio/docs/screenshots/mixer.png)
+
+**Guide** - how the studio works and how every review is calculated
+![Guide](studio/docs/screenshots/guide.png)
+
+**In Arabic** (one of 15 languages - the whole app mirrors right-to-left)
+![Arabic](studio/docs/screenshots/arabic.png)
+
+## Install
+1. Download this repository (green **Code** button -> **Download ZIP**) and unzip it where you have space,
+   e.g. `D:\MooNxShaDoOWs-Beat-Lab`. (Extract the zip first - Setup can't run from inside it.)
+   Windows may show **"Windows protected your PC"** the first time (Setup isn't signed with a paid certificate):
+   click **More info** -> **Run anyway**.
+2. Double-click **`Setup`** (`Setup.exe`, at the top of the folder). A setup window opens: pick where the Beat Lab
+   should go (**Install to** - the unzipped folder, or **Change...** for another drive), then it checks your graphics card
+   and sets everything up in that folder with a progress bar: Python, the studio's packages, ffmpeg, Node.js (for YouTube), the AI models, the free instruments and the
+   app window. About 12 GB of downloads (usually 30-90 minutes) - you can leave the PC alone, it won't go to sleep.
+   Stopped half way? Open Setup again - it continues where it stopped.
+3. Open **MooNxShaDoOW's Beat Lab** from the Desktop shortcut, click what you want (a genre, then **Make it**).
+   The **Guide** page in the app explains everything.
+   Your beats land in the **`My Beats`** folder.
+
+**Uninstall:** Windows Settings -> Apps -> Installed apps -> MooNxShaDoOW's Beat Lab -> Uninstall (or `Uninstall` in the folder).
+Your beats and what the studio learned about your taste are kept unless you tick them.
+
+## What's in the folder
+| | |
+|---|---|
+| `Setup` | installs the Beat Lab (and later: open / repair / uninstall) |
+| `Uninstall` | removes it - your beats are kept unless you choose otherwise |
+| `My Beats/` | everything you make (created on install); `My Beats/Mixer Settings/` holds the Mixer settings you saved - share them like beats |
+| `studio/` | the program itself - no need to open it |
+| `README.md`, `LICENSE`, `CREDITS.md` | this page, the MIT licence, and who made the instruments and AI models |
+
+## Requirements
+- Windows 10/11 (64-bit), with the internet for the install
+- **An NVIDIA graphics card** with a recent driver (nvidia.com/drivers) - the AI ears and the vocal separator run on it;
+  6 GB of graphics memory or more is recommended
+- About 25 GB of free disk space
+
+Everything you make and everything the studio learns about your taste stays on your PC, in your own folders.
+
+## How the code is organised (inside `studio/`)
+| Where | What |
+|---|---|
+| `studio_mcp.py` + `studio_parts/` | the studio itself - 13 chapters (helpers, internet, mastering, beats, remixes, router ...) loaded as one module |
+| `composer.py`, `genre_dna.py` | writes the music: song form, chords, drums, bass, melodies - the rules of each genre |
+| `instruments.py`, `studio_synth.py` | plays it: the sample libraries and the studio's own synths |
+| `critic.py`, `trackcheck.py` | the AI ears: compares every beat with real reference songs |
+| `app/` | the app window (local web UI + a small Windows launcher); `app/ui/mixer.js` is the Mixer page |
+| `logs/mixer.json` | the Mixer settings in use (made when you change something - "Restore our defaults" or "Studio defaults" resets it; named copies live in `My Beats/Mixer Settings/`) |
+| `logs/projects/` | each beat's notes and sounds, so the Mixer can re-play it |
+| `tests/` | `run_tests.bat` - no GPU or internet needed; GitHub runs them on every push |
+
+## Credits
+Created by **MooNxShaDoOW**. The producer tag at the start of each beat is his - a credit you can switch off or replace
+with your own in Settings -> You.
+
+Every sound is free to use: CC0 / public-domain sample libraries (downloaded by the installer from their original
+sources - see `samples/_licences` after install), the studio's own synthesized instruments, and MooNxShaDoOW's own drum
+kits and 808s:
+- Versilian Studios - VSCO 2 Community Edition, VCSL, VCSL Keys (CC0)
+- Karoryfer Samples - Meatbass, Shinyguitar, Black And Green Guitars, Emilyguitar, Fashionbass, Black And Blue Basses,
+  Weresax, Bear Sax (CC0)
+- AI models: LAION CLAP (the listening model), Meta Audiobox Aesthetics (second ear), Meta Demucs, and the RoFormer
+  separator models by jarredou, unwa, viperx and anvuew (run with python-audio-separator by Andrew Beveridge)
+
+Full credits, with links and licences: **`CREDITS.md`** (also the Credits button in Setup). Some separator models are
+released for non-commercial use only - check the model licences before selling music made with remixes.
+
+## License
+The code is MIT licensed - see `LICENSE`. The sample libraries keep their own licences (CC0, listed above); the
+listening and separator models keep theirs.

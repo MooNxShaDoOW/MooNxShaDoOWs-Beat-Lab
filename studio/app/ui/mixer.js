@@ -1,0 +1,436 @@
+// MooNxShaDoOW's Beat Lab - THE MIXER (v1.0, 18 Dec: "advanced customisation for experts").
+// Two tabs: "Genre settings" - the user's own instruments (never / less / normal / more / always), volumes and song rules
+// for every genre (ours stay the default, "Restore our defaults" brings them back) - and "Edit a beat" - re-play one
+// beat with other volumes, other instruments or a new melody for one part (saved as a NEW beat, <name>_mix).
+"use strict";
+const MX = {tab: "genre", genre: "all", pre: null, naming: false, cfg: null, defs: null, ch: null, genres: [], beat: "", info: null, ed: null, q: "", saveT: null, sure: "", pk: "", pkFam: "", pkFeel: "", pkQ: ""};
+const MX_ROLES = [["chords", "Chords"], ["lead", "Lead melody"], ["counter", "Counter melody"], ["pad", "Pad"], ["double", "Layer"],
+  ["arp", "Arp"], ["bass", "Bass"], ["kit", "Drum kit"], ["808", "808"]];
+const MX_PARTS = [["chords", "Chords"], ["lead", "Lead melody"], ["counter", "Counter melody"], ["pad", "Pad"], ["double", "Layer"],
+  ["arp", "Arp"], ["bass", "Bass"], ["kick", "Kick"], ["snare", "Snare & clap"], ["hats", "Hi-hats"], ["perc", "Percussion"], ["crash", "Cymbals"]];
+const MX_W = [[1, "Normal"], [2, "More"], [100, "Always"], [0, "Never"], [0.5, "Less"]];   // a click moves to the next
+const ONOFF = [["on", "On"], ["off", "Off"]];
+// 'Sound & feel' (19 Dec: "more control so anyone can make it his taste") - [key, label, what it does, choices]
+const MX_FEEL = [
+  ["Harmony & melody", [
+    ["scale", "Scale (mood)", "The scale the chords and melodies use - minor is dark, major is bright, phrygian is the darkest", [["minor", "Minor"], ["major", "Major"], ["harmonic", "Harmonic minor"], ["phrygian", "Phrygian (dark)"], ["dorian", "Dorian"]]],
+    ["chords", "Chords", "Simple three-note chords, or richer 7th / 9th chords (smoother, jazzier)", [["simple", "Simple"], ["7ths", "7ths"], ["9ths", "9ths"]]],
+    ["melody", "Melody", "How many notes the melodies play - sparse leaves room for a voice", [["sparse", "Sparse"], ["normal", "Normal"], ["busy", "Busy"]]]]],
+  ["Groove & drums", [
+    ["swing", "Swing", "Straight 16ths, or a laid-back shuffle (boom bap / lo-fi feel)", [["none", "None"], ["light", "Light"], ["heavy", "Heavy"]]],
+    ["drums", "Drum moments", "The fills and switch-ups the producer adds - strict keeps the loop steady", [["strict", "Strict"], ["normal", "Normal"], ["wild", "Wild"]]],
+    ["punch", "Drum punch", "How hard the kick and snare hit", [["soft", "Soft"], ["normal", "Normal"], ["hard", "Hard"]]],
+    ["hat_rolls", "Hi-hat rolls", "Fast hi-hat rolls in some bars (trap / drill)", ONOFF],
+    ["skips", "Beat skips", "The drums and 808 cut out for half a bar now and then (plugg style)", ONOFF],
+    ["hook_drop", "Drop before the hook", "Drums and bass stop for a moment right before each hook, then it hits", ONOFF],
+    ["slides", "808 slides", "How often the 808 glides into the next note", [["none", "None"], ["few", "Few"], ["many", "Many"]]],
+    ["drive", "808 drive", "Clean or distorted 808 - dirty reads better on phones", [["clean", "Clean"], ["normal", "Normal"], ["dirty", "Dirty"]]]]],
+  ["Sound", [
+    ["tone", "Tone", "The colour of every instrument - dark, warm or bright", [["dark", "Dark"], ["warm", "Warm"], ["bright", "Bright"]]],
+    ["space", "Space (reverb)", "How much room the instruments sit in", [["dry", "Dry"], ["normal", "Normal"], ["big", "Big"]]],
+    ["width", "Stereo width", "How wide the melodies spread left and right (drums and bass stay centred)", [["narrow", "Narrow"], ["normal", "Normal"], ["wide", "Wide"]]],
+    ["vinyl", "Vinyl & tape", "Vinyl crackle and tape hiss under the beat", [["off", "Off"], ["light", "Light"], ["heavy", "Heavy"]]],
+    ["dj", "DJ touches", "Risers, impacts and builds into the hooks", ONOFF]]],
+];
+const MX_ALL_DEFAULTS = {hooks: [2, 3], verse_bars: [8, 16], length: 210, bpm: null, intro: "on", outro: "on", bridge: "sometimes"};   // 'All genres'
+const MX_KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].flatMap(k => [k + "m", k]);
+const mxL = (s, ...a) => (window.t ? t(s, ...a) : s.replace(/\{(\d)\}/g, (m, i) => a[i]));
+const mxPart = p => (MX_PARTS.find(x => x[0] === p) || [p, p])[1];
+const mxKind = role => role === "kit" ? "kit" : role === "808" ? "808" : role === "bass" ? "bass" : "inst";
+const mxChoices = role => (MX.ch || {})[role === "kit" ? "kit" : role === "808" ? "808" : role === "bass" ? "bass" : "melodic"] || [];
+const mxName = (role, id) => (mxChoices(role).find(c => c.id === id) || {name: String(id).replace(/_/g, " ")}).name;
+const mxDb = v => (v > 0 ? "+" : "") + (+v).toFixed(v % 1 ? 1 : 0) + " dB";
+const mxWLabel = w => (MX_W.find(x => x[0] === w) || [w, w >= 100 ? "Always" : w > 1 ? "More" : w <= 0 ? "Never" : w < 1 ? "Less" : "Normal"])[1];
+
+function mxTarget() {   // the settings being edited: "all" or one genre
+  const c = MX.cfg || (MX.cfg = {genres: {}});
+  c.genres = c.genres || {};
+  return MX.genre === "all" ? (c.all = c.all || {}) : (c.genres[MX.genre] = c.genres[MX.genre] || {});
+}
+
+function mxOpen(beat) {
+  if (beat) { MX.tab = "beat"; MX.beat = beat; MX.info = null; }
+  if (typeof show === "function") show("mixer");   // show() loads the Mixer
+}
+async function mxLoad() {
+  const g = MX.genre === "all" ? "trap" : MX.genre;
+  const d = await api(`/api/mixer/genre?g=${encodeURIComponent(g)}`);
+  if (!d.ok) { $("#mx").innerHTML = `<p class="sub">${esc(d.why || mxL("The studio is still starting - try again in a moment."))}</p>`; return; }
+  MX.cfg = d.settings || {genres: {}}; MX.defs = d.defaults; MX.ch = d.choices; MX.genres = d.genres || [];
+  const pr = await api("/api/mixer/presets");
+  MX.pre = pr && pr.ok ? pr : null;
+  if (MX.tab === "beat" && MX.beat && !MX.info) await mxLoadBeat(MX.beat);
+  mxDraw();
+}
+async function mxLoadBeat(name) {
+  MX.beat = name; MX.info = await api(`/api/mixer/beat?f=${encodeURIComponent(name)}`);
+  MX.ed = {volume: {}, mute: null, inst: {}, kit: "", "808": "", reroll: []};
+}
+
+// ---------------------------------------------------------------- drawing
+function mxDraw() {
+  const el = $("#mx"); if (!el) return;
+  const tabs = `<div class="mx-tabs">${[["genre", "Genre settings"], ["beat", "Edit a beat"], ["sounds", "My sounds"]].map(([k, l]) =>
+    `<button class="chip ${MX.tab === k ? "on" : ""}" data-mxtab="${k}">${mxL(l)}</button>`).join("")}<span class="mx-sp"></span>${window.pvVolHTML ? pvVolHTML() : ""}</div>`;
+  if (MX.tab === "sounds" && !MS.list && !MS.loading) { MS.loading = true; msLoad().then(() => { MS.loading = false; mxDraw(); }); }
+  el.innerHTML = tabs + (MX.tab === "genre" ? mxGenreHTML() : MX.tab === "sounds" ? msHTML() : mxBeatHTML());
+  mxWire(el);
+  if (MX.tab === "sounds") msWire(el);
+}
+
+// 19 Dec: the categorized picker for + Add (families, feel, search, hover to hear it in this genre). A sound outside the
+// genre's own list is marked - it's the user's choice, and the producer's review says how far it moves the beat.
+function mxPickHTML(role, left, defs) {
+  const own = new Set(defs ? (defs.own || Object.values(defs.inst || {}).flat()) : []);
+  const fams = [...new Set(left.map(c => c.fam || "Yours"))];
+  const order = window.IP_FAMS || [];
+  fams.sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+  const ownTab = defs && left.some(c => own.has(c.id));
+  if (MX.pkFam === "__genre" && !ownTab) MX.pkFam = "";
+  const q = MX.pkQ.trim().toLowerCase();
+  const items = left.filter(c => (!MX.pkFam || (MX.pkFam === "__genre" ? own.has(c.id) : (c.fam || "Yours") === MX.pkFam))
+    && (!MX.pkFeel || String(c.feel || "").split(" ").includes(MX.pkFeel)) && (!q || c.name.toLowerCase().includes(q)));
+  const fchip = (v, l, on) => `<button class="chip ${on ? "on" : ""}" data-mxpkfam="${esc(v)}">${l}</button>`;
+  const feels = (window.IP_FEELS || []).map(([v, l]) => `<button class="chip ip-feel ${MX.pkFeel === v ? "on" : ""}" data-mxpkfeel="${v}">${mxL(l)}</button>`).join("");
+  const g = MX.genre === "all" ? "" : MX.genre;
+  return `<div class="pick-panel mx-ipick" data-pv-genre="${esc(g)}">
+    <div class="pick-top"><input id="mx-pk-q" placeholder="${esc(mxL("Search instruments…"))}" value="${esc(MX.pkQ)}" spellcheck="false">
+      <span class="sub">${esc(mxL("Hover an instrument to hear it"))}</span></div>
+    <div class="pick-fams">${ownTab ? fchip("__genre", esc(mxL("For {0}", g)), MX.pkFam === "__genre") : ""}${fchip("", esc(mxL("All")), !MX.pkFam)}${fams.map(f => fchip(f, esc(mxL(f)), MX.pkFam === f)).join("")}</div>
+    <div class="pick-feels"><span class="sub">${mxL("Feel")}</span>${feels}</div>
+    <div class="pick-grid">${items.map(c => {
+      const out = defs && !own.has(c.id);
+      return `<button class="chip ${out ? "ip-out" : ""}" data-mxpick="${esc(role)}|${esc(c.id)}" data-pv-kind="inst" data-pv-name="${esc(c.id)}" data-no-tr${out ? ` title="${esc(mxL("Outside {0} - your choice", g))}"` : ""}>${esc(c.name)}</button>`;
+    }).join("") || `<span class="sub">${mxL("Nothing matches - try another feel or family")}</span>`}</div></div>`;
+}
+
+function mxGenreHTML() {
+  const T = mxTarget(), inst = T.inst || {}, vol = T.volume || {}, mute = T.mute || [], R = T.rules || {};
+  const defs = MX.genre === "all" ? null : MX.defs;
+  const gsel = `<div class="mx-genres">${["all", ...MX.genres].map(g => `<button class="chip ${MX.genre === g ? "on" : ""}" data-mxg="${esc(g)}" data-no-tr>${g === "all" ? mxL("All genres") : esc(g)}${g !== "all" && MX.cfg.genres && MX.cfg.genres[g] && Object.keys(MX.cfg.genres[g]).length ? '<i class="mx-dot" title="changed"></i>' : ""}</button>`).join("")}</div>
+    <p class="sub mx-lead">${MX.genre === "all" ? mxL("These apply to every genre. A genre's own settings win over them.") : mxL("Your settings for {0}. Anything you don't change stays the studio's default.", MX.genre)}</p>`;
+  // instruments
+  const rows = MX_ROLES.map(([role, label]) => {
+    const w = inst[role] || {};
+    const mine = Object.keys(w);
+    const ours = defs ? ((defs.inst || {})[role] || []) : [];
+    const ids = [...new Set([...ours, ...mine])].filter(id => mxChoices(role).some(c => c.id === id) || mine.includes(id));
+    const chips = ids.map(id => {
+      const wt = w[id] ?? 1, lab = mxWLabel(wt);
+      return `<button class="chip mx-ic w${String(wt).replace(".", "_")}" data-mxi="${esc(role)}|${esc(id)}" data-pv-kind="${mxKind(role)}" data-pv-name="${esc(id)}" title="${esc(mxL("Click: Normal → More → Always → Never → Less"))}" data-no-tr>
+        ${esc(mxName(role, id))}${ours.includes(id) ? "" : '<i class="mx-add-mark">+</i>'}${wt !== 1 ? `<em>${esc(mxL(lab))}</em>` : ""}${mine.includes(id)
+          ? `<i class="mx-x" data-mxx="${esc(role)}|${esc(id)}" title="${esc(mxL(ours.includes(id) ? "Back to default" : "Remove"))}">×</i>` : ""}</button>`;
+    }).join("");
+    const left = mxChoices(role).filter(c => !ids.includes(c.id));
+    const melodic = mxKind(role) === "inst";
+    const add = !left.length ? "" : melodic
+      ? `<button class="chip mx-addbtn ${MX.pk === role ? "on" : ""}" data-mxpk="${esc(role)}">${MX.pk === role ? mxL("Done") : "+ " + esc(mxL("Add"))}</button>`
+      : `<select class="mx-sel" data-mxadd="${esc(role)}"><option value="">+ ${esc(mxL("Add"))}…</option>${left.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>`;
+    return `<div class="mx-row"><label>${mxL(label)}</label><div class="mx-chips">${chips || `<span class="sub">${mxL("The genre's own sounds")}</span>`}${add}</div></div>`
+      + (melodic && MX.pk === role && left.length ? mxPickHTML(role, left, defs) : "");
+  }).join("");
+  // volumes
+  const vols = MX_PARTS.map(([p, l]) => mxVolRow(p, l, vol[p] ?? 0, mute.includes(p), "g")).join("");
+  // song rules - every 'Default' says what it is (the studio's built-in taste, the same for everyone)
+  const D = (defs && defs.rules) || MX_ALL_DEFAULTS;
+  const rng = v => Array.isArray(v) ? (v[0] === v[1] ? `${v[0]}` : `${v[0]}–${v[1]}`) : String(v);
+  const dTxt = {
+    hooks: rng(D.hooks || [2, 3]),
+    verse_bars: mxL("{0} bars", rng(D.verse_bars || [8, 16])),
+    intro: mxL(D.intro === "on" ? "On" : "Off"), outro: mxL(D.outro === "on" ? "On" : "Off"),
+    bridge: mxL(D.bridge === "sometimes" ? "Sometimes" : D.bridge === "on" ? "On" : "Off"),
+  };
+  const dflBtn = (k, on, extra) => `<button class="chip mx-dfl ${on ? "on" : ""}" data-mxr="${k}|">${mxL("Default")}<small>${esc(extra)}</small></button>`;
+  const seg = (k, opts) => `<div class="mx-seg">${dflBtn(k, R[k] === undefined, dTxt[k])}${opts.map(([v, l]) =>
+    `<button class="chip ${String(R[k] ?? "") === String(v) ? "on" : ""}" data-mxr="${k}|${v}">${mxL(l)}</button>`).join("")}</div>`;
+  const len = R.length || D.length || 210;
+  const bpm = Array.isArray(R.bpm) ? R.bpm : (R.bpm ? [R.bpm, R.bpm] : null);
+  const dBpm = D.bpm ? rng(D.bpm) : mxL("each genre's own");
+  const rules = `
+    <div class="mx-row"><label>${mxL("Hooks")}</label>${seg("hooks", [[0, "No hook"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]])}</div>
+    <div class="mx-row"><label>${mxL("Verse length")}</label>${seg("verse_bars", [[8, "8 bars"], [12, "12 bars"], [16, "16 bars"], [24, "24 bars"]])}</div>
+    <div class="mx-row"><label>${mxL("Song length")}</label><div class="mx-seg">${dflBtn("length", !R.length, mmss(D.length || 210))}
+      <input type="range" min="120" max="300" step="15" value="${len}" data-mxlen><b class="mx-val ${R.length ? "" : "dim"}">${mmss(len)}</b></div></div>
+    <div class="mx-row"><label>${mxL("Tempo (BPM)")}</label><div class="mx-seg">${dflBtn("bpm", !bpm, dBpm)}
+      <input type="number" min="50" max="200" class="mx-num" data-mxbpm="0" value="${bpm ? bpm[0] : ""}" placeholder="${D.bpm ? D.bpm[0] : mxL("from")}"><span class="sub">-</span>
+      <input type="number" min="50" max="200" class="mx-num" data-mxbpm="1" value="${bpm ? bpm[1] : ""}" placeholder="${D.bpm ? D.bpm[1] : mxL("to")}"></div></div>
+    <div class="mx-row"><label>${mxL("Key")}</label><div class="mx-seg"><select class="mx-sel" data-mxkey><option value="">${mxL("Default - changes every beat")}</option>${MX_KEYS.map(k => `<option ${R.key === k ? "selected" : ""}>${k}</option>`).join("")}</select></div></div>
+    ${["intro", "outro", "bridge"].map(k => `<div class="mx-row"><label>${mxL(k[0].toUpperCase() + k.slice(1))}</label>${seg(k, [[true, "On"], [false, "Off"]])}</div>`).join("")}`;
+  // sound & feel
+  const F = T.feel || {}, FD = (defs && defs.feel) || null;
+  const valLabel = (opts, v) => v === "varies" ? mxL("Varies") : String(v).split(" / ").map(x => mxL((opts.find(o => o[0] === x) || [x, x])[1])).join(" / ");
+  const feel = MX_FEEL.map(([grp, rows]) => `<div class="mx-sub">${mxL(grp)}</div>` + rows.map(([k, lab, tip, opts]) =>
+    `<div class="mx-row"><label title="${esc(mxL(tip))}">${mxL(lab)}<i class="mx-q" title="${esc(mxL(tip))}">?</i></label><div class="mx-seg">`
+    + `<button class="chip mx-dfl ${F[k] === undefined ? "on" : ""}" data-mxf="${k}|">${mxL("Default")}<small>${esc(FD ? valLabel(opts, FD[k]) : mxL("each genre's own"))}</small></button>`
+    + opts.map(([v, l]) => `<button class="chip ${F[k] === v ? "on" : ""}" data-mxf="${k}|${v}">${mxL(l)}</button>`).join("") + `</div></div>`).join("")).join("");
+  const isMine = Object.keys(T).length > 0;
+  return mxPresetHTML() + gsel + `
+    <section class="glass mx-card"><h3>${mxL("Instruments")}</h3><p class="sub">${mxL("Click an instrument to change how often it plays. Hover it to listen. + Add brings in a sound the genre doesn't usually use.")}</p>${rows}</section>
+    <section class="glass mx-card"><h3>${mxL("Volumes")}</h3><p class="sub">${mxL("Louder or quieter than the studio's own mix, for every new beat.")}</p><div class="mx-vols">${vols}</div></section>
+    <section class="glass mx-card"><h3>${mxL("Song rules")}</h3>${rules}</section>
+    <section class="glass mx-card"><h3>${mxL("Sound & feel")}</h3><p class="sub">${mxL("How every new beat feels and sounds. Hover a ? to see what it does.")}</p>${feel}</section>
+    <div class="mx-foot">${isMine ? `<button class="ghost sm" data-mxreset="${esc(MX.genre)}">${MX.sure === MX.genre ? mxL("Sure? Click again") : (MX.genre === "all" ? mxL("Restore our defaults (all genres)") : mxL("Restore our defaults for {0}", MX.genre))}</button>` : `<span class="sub">${mxL("Using the studio's defaults")}</span>`}
+      ${MX.cfg && (MX.cfg.all || Object.keys(MX.cfg.genres || {}).length) && MX.genre !== "all" ? `<button class="ghost sm" data-mxreset="all">${MX.sure === "all" ? mxL("Sure? Click again") : mxL("Restore everything")}</button>` : ""}</div>`;
+}
+
+// saved settings (19 Dec): named files in My Beats › Mixer Settings - load, save, import a shared one, show it to share
+function mxPresetHTML() {
+  const P = MX.pre; if (!P) return "";
+  const cur = P.active ? (P.changed ? mxL("{0} (changed)", P.active) : P.active) : (P.custom ? mxL("Your own settings (not saved)") : mxL("Studio defaults"));
+  const opts = `<option value="">${mxL("Load settings")}…</option><option value="__default">${mxL("Studio defaults")}</option>`
+    + P.presets.map(x => `<option value="${esc(x.name)}" ${x.name === P.active ? "disabled" : ""}>${esc(x.name)}${x.by ? " · " + esc(x.by) : ""}</option>`).join("");
+  const save = MX.naming
+    ? `<input class="mx-name" data-mxpname maxlength="40" placeholder="${esc(mxL("Name these settings"))}" value="${esc(P.active || "")}"><button class="go sm" data-mxpsave>${mxL("Save")}</button><button class="ghost sm" data-mxpcancel>${mxL("Cancel")}</button>`
+    : `<button class="ghost sm" data-mxpnew ${P.custom ? "" : "disabled"}>${mxL("Save as…")}</button>`;
+  return `<div class="glass mx-pre"><span class="mx-pre-l">${mxL("Settings")}</span><b class="mx-pre-n" data-no-tr>${esc(cur)}</b>
+    <select class="mx-sel" data-mxpload>${opts}</select>${save}
+    <label class="ghost sm mx-imp">${mxL("Import")}<input type="file" accept=".json,application/json" data-mxpimp hidden></label>
+    <button class="ghost sm" data-mxpshow title="${esc(mxL("Open the folder - send the file to a friend, he imports it in his Mixer"))}">${mxL("Share")}</button>
+    ${P.undo ? `<button class="ghost sm" data-mxpundo>${mxL("Undo load")}</button>` : ""}</div>`;
+}
+async function mxPreset(action, name, text) {
+  const r = await api("/api/mixer/preset", {action, name: name || "", text: text || ""});
+  if (!r.ok) { toast(mxL("Couldn't do that") + (r.why ? ": " + r.why : "")); return null; }
+  MX.pre = r; MX.cfg = r.settings || MX.cfg; MX.naming = false; MX.sure = "";
+  mxDraw(); return r;
+}
+
+// 19 Dec - shown only when the settings use his own sounds: what a friend gets, and whose responsibility the sounds are
+function mxShareWarn(mine, go) {
+  const old = $(".mx-modal"); if (old) old.remove();
+  const imp = mine.filter(m => m.type === "import").map(m => m.name), rec = mine.filter(m => m.type === "variant").map(m => m.name);
+  const box = document.createElement("div");
+  box.className = "mx-modal";
+  box.innerHTML = `<div class="mx-modal-card glass" role="dialog" aria-modal="true"><h3>${mxL("Sharing settings that use your own sounds")}</h3>
+    ${imp.length ? `<p>${mxL("Imported sounds ({0}): only their NAMES go in the file - never the audio. A friend who doesn't have the same sound gets the genre's own sound in those parts, and the Beat Lab tells them which sound was missing.", `<b data-no-tr>${esc(imp.join(", "))}</b>`)}</p>` : ""}
+    ${rec.length ? `<p>${mxL("Sounds from the Sound editor ({0}) travel as their recipe (slider settings, no audio) - your friend's studio rebuilds them from its own sounds.", `<b data-no-tr>${esc(rec.join(", "))}</b>`)}</p>` : ""}
+    <p class="sub">${mxL("Sounds you import are your responsibility - share only what you have the right to share.")}</p>
+    <div class="ms-act"><span class="mx-sp"></span><button class="ghost sm" data-mmno>${mxL("Cancel")}</button><button class="primary sm" data-mmok>${mxL("Got it - share")}</button></div></div>`;
+  document.body.appendChild(box);
+  const close = () => box.remove();
+  box.querySelector("[data-mmno]").onclick = close;
+  box.querySelector("[data-mmok]").onclick = () => { close(); go(); };
+  box.addEventListener("click", e => { if (e.target === box) close(); });
+  box.querySelector("[data-mmok]").focus();
+}
+
+function mxVolRow(p, label, db, muted, scope) {
+  return `<div class="mx-vol ${muted ? "muted" : ""}"><span class="mx-vl">${mxL(label)}</span>
+    <input type="range" min="-12" max="12" step="1" value="${db}" data-mxvol="${scope}|${p}" ${muted ? "disabled" : ""}>
+    <b class="mx-val">${muted ? mxL("Muted") : (db ? mxDb(db) : "0 dB")}</b>
+    <button class="mx-mute ${muted ? "on" : ""}" data-mxmute="${scope}|${p}" title="${esc(mxL(muted ? "Unmute" : "Mute"))}">${muted ? "🔇" : "🔈"}</button></div>`;
+}
+
+function mxBeatHTML() {
+  const list = (typeof BEATS !== "undefined" ? BEATS : []).filter(b => b.mixer);
+  const q = MX.q.trim().toLowerCase();
+  const pick = `<div class="mx-pick"><input class="b-in" data-mxq placeholder="${esc(mxL("Search your beats…"))}" value="${esc(MX.q)}" spellcheck="false">
+    <div class="mx-list">${list.filter(b => !q || (b.name + " " + (b.genre || "") + " " + (b.album || "")).toLowerCase().includes(q)).slice(0, 40)
+      .map(b => `<button class="mx-bt ${b.name === MX.beat ? "on" : ""}" data-mxbeat="${esc(b.name)}" data-no-tr><b>${esc(typeof niceName === "function" ? niceName(b, b.name) : b.name)}</b><small>${esc(b.name.replace(/\.mp3$/, ""))} · ${esc(b.when || "")}</small></button>`).join("")
+      || `<p class="sub">${mxL("No beats to edit yet. Beats made from now on can be opened here.")}</p>`}</div></div>`;
+  if (!MX.beat) return `<p class="sub mx-lead">${mxL("Pick a beat. Your original stays as it is - the edit is saved as a new beat.")}</p>` + pick;
+  const I = MX.info;
+  if (!I) return pick + `<p class="sub">${mxL("Loading…")}</p>`;
+  if (!I.ok) return pick + `<p class="sub mx-warn">${esc(I.why || "")}</p>`;
+  const E = MX.ed;
+  const o1 = (c, cur) => `<option value="${esc(c.id)}" ${c.id === cur ? "selected" : ""}>${esc(c.name)}</option>`;
+  const opt = (role, cur) => {   // melodic sounds grouped by family (19 Dec), the rest a plain list
+    const cs = mxChoices(role);
+    if (mxKind(role) !== "inst" || !cs.some(c => c.fam)) return cs.map(c => o1(c, cur)).join("");
+    const order = window.IP_FAMS || [], fams = [...new Set(cs.map(c => c.fam || "Yours"))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+    return fams.map(f => `<optgroup label="${esc(mxL(f))}">${cs.filter(c => (c.fam || "Yours") === f).map(c => o1(c, cur)).join("")}</optgroup>`).join("");
+  };
+  const rows = I.parts.map(p => {
+    const role = p.part, melodic = !!p.inst;
+    const db = E.volume[role] ?? (p.db ?? 0);
+    const muted = E.mute ? E.mute.includes(role) : p.db === null;
+    const cur = E.inst[role] || p.inst;
+    const re_ = E.reroll.includes(role);
+    return `<div class="mx-prow ${muted ? "muted" : ""}"><span class="mx-vl">${mxL(mxPart(role))}</span>
+      ${melodic ? `<span class="mx-inst"><select class="mx-sel" data-mxpi="${role}">${opt(role, cur)}</select>
+        <button class="mx-play" data-mxplay="${mxKind(role)}|${esc(cur)}" title="${esc(mxL("Listen"))}">▶</button></span>` : `<span class="mx-inst"></span>`}
+      ${melodic && p.new && I.reroll ? `<button class="chip sm ${re_ ? "on" : ""}" data-mxre="${role}" title="${esc(mxL("A new melody for this part - the chords, form and other parts stay"))}">${mxL(re_ ? "New ✓" : "New melody")}</button>` : `<span></span>`}
+      <input type="range" min="-12" max="12" step="1" value="${db}" data-mxvol="b|${role}" ${muted ? "disabled" : ""}>
+      <b class="mx-val">${muted ? mxL("Muted") : (db ? mxDb(db) : "0 dB")}</b>
+      <button class="mx-mute ${muted ? "on" : ""}" data-mxmute="b|${role}" title="${esc(mxL(muted ? "Unmute" : "Mute"))}">${muted ? "🔇" : "🔈"}</button></div>`;
+  }).join("");
+  const kit = E.kit || I.kit, b8 = E["808"] || I["808"];
+  const sounds = `<div class="mx-row"><label>${mxL("Drum kit")}</label><span class="mx-inst"><select class="mx-sel" data-mxkit="kit">${opt("kit", kit)}</select>
+      <button class="mx-play" data-mxplay="kit|${esc(kit || "")}" title="${esc(mxL("Listen"))}">▶</button></span>
+      ${I.reroll ? `<button class="chip sm ${E.reroll.includes("drums") ? "on" : ""}" data-mxre="drums">${mxL(E.reroll.includes("drums") ? "New ✓" : "New drum pattern")}</button>` : ""}</div>
+    ${I.parts.some(p => p.inst === "808") ? `<div class="mx-row"><label>808</label><span class="mx-inst"><select class="mx-sel" data-mxkit="808">${opt("808", b8)}</select>
+      <button class="mx-play" data-mxplay="808|${esc(b8 || "")}" title="${esc(mxL("Listen"))}">▶</button></span></div>` : ""}`;
+  const n = mxChanges().n;
+  return pick + `<section class="glass mx-card"><h3 data-no-tr>${esc(typeof niceName === "function" ? niceName((BEATS || []).find(b => b.name === MX.beat) || {}, MX.beat) : MX.beat)}</h3>
+      <p class="sub">${esc(I.genre)} · ${I.bpm} BPM · ${esc(I.key)} · ${I.sections.length} ${mxL("sections")}</p>
+      <div class="mx-parts">${rows}</div>${sounds}</section>
+    <div class="mx-foot"><span class="sub">${mxL("Your original stays as it is - the edit is saved as a new beat.")}</span>
+      <button class="ghost sm" data-mxundo ${n ? "" : "disabled"}>${mxL("Undo changes")}</button>
+      <button class="go" data-mxapply ${n ? "" : "disabled"}>${mxL("Make the new version")}${n ? ` (${n})` : ""}</button></div>`;
+}
+
+// ---------------------------------------------------------------- the per-beat changes
+function mxChanges() {
+  const I = MX.info, E = MX.ed, out = {}, lab = [];
+  if (!I || !I.ok || !E) return {n: 0};
+  const vol = {};
+  I.parts.forEach(p => { if (E.volume[p.part] !== undefined && E.volume[p.part] !== (p.db ?? 0)) { vol[p.part] = E.volume[p.part]; lab.push(`${mxPart(p.part)} ${mxDb(E.volume[p.part])}`); } });
+  if (Object.keys(vol).length) out.volume = vol;
+  if (E.mute) {
+    const was = I.parts.filter(p => p.db === null).map(p => p.part).sort().join(","), now = [...E.mute].sort().join(",");
+    if (was !== now) { out.mute = E.mute; lab.push(E.mute.length ? "mute " + E.mute.map(mxPart).join(", ") : "unmute"); }
+  }
+  const inst = {};
+  Object.entries(E.inst).forEach(([r, v]) => { const p = I.parts.find(x => x.part === r); if (p && v && v !== p.inst) { inst[r] = v; lab.push(`${mxPart(r)} → ${mxName(r, v)}`); } });
+  if (Object.keys(inst).length) out.inst = inst;
+  ["kit", "808"].forEach(k => { if (E[k] && E[k] !== I[k]) { out[k] = E[k]; lab.push(`${k} → ${E[k]}`); } });
+  if (E.reroll.length) { out.reroll = E.reroll; lab.push("new " + E.reroll.map(r => r === "drums" ? "drums" : mxPart(r)).join(", ")); }
+  return {n: lab.length, changes: out, label: lab.join(", ")};
+}
+
+// ---------------------------------------------------------------- events
+function mxSave() {   // the genre settings save themselves a moment after the last change
+  clearTimeout(MX.saveT);
+  MX.saveT = setTimeout(async () => {
+    const T = mxTarget();
+    const r = await api("/api/mixer/save", {genre: MX.genre, inst: T.inst || {}, volume: T.volume || {}, mute: T.mute || [], rules: T.rules || {}, feel: T.feel || {}});
+    if (r.ok) { MX.cfg = r.settings; if (MX.pre) { MX.pre.custom = true; if (MX.pre.active) MX.pre.changed = true; const b = $(".mx-pre-n"); if (b) b.textContent = MX.pre.active ? mxL("{0} (changed)", MX.pre.active) : mxL("Your own settings (not saved)"); const sv = $("[data-mxpnew]"); if (sv) sv.disabled = false; } toast(mxL("Saved - your next {0} beats use it", MX.genre === "all" ? mxL("beats") : MX.genre)); }
+    else toast(mxL("Couldn't save") + (r.why ? ": " + r.why : ""));
+  }, 450);
+}
+function mxWire(el) {
+  const on = (sel, ev, fn) => el.querySelectorAll(sel).forEach(x => x.addEventListener(ev, fn));
+  on("[data-mxtab]", "click", e => { MX.tab = e.currentTarget.dataset.mxtab; MX.sure = ""; mxDraw(); });
+  on("[data-mxg]", "click", async e => { MX.genre = e.currentTarget.dataset.mxg; MX.sure = ""; MX.pk = ""; await mxLoad(); });
+  on("[data-mxi]", "click", e => {
+    const [role, id] = e.currentTarget.dataset.mxi.split("|");
+    const T = mxTarget(); T.inst = T.inst || {}; const w = T.inst[role] = T.inst[role] || {};
+    const i = MX_W.findIndex(x => x[0] === (w[id] ?? 1));
+    const nx = MX_W[(i + 1) % MX_W.length][0];
+    const ours = MX.genre !== "all" && ((MX.defs.inst || {})[role] || []).includes(id);
+    if (nx === 1 && ours) delete w[id]; else w[id] = nx;
+    if (!Object.keys(w).length) delete T.inst[role];
+    mxDraw(); mxSave();
+  });
+  on("[data-mxx]", "click", e => {   // the × on a chip: an added sound goes, a changed one is back to normal
+    e.stopPropagation(); e.preventDefault();
+    const [role, id] = e.currentTarget.dataset.mxx.split("|");
+    const T = mxTarget(), w = (T.inst || {})[role];
+    if (w) { delete w[id]; if (!Object.keys(w).length) delete T.inst[role]; }
+    if (T.inst && !Object.keys(T.inst).length) delete T.inst;
+    mxDraw(); mxSave();
+  });
+  on("[data-mxpk]", "click", e => { const r = e.currentTarget.dataset.mxpk; MX.pk = MX.pk === r ? "" : r; MX.pkFam = MX.genre === "all" ? "" : "__genre"; MX.pkFeel = ""; MX.pkQ = ""; mxDraw(); });
+  on("[data-mxpkfam]", "click", e => { MX.pkFam = e.currentTarget.dataset.mxpkfam; mxDraw(); });
+  on("[data-mxpkfeel]", "click", e => { const v = e.currentTarget.dataset.mxpkfeel; MX.pkFeel = MX.pkFeel === v ? "" : v; mxDraw(); });
+  on("[data-mxpick]", "click", e => {
+    const [role, id] = e.currentTarget.dataset.mxpick.split("|");
+    const T = mxTarget(); T.inst = T.inst || {}; (T.inst[role] = T.inst[role] || {})[id] = 2;   // added = 'More', so it's actually heard
+    mxDraw(); mxSave();
+  });
+  const pq = el.querySelector("#mx-pk-q");
+  if (pq) pq.oninput = () => { MX.pkQ = pq.value; const pos = pq.selectionStart; mxDraw(); const q2 = $("#mx-pk-q"); if (q2) { q2.focus(); q2.setSelectionRange(pos, pos); } };
+  on("[data-mxadd]", "change", e => {
+    const role = e.currentTarget.dataset.mxadd, id = e.currentTarget.value; if (!id) return;
+    const T = mxTarget(); T.inst = T.inst || {}; (T.inst[role] = T.inst[role] || {})[id] = 2;   // added = 'More', so it's actually heard
+    mxDraw(); mxSave();
+  });
+  on("[data-mxvol]", "input", e => {
+    const [scope, p] = e.currentTarget.dataset.mxvol.split("|"), v = +e.currentTarget.value;
+    e.currentTarget.parentElement.querySelector(".mx-val").textContent = v ? mxDb(v) : "0 dB";
+    if (scope === "g") { const T = mxTarget(); T.volume = T.volume || {}; if (v) T.volume[p] = v; else delete T.volume[p]; mxSave(); }
+    else MX.ed.volume[p] = v;
+  });
+  on("[data-mxvol]", "change", () => { if (MX.tab === "beat") mxDraw(); });
+  on("[data-mxmute]", "click", e => {
+    const [scope, p] = e.currentTarget.dataset.mxmute.split("|");
+    if (scope === "g") {
+      const T = mxTarget(); const m = new Set(T.mute || []); m.has(p) ? m.delete(p) : m.add(p); T.mute = [...m]; mxSave();
+    } else {
+      const cur = MX.ed.mute || MX.info.parts.filter(x => x.db === null).map(x => x.part);
+      const m = new Set(cur); m.has(p) ? m.delete(p) : m.add(p); MX.ed.mute = [...m];
+    }
+    mxDraw();
+  });
+  on("[data-mxr]", "click", e => {
+    const [k, v] = e.currentTarget.dataset.mxr.split("|");
+    const T = mxTarget(); T.rules = T.rules || {};
+    if (v === "") delete T.rules[k];
+    else T.rules[k] = v === "true" ? true : v === "false" ? false : +v;
+    mxDraw(); mxSave();
+  });
+  on("[data-mxf]", "click", e => {
+    const [k, v] = e.currentTarget.dataset.mxf.split("|");
+    const T = mxTarget(); T.feel = T.feel || {};
+    if (v === "" || T.feel[k] === v) delete T.feel[k]; else T.feel[k] = v;   // clicking the chosen one again = Default
+    if (!Object.keys(T.feel).length) delete T.feel;
+    mxDraw(); mxSave();
+  });
+  on("[data-mxlen]", "input", e => { e.currentTarget.parentElement.querySelector(".mx-val").textContent = mmss(+e.currentTarget.value); });
+  on("[data-mxlen]", "change", e => { const T = mxTarget(); T.rules = T.rules || {}; T.rules.length = +e.currentTarget.value; mxDraw(); mxSave(); });
+  on("[data-mxbpm]", "change", () => {
+    const a = +el.querySelector('[data-mxbpm="0"]').value, b = +el.querySelector('[data-mxbpm="1"]').value;
+    const T = mxTarget(); T.rules = T.rules || {};
+    if (a >= 50 && a <= 200) T.rules.bpm = b >= 50 && b <= 200 && b !== a ? [Math.min(a, b), Math.max(a, b)] : a; else delete T.rules.bpm;
+    mxDraw(); mxSave();
+  });
+  on("[data-mxkey]", "change", e => { const T = mxTarget(); T.rules = T.rules || {}; if (e.currentTarget.value) T.rules.key = e.currentTarget.value; else delete T.rules.key; mxDraw(); mxSave(); });
+  on("[data-mxreset]", "click", async e => {
+    const g = e.currentTarget.dataset.mxreset;
+    if (MX.sure !== g) { MX.sure = g; mxDraw(); return; }
+    MX.sure = "";
+    const r = await api("/api/mixer/reset", {genre: g});
+    if (r.ok) { MX.cfg = r.settings; toast(mxL("Back to the studio's defaults")); const pr = await api("/api/mixer/presets"); MX.pre = pr && pr.ok ? pr : MX.pre; }
+    mxDraw();
+  });
+  // saved settings
+  on("[data-mxpload]", "change", async e => {
+    const v = e.currentTarget.value; if (!v) return;
+    const r = await mxPreset(v === "__default" ? "default" : "load", v);
+    if (r) toast(v === "__default" ? mxL("Back to the studio's defaults - Undo load brings yours back") : mxL("Loaded {0} - your next beats use it", v), 3800);
+  });
+  on("[data-mxpnew]", "click", () => { MX.naming = true; mxDraw(); const i = $("[data-mxpname]"); if (i) { i.focus(); i.select(); } });
+  on("[data-mxpcancel]", "click", () => { MX.naming = false; mxDraw(); });
+  const saveName = async () => { const i = $("[data-mxpname]"); const n = (i && i.value || "").trim(); if (!n) return;
+    const r = await mxPreset("save", n); if (r) toast(mxL("Saved as {0} - in My Beats › Mixer Settings", r.active)); };
+  on("[data-mxpsave]", "click", saveName);
+  on("[data-mxpname]", "keydown", e => { if (e.key === "Enter") saveName(); if (e.key === "Escape") { MX.naming = false; mxDraw(); } });
+  on("[data-mxpimp]", "change", async e => {
+    const f = e.currentTarget.files && e.currentTarget.files[0]; if (!f) return;
+    if (f.size > 300000) { toast(mxL("That file is too big to be Mixer settings")); return; }
+    const r = await mxPreset("import", f.name.replace(/\.json$/i, ""), await f.text());
+    if (r) {
+      toast(mxL("Imported {0} - pick it in Load settings", r.picked), 3800);
+      if ((r.rebuilt || []).length) setTimeout(() => toast(mxL("Rebuilt from its recipe: {0} - it's in My sounds now", r.rebuilt.join(", ")), 5200), 3900);
+      if ((r.missing || []).length) setTimeout(() => toast(mxL("Not on this PC: {0} - those parts play the genre's own sound", r.missing.join(", ")), 6500), (r.rebuilt || []).length ? 9200 : 3900);
+    }
+  });
+  on("[data-mxpshow]", "click", () => {
+    const mine = (MX.pre && MX.pre.uses_mine) || [];
+    if (!mine.length) return mxPreset("reveal", MX.pre && MX.pre.active);
+    mxShareWarn(mine, () => mxPreset("reveal", MX.pre && MX.pre.active));   // 19 Dec: his own sounds - say what travels
+  });
+  on("[data-mxpundo]", "click", async () => { if (await mxPreset("undo")) toast(mxL("Your previous settings are back")); });
+  // the beat tab
+  on("[data-mxq]", "input", e => { MX.q = e.currentTarget.value; const p = e.currentTarget.selectionStart; mxDraw(); const i = $("[data-mxq]"); if (i) { i.focus(); i.setSelectionRange(p, p); } });
+  on("[data-mxbeat]", "click", async e => { MX.info = null; MX.beat = e.currentTarget.dataset.mxbeat; mxDraw(); await mxLoadBeat(MX.beat); mxDraw(); });
+  on("[data-mxpi]", "change", e => { MX.ed.inst[e.currentTarget.dataset.mxpi] = e.currentTarget.value; mxDraw(); });
+  on("[data-mxkit]", "change", e => { MX.ed[e.currentTarget.dataset.mxkit] = e.currentTarget.value; mxDraw(); });
+  on("[data-mxplay]", "click", e => { const [k, n] = e.currentTarget.dataset.mxplay.split("|"); if (n && window.pvPlay) pvPlay(k, n, (MX.info && MX.info.genre) || ""); });
+  on("[data-mxre]", "click", e => { const r = e.currentTarget.dataset.mxre, s = new Set(MX.ed.reroll); s.has(r) ? s.delete(r) : s.add(r); MX.ed.reroll = [...s]; mxDraw(); });
+  on("[data-mxundo]", "click", () => { MX.ed = {volume: {}, mute: null, inst: {}, kit: "", "808": "", reroll: []}; mxDraw(); });
+  on("[data-mxapply]", "click", async () => {
+    const c = mxChanges(); if (!c.n) return;
+    const text = "mixer edit " + JSON.stringify({beat: MX.beat, changes: c.changes, label: `${MX.beat.replace(/\.mp3$/, "")} - ${c.label}`});
+    const r = await api("/api/run", {text, queue: true});
+    if (r.ok) {
+      toast(r.queued ? mxL("Queued - the new version will appear in your library") : mxL("Making the new version - it will appear in your library"), 4200);
+      MX.ed = {volume: {}, mute: null, inst: {}, kit: "", "808": "", reroll: []};
+      if (typeof show === "function") show("create");
+    } else toast(mxL("Couldn't start") + (r.why ? ": " + r.why : ""));
+  });
+}
+window.mxOpen = mxOpen;
+window.mxLoad = mxLoad;
+window.mxDraw = mxDraw;
+window.MX = MX;

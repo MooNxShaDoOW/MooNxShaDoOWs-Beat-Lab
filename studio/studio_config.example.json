@@ -1,0 +1,15 @@
+{
+  "_note": "Optional. Copy to studio_config.json and fill in only what the studio can't find by itself (run 'python studio_paths.py' to see what it found). contact = your GitHub page or e-mail, sent to MusicBrainz with genre look-ups.",
+  "ffmpeg": "C:/path/to/ffmpeg.exe",
+  "desktop": "",
+  "beats_dir": "",
+  "log_dir": "",
+  "ytdlp": "",
+  "python": "",
+  "node": "",
+  "uv": "",
+  "ace15_dir": "",
+  "search_dirs": [],
+  "backup_dir": "",
+  "contact": ""
+}
