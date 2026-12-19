@@ -50,7 +50,7 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
 | | **Beat Lab** | Online AI song makers (e.g. Suno, free plan) | A classic beat-making app (DAW) |
 |---|---|---|---|
 | Price | **Free, open source (MIT)** | Free plan with a daily limit (about 10 songs a day), paid plans for more | Usually paid (trials exist) |
-| Who may use the beats for money | **No plan or credits decide it** - every sound is CC0 or made by the studio | Free plan: personal, non-commercial use only | You |
+| Who may use the beats for money | **No plan or credits decide it** - every sound is CC0 or made by the studio (remixes keep the original song's vocals - those belong to the song's owners) | Free plan: personal, non-commercial use only | You |
 | Runs on your PC, no account | **Yes** | No - online, needs an account | Yes |
 | Change each instrument and part afterwards | **Yes - the Mixer re-plays any beat your way** | Limited (stems on paid plans) | Yes, by hand |
 | Tells you how good a beat is, and why | **Yes - AI ears score every beat against real songs** | No | No |
