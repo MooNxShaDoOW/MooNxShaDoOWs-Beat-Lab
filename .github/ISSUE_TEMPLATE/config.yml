@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How to install and use the Beat Lab
+    url: https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab#install
+    about: Install steps, requirements, and the in-app Guide page

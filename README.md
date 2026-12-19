@@ -1,9 +1,11 @@
 # MooNxShaDoOW's Beat Lab
 
-[![Download](https://img.shields.io/github/v/release/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab?label=download&color=8b5cf6)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest) [![Downloads](https://img.shields.io/github/downloads/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/total?color=22d3ee)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Download](https://img.shields.io/github/v/release/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab?label=download&color=8b5cf6)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest) [![Downloads](https://img.shields.io/github/downloads/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/total?color=22d3ee)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest) [![Tests](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/actions/workflows/tests.yml/badge.svg)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A local AI music studio for Windows: it **composes and plays** beats with real recorded instruments and its own synths
 (plus experimental remixes and instrument swaps) - then a team of AI ears reviews every beat against real reference songs.
+
+![MooNxShaDoOW's Beat Lab - Create](studio/docs/screenshots/create.png)
 
 - 11 genres: drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop
 - New beats and beats in the style of a song - plus, marked **experimental**, remixes in a new genre (the song's vocals
@@ -27,8 +29,6 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
 - 15 languages, its own app window, everything runs on your PC
 
 ## Screenshots
-**Create** - everything by clicking; Beat like a song with Follow it closely
-![Create](studio/docs/screenshots/create.png)
 
 **Library** - every beat with the Head of Quality's grade, your rating and the team's score
 ![Library](studio/docs/screenshots/library.png)
@@ -44,6 +44,20 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
 
 **In Arabic** (one of 15 languages - the whole app mirrors right-to-left)
 ![Arabic](studio/docs/screenshots/arabic.png)
+
+## Why the Beat Lab?
+
+| | **Beat Lab** | Online AI song makers (e.g. Suno, free plan) | A classic beat-making app (DAW) |
+|---|---|---|---|
+| Price | **Free, open source (MIT)** | Free plan with a daily limit (about 10 songs a day), paid plans for more | Usually paid (trials exist) |
+| Who may use the beats for money | **No plan or credits decide it** - every sound is CC0 or made by the studio | Free plan: personal, non-commercial use only | You |
+| Runs on your PC, no account | **Yes** | No - online, needs an account | Yes |
+| Change each instrument and part afterwards | **Yes - the Mixer re-plays any beat your way** | Limited (stems on paid plans) | Yes, by hand |
+| Tells you how good a beat is, and why | **Yes - AI ears score every beat against real songs** | No | No |
+| What you need to know | **Nothing - pick a genre, click Make it** | Write a prompt | Music production skills |
+
+Honest downsides: it needs an NVIDIA graphics card (6 GB recommended), about 25 GB of disk and a long first install
+(about 12 GB of downloads), and it makes instrumentals - it doesn't sing.
 
 ## Install
 1. Download **[MooNxShaDoOWs-Beat-Lab-v1.0.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
@@ -72,6 +86,11 @@ Your beats and what the studio learned about your taste are kept unless you tick
 | `My Beats/` | everything you make (created on install); `My Beats/Mixer Settings/` holds the Mixer settings you saved - share them like beats |
 | `studio/` | the program itself - no need to open it |
 | `README.md`, `LICENSE`, `CREDITS.md` | this page, the MIT licence, and who made the instruments and AI models |
+
+## Found a problem? Have an idea?
+
+[**Report it here**](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/issues/new/choose) - a short form, takes a minute.
+Feedback from real PCs is the fastest way to make the Beat Lab better.
 
 ## Requirements
 - Windows 10/11 (64-bit), with the internet for the install

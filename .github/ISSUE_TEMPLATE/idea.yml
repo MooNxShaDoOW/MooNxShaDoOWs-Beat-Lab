@@ -1,0 +1,11 @@
+name: Idea or wish
+description: Suggest something that would make the Beat Lab better for you
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: A genre, an instrument, a feature - what would you like, and how would you use it?
+    validations:
+      required: true
