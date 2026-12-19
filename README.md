@@ -1,5 +1,7 @@
 # MooNxShaDoOW's Beat Lab
 
+[![Download](https://img.shields.io/github/v/release/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab?label=download&color=8b5cf6)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest) [![Downloads](https://img.shields.io/github/downloads/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/total?color=22d3ee)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A local AI music studio for Windows: it **composes and plays** beats with real recorded instruments and its own synths
 (plus experimental remixes and instrument swaps) - then a team of AI ears reviews every beat against real reference songs.
 
@@ -44,7 +46,7 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
 ![Arabic](studio/docs/screenshots/arabic.png)
 
 ## Install
-1. Download this repository (green **Code** button -> **Download ZIP**) and unzip it where you have space,
+1. Download **[MooNxShaDoOWs-Beat-Lab-v1.0.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
    e.g. `D:\MooNxShaDoOWs-Beat-Lab`. (Extract the zip first - Setup can't run from inside it.)
    Windows may show **"Windows protected your PC"** the first time (Setup isn't signed with a paid certificate):
    click **More info** -> **Run anyway**.
@@ -53,6 +55,8 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
    and sets everything up in that folder with a progress bar: Python, the studio's packages, ffmpeg, Node.js (for YouTube), the AI models, the free instruments and the
    app window. About 12 GB of downloads (usually 30-90 minutes) - you can leave the PC alone, it won't go to sleep.
    Stopped half way? Open Setup again - it continues where it stopped.
+   If `Setup.exe` vanished (some antivirus apps remove new unsigned programs), double-click **`studio\Setup.bat`**
+   instead - it's the same setup.
 3. Open **MooNxShaDoOW's Beat Lab** from the Desktop shortcut, click what you want (a genre, then **Make it**).
    The **Guide** page in the app explains everything.
    Your beats land in the **`My Beats`** folder.
