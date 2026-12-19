@@ -34,6 +34,9 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
 **Mixer** - your instruments, volumes, song rules and sound per genre
 ![Mixer](studio/docs/screenshots/mixer.png)
 
+**My sounds** (in the Mixer) - the Sound editor: shape any of the studio's sounds and save it as your own, or import your own instruments
+![My sounds](studio/docs/screenshots/mysounds.png)
+
 **Guide** - how the studio works and how every review is calculated
 ![Guide](studio/docs/screenshots/guide.png)
 
