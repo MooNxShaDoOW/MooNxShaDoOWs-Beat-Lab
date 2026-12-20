@@ -366,3 +366,34 @@ class EveryRuleKept(unittest.TestCase):
             if why:
                 bad.append((g, R, why))
         self.assertEqual(bad, [])
+
+
+class LengthReachesTheComposer(unittest.TestCase):
+    """20 Dec pm (MooNxShaDoOW: "still my D version makes a 3:29"): the beat tool's song length defaulted to 210 s,
+    which counted as 'asked for 3:30' and overrode the Mixer's length - test the whole way in, not just the composer."""
+
+    def test_mixer_length_is_used_unless_the_request_names_one(self):
+        import inspect
+        import tempfile
+        import studio_mcp as S_
+        self.assertEqual(inspect.signature(S_.generate_Instrumental_Track).parameters["duration_sec"].default, "")
+        got = []
+
+        def fake(g, words, bpm, key, vb, dur, *a, **k):
+            got.append(dur)
+            return {"ev": {"verdict": "ok", "problems": []}, "bpm": 140, "key": "Cm", "text": ""}
+        with tempfile.TemporaryDirectory() as d:
+            pf = os.path.join(d, "mixer.json")
+            with open(pf, "w", encoding="utf-8") as fh:
+                json.dump({"all": {"rules": {"length": 150}}}, fh)
+            old = (S_._composed_beat, C.prefs_file)
+            S_._composed_beat, C.prefs_file = fake, (lambda: pf)
+            try:
+                S_.generate_Instrumental_Track(genre="phonk")
+                S_.generate_Instrumental_Track(genre="phonk", duration_sec=240)
+                with open(pf, "w", encoding="utf-8") as fh:
+                    json.dump({"all": {"rules": {"length": 300}}}, fh)
+                S_.generate_Instrumental_Track(genre="phonk")
+            finally:
+                S_._composed_beat, C.prefs_file = old
+        self.assertEqual(got, [150, 240, 300], "the Mixer's length (up to 5:00), unless the request asks for one")

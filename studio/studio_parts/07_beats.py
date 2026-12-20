@@ -296,7 +296,7 @@ def generate_Instrumental_Track(
     prompt_tags: str | list = "",
     bpm: float | int | str | None = None,
     musical_key: str = "",
-    duration_sec: int | float | str = 210,
+    duration_sec: int | float | str = "",   # "" = his Mixer song length (or 3:30) - 20 Dec pm: a 210 default overrode the Mixer
     seed: int | str | None = -1,
     reference_audio_path: str = "",
     melody_strength: float | int | str = 0.0,
@@ -428,7 +428,7 @@ def generate_Instrumental_Track(
                 _stop_point()
                 with GPU_LOCK:
                     len_r_ = (_comp.user_prefs(g_t).get("rules") or {}).get("length")   # his song length (the Mixer)
-                    res_ = _composed_beat(g_t, words_, bpm_c, key_c, vb_c, max(120, _clamp_dur(float(duration_sec) if str(duration_sec).strip() else float(len_r_ or 210))),
+                    res_ = _composed_beat(g_t, words_, bpm_c, key_c, vb_c, max(120.0, min(420.0, float(duration_sec) if str(duration_sec).strip() else float(len_r_ or MAX_DUR))),   # (the Mixer goes to 5:00)
                                           n_c, ref_note, no_fx_, follow=follow_)
                 ev_ = res_["ev"]
                 outs.append((f"genre: {g_t}\n" if multi_c else "") + res_["text"] + f"\nverdict: {ev_['verdict']} {ev_.get('score10', '?')}/10\n" + _critique_line(ev_))
