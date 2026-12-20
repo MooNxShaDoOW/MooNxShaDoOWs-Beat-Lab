@@ -65,7 +65,7 @@ def _genres_in_text(text: str) -> list:
 
 # MusicBrainz asks every app for a real name/version + contact, or it rate-limits it (18 Dec: every lookup got HTTP 503).
 # The contact comes from studio_config.json ("contact": the project's GitHub page or an e-mail) once there is one.
-_WEB_UA = f"MooNxShaDoOWsBeatLab/1.0 ( {(getattr(_sp, 'CFG', {}) or {}).get('contact') or 'local open-source music app'} )"
+_WEB_UA = f"MooNxShaDoOWsBeatLab/1.1 ( {(getattr(_sp, 'CFG', {}) or {}).get('contact') or 'local open-source music app'} )"
 _WEB_FAIL = {}                                    # url -> time it failed: not asked again for 30 min
 _MB_LAST = [0.0]                                  # MusicBrainz allows ~1 request a second
 _MB_LOCK = threading.Lock()

@@ -949,7 +949,7 @@ def _reveal_beat(name: str) -> bool:
 
 
 class H(BaseHTTPRequestHandler):
-    server_version = "MooNxShaDoOWsBeatLab/1.0"
+    server_version = "MooNxShaDoOWsBeatLab/1.1"
 
     def log_message(self, *a):
         pass
