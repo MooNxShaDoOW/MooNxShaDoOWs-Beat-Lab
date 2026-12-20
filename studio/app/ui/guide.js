@@ -89,6 +89,11 @@ instrument to hear it (the small volume next to it starts at 55%).</li>
 <li><b>Song rules</b>: hooks (0-4), verse length, song length, tempo range, key, intro / outro / bridge. Every "Default" shows its value.</li>
 <li><b>Sound & feel</b>: scale, chords, melody density, swing, drum moments, punch, hi-hat rolls, beat skips, drop before the hook,
 808 slides and drive, tone, space, width, vinyl, DJ touches. Hover the ? for what each does.</li>
+<li><b>Drum variety</b> (in Sound & feel): each beat tunes and colours its kit its own way, and no two hits are exactly alike.
+Same = the kit exactly as it is; Wide = more. Each beat's report names its drum character.</li>
+<li><b>Extras</b> (in Sound & feel): vocal chops, DJ scratches, cowbell ticks and groove percussion - Off, Less, Normal or More, per genre.
+Vocal chops are Off unless you turn them on. ▶ plays an example. In <b>Edit a beat</b>, a finished beat's chops, scratches and cowbell
+can be made quieter, louder or taken out.</li>
 <li><b>Restore our defaults</b> brings back the studio's own taste (built in, it can't be lost).</li></ul>
 <h4>Saved settings - keep and share them</h4>
 <p><b>Save as…</b> stores your settings under a name in <code>My Beats › Mixer Settings</code>. <b>Load settings</b> switches to any of them
@@ -119,7 +124,18 @@ named like <code>C4.wav</code>). Each file is checked - its note, silence, clipp
 get a short report. Your files stay on this PC in <code>samples\_mine</code>; they're never uploaded.</li>
 <li><b>Your choice, your responsibility</b>: import only sounds you have the right to use. The Beat Lab doesn't check where a sound
 comes from and takes no responsibility for it.</li>
-<li><b>Use in</b>: put a sound in any genre (or all genres), in any part, Less / Normal / More / Always.</li>
+<li><b>Drums</b>: in the Sound editor, Pick a sound → <b>Drums</b> → kick, snare, clap, hi-hat, open hat, rim or 808, then a kit. Drums
+have their own sliders - Pitch, Pitch drop, Tone, Body, Presence, Snap, Attack, Length, Drive, Room, Low cut, High cut, Hit variation,
+Level - and <b>Layer with</b> blends in the same drum from a second kit (Layer mix sets how much). Listen plays it in a little groove with
+the rest of the kit. Your drum plays in place of the kit's own, exactly as you made it.</li>
+<li><b>Play it in … Use it</b>: under each sound, choose the genre (or all genres), the part and how often - <b>Always</b> (the default for
+your own sounds), More, Normal or Less - then press <b>Use it</b>. Until you do, the sound says "Not used anywhere yet". Where it plays shows
+right under it; × takes it out again.</li>
+<li><b>Hear it in a beat</b>: opens your newest beat in Edit a beat with the sound already in place - press Make the new version to hear it.
+In Edit a beat you can also switch any of your drums in or out of one beat.</li>
+<li>Your sounds are in <b>Create</b> too (Choose instruments → Yours), and you can type them by name: "a pop beat with meaow".
+Every name is unique - if a name is taken (or is one of the studio's instruments) it gets a number.</li>
+<li>The producer's review counts your sounds as your choice - it never marks a beat down for them, and tells you if they move it away from its genre.</li>
 <li><b>Sharing</b>: imported sounds are shared by NAME only (a friend without the file gets the genre's own sound, and is told which
 one was missing); editor sounds travel as their recipe and are rebuilt on your friend's PC. A short note shows before you share.</li>
 <li>Remove moves imported files to <code>samples\_mine\_to_delete</code> - nothing is deleted.</li></ul>`],
@@ -251,6 +267,10 @@ ar: [
 <li><b>قواعد اللحن</b>: الكورسات (0-4)، طول الفيرس، طول اللحن، مدى السرعة، المقام، إنترو / أوترو / بريدج. كل "افتراضي" يبين قيمته.</li>
 <li><b>الصوت والإحساس</b>: السلم، الكورد، كثافة الميلودي، السوينق، حركات الدرامز، القوة، رولات الهاي هات، قطعات البيت،
 الدروب قبل الكورس، سلايدات الـ808 وتشويشه، اللون، المساحة، العرض، الفينيل، لمسات الدي جي. مرّر على ؟ عشان تعرف وش يسوي كل واحد.</li>
+<li><b>تنوّع الدرامز</b> (في الصوت والإحساس): كل لحن يضبط طقمه ويلوّنه بطريقته، وما فيه ضربتين متطابقتين.
+«نفسها» = الطقم زي ما هو؛ «عريض» = أكثر. وتقرير كل لحن يذكر شخصية الدرامز حقته.</li>
+<li><b>الإضافات</b> (في الصوت والإحساس): تقطيعات الصوت، سكراتش الدي جي، نقرات الكاوبل، وإيقاع الجروف - مطفأ، أقل، عادي أو أكثر، لكل نوع.
+تقطيعات الصوت مطفأة إلا إذا شغّلتها. ▶ يشغّل مثال. وفي <b>عدّل لحن</b> تقدر تخلي التقطيعات والسكراتش والكاوبل في لحن جاهز أهدى أو أعلى أو تشيلها.</li>
 <li><b>رجّع إعداداتنا</b> يرجّع ذوق الاستوديو الأصلي (موجود داخل البرنامج، ما يضيع).</li></ul>
 <h4>الإعدادات المحفوظة - احفظها وشاركها</h4>
 <p><b>احفظ باسم…</b> يحفظ إعداداتك باسم في <code>My Beats › Mixer Settings</code>. <b>افتح إعدادات</b> يحوّلك لأي وحدة منها
@@ -280,7 +300,17 @@ ar: [
 <code>C4.wav</code>). كل ملف ينفحص - النوتة، الصمت، التقطيع، الوشّة، الطقّة بالبداية، الطبول أو التشويش - ويجيك تقرير قصير.
 ملفاتك تبقى على جهازك في <code>samples\_mine</code>؛ ما تنرفع أبد.</li>
 <li><b>اختيارك ومسؤوليتك</b>: استورد بس الأصوات اللي يحق لك تستخدمها. البيت لاب ما يتحقق من مصدر أي صوت وما يتحمّل أي مسؤولية عنه.</li>
-<li><b>استخدمه في</b>: حط الصوت في أي نوع (أو كل الأنواع)، في أي جزء، أقل / عادي / أكثر / دايماً.</li>
+<li><b>الدرامز</b>: في محرر الصوت اختر صوت ← <b>درامز</b> ← كيك، سنير، كلاب، هاي هات، هاي هات مفتوح، ريم أو 808، وبعدين الطقم. للدرامز
+سلايدرات خاصة - الطبقة، نزول النغمة، اللون، الجسم، الحضور، الضربة، البداية، الطول، التشويش، الصدى، قص الباص، قص الحدة، اختلاف الضربات،
+المستوى - و<b>ادمجه مع</b> يمزج نفس الدرم من طقم ثاني (مزج الطبقة يحدد كمّيته). وزر اسمع يشغّله في إيقاع قصير مع باقي الطقم.
+الدرام حقك ينعزف بدال حق الطقم، بالضبط مثل ما سويته.</li>
+<li><b>شغّله في … استخدمه</b>: تحت كل صوت اختر النوع (أو كل الأنواع)، الجزء، وكم مرة - <b>دايماً</b> (الأساسي لأصواتك)، أكثر، عادي أو أقل -
+وبعدين اضغط <b>استخدمه</b>. لين تضغطه يكتب تحت الصوت "للحين ما هو مستخدم بأي مكان". وين ينعزف يطلع تحته مباشرة، و× يشيله.</li>
+<li><b>اسمعه في لحن</b>: يفتح أحدث لحن لك في «عدّل لحن» والصوت حاطه مكانه - اضغط سوّ النسخة الجديدة عشان تسمعه.
+وفي «عدّل لحن» تقدر بعد تدخّل أو تطلّع أي درام من أصواتك في لحن واحد.</li>
+<li>أصواتك موجودة في <b>سوّي</b> بعد (اختار الآلات ← حقّتك)، وتقدر تكتبها باسمها: "a pop beat with meaow".
+كل اسم ما يتكرر - إذا الاسم مأخوذ (أو اسم آلة من آلات الاستوديو) ينضاف له رقم.</li>
+<li>مراجعة المنتج تحسب أصواتك اختيارك - ما تنزّل اللحن بسببها أبداً، وتقولك إذا بعّدته عن نوعه.</li>
 <li><b>المشاركة</b>: الأصوات المستوردة تنشارك بالاسم بس (صاحبك إذا ما عنده الملف يجيه صوت النوع الأصلي، وينقال له أي صوت ناقص)؛
 أصوات المحرر تنتقل كوصفة وتنبني على جهاز صاحبك. تطلع لك ملاحظة قصيرة قبل لا تشارك.</li>
 <li>الحذف ينقل الملفات المستوردة لـ <code>samples\_mine\_to_delete</code> - ما ينحذف شي.</li></ul>`],

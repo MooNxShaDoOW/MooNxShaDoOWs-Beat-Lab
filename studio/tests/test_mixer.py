@@ -211,3 +211,158 @@ class Settings(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HookCount(unittest.TestCase):
+    def test_two_or_three_hooks_is_decided_once_per_beat(self):
+        """20 Dec (MooNxShaDoOW: 'default 2-3 hooks, most are 2'): each take drew its own 2-or-3 and the critic kept the
+        2-hook take - now the studio decides once (hooks_pick) and every take of the beat has that many hooks."""
+        bad = []
+        for g in sorted(C.GENRES):
+            for sd in range(6):
+                for want in (2, 3):
+                    S = C.compose(g, None, "", sd * 31 + 5, "", None, 210.0, EVERYTHING, prefs={}, recent=[], hooks_pick=want)
+                    n = sum(1 for nm, _, _ in S.sections if nm.startswith("hook"))
+                    if n != want and not (want == 3 and n == 2):            # (a form with room for 2 only stays 2)
+                        bad.append((g, sd, want, n))
+                    if want == 3 and n == 2:
+                        bad.append((g, sd, "3 asked, 2 made"))
+                    self.assertEqual(S.replay.get("hooks_pick"), want, "a re-play keeps the same form")
+        self.assertLessEqual(len(bad), 4, bad[:6])
+        S = C.compose("trap", None, "", 9, "", None, 210.0, EVERYTHING, prefs={"rules": {"hooks": 1}}, recent=[], hooks_pick=3)
+        self.assertEqual(sum(1 for nm, _, _ in S.sections if nm.startswith("hook")), 1, "his Mixer rule still wins")
+
+
+class Extras(unittest.TestCase):
+    """20 Dec (MooNxShaDoOW: 'whats that sound like bap bap bap in middle of hooks' -> 'add a Vocal chops row to the Mixer
+    for every case like this ... default off too'): vocal chops, DJ scratches, cowbell ticks and groove percussion are
+    his choice now - Off / Less / Normal / More per genre; chops Off unless he turns them on."""
+
+    def bars(self, g, xl, section="hook1", n=8, seed=4):
+        P = C.GENRES[g]
+        rng = random.Random(seed)
+        plan = C.drum_plan(P["drums"], random.Random(seed + 1))
+        return [h for b in range(n) for h in C.drum_bar(P["drums"], rng, plan, b, b % 4, 4, section, 2, genre=g, extras=xl)]
+
+    def test_defaults(self):
+        for g in C.GENRES:
+            D = C.feel_defaults(g)
+            self.assertEqual(D["chops"], "off", g)
+            self.assertEqual(D["scratch"], "normal" if g in ("g-funk", "boom bap", "phonk") else "off", g)
+            self.assertEqual(D["cowbell"], "normal" if g == "phonk" else "off", g)
+            self.assertEqual(C.extra_levels(g), {k: D[k] for k in C.EXTRAS})
+        self.assertEqual(C.clean_feel({"chops": "more", "scratch": "loud", "cowbell": 3}), {"chops": "more"})
+
+    def test_chops_off_by_default_and_each_level_counts(self):
+        cnt = lambda xl: sum(1 for p, _, _ in self.bars("phonk", xl) if p == "chop")
+        self.assertEqual(cnt(C.extra_levels("phonk")), 0, "no chops unless he turns them on")
+        got = [cnt(dict(C.extra_levels("phonk"), chops=lv)) for lv in ("less", "normal", "more")]
+        self.assertEqual(got, [4, 12, 28], "8 hook bars: 1 / 3 / 7 chops per 2 bars")
+        self.assertEqual(sum(1 for p, _, _ in self.bars("phonk", dict(C.extra_levels("phonk"), chops="more"), "verse1") if p == "chop"), 0,
+                         "chops stay in the hooks")
+        self.assertGreater(sum(1 for p, _, _ in self.bars("trap", dict(C.extra_levels("trap"), chops="normal")) if p == "chop"), 0,
+                           "turned on in another genre, they play there too")
+
+    def test_turning_one_off_changes_nothing_else(self):
+        for g in C.GENRES:
+            base = C.extra_levels(g)
+            for k, parts in (("scratch", {"scratch"}), ("cowbell", {"cowbell"}), ("chops", {"chop"})):
+                if k == "scratch" and g not in C.EXTRA_HOME["scratch"]:
+                    continue                                                  # (turned ON outside its home it draws its own chance)
+                on_ = self.bars(g, dict(base, **{k: "more"}), "verse1" if k == "scratch" else "hook1", seed=7)
+                off_ = self.bars(g, dict(base, **{k: "off"}), "verse1" if k == "scratch" else "hook1", seed=7)
+                self.assertFalse([h for h in off_ if h[0] in parts], (g, k))
+                self.assertEqual([h for h in on_ if h[0] not in parts], off_, (g, k, "the rest of the drums stay the same"))
+
+    def test_scratch_levels_and_groove(self):
+        sc = lambda lv: sum(sum(1 for p, _, _ in self.bars("phonk", dict(C.extra_levels("phonk"), scratch=lv), "verse1", 16, s) if p == "scratch") for s in range(12))
+        a, b, c = sc("less"), sc("normal"), sc("more")
+        self.assertTrue(0 < a < b < c, (a, b, c))
+        self.assertEqual(sc("off"), 0)
+        gr = lambda g, lv, sec: sum(1 for p, _, _ in self.bars(g, dict(C.extra_levels(g), groove=lv), sec) if p in ("rim", "perc"))
+        self.assertEqual(gr("trap", "off", "hook1"), 0)
+        self.assertEqual(gr("trap", "less", "verse1"), 0, "'less': hooks only")
+        self.assertGreater(gr("trap", "less", "hook1"), 0)
+        self.assertGreater(gr("lo-fi", "normal", "hook1"), 0, "a genre without its own groove borrows one")
+
+    def test_a_beat_follows_his_mixer(self):
+        S = C.compose("phonk", None, "", 11, "", None, 180.0, EVERYTHING, prefs={}, recent=[])
+        self.assertFalse([d for d in S.drums if d[1] == "chop"], "default: no chops")
+        self.assertIn("extras:", C.extras_line(S))
+        self.assertIn("vocal chops", C.extras_line(S).split("off:")[1])
+        S = C.compose("phonk", None, "", 11, "", None, 180.0, EVERYTHING, prefs={"feel": {"chops": "normal", "cowbell": "off"}}, recent=[])
+        hooks = [(b * S.bar_s, (b + nb) * S.bar_s) for n, b, nb in S.sections if n.startswith("hook")]
+        ch = [t for t, p, _ in S.drums if p == "chop"]
+        self.assertTrue(ch and all(any(a - 0.01 <= t < b for a, b in hooks) for t in ch), "his chops, in the hooks only")
+        self.assertFalse([d for d in S.drums if d[1] == "cowbell"])
+        self.assertIn("vocal chops normal", C.extras_line(S))
+
+
+class EveryRuleKept(unittest.TestCase):
+    """20 Dec pm (MooNxShaDoOW: "last two beats didn't respect changes to the mixer, 3 hooks in a 2:30 window needs
+    shorter hooks too ... make sure everything respects mixer settings")."""
+
+    def test_his_phonk_settings(self):
+        pr = {"inst": {}, "feel": {"punch": "soft", "drums": "wild"}, "rules": {"length": 150, "hooks": 3, "verse_bars": 8}}
+        for sd in range(8):
+            S = C.compose("phonk", None, "", sd * 13 + 1, "hook early", 8, 150.0, EVERYTHING, prefs=pr, recent=[])
+            pf = max(1, int(round(S.bpm / S.felt)))
+            k = [(nm.rstrip("0123456789"), nb // pf) for nm, _, nb in S.sections]
+            self.assertEqual(sum(1 for x, _ in k if x == "hook"), 3, k)
+            self.assertEqual({n for x, n in k if x == "verse"}, {8}, k)
+            self.assertEqual(len({n for x, n in k if x == "hook"}), 1, "all hooks the same length")
+            self.assertLessEqual(abs(S.n_bars * S.bar_s - 150), 9, (round(S.n_bars * S.bar_s), k))
+            self.assertIn("hooks shortened", S.rules_note)
+            self.assertIn("your song rules", C.describe(S, {}))
+
+    def test_mixer_verse_length_beats_the_request(self):
+        S = C.compose("trap", None, "", 4, "hook early", 8, 210.0, EVERYTHING, prefs={"rules": {"verse_bars": 16}}, recent=[])
+        pf = max(1, int(round(S.bpm / S.felt)))
+        self.assertEqual({nb // pf for nm, _, nb in S.sections if nm.startswith("verse")}, {16})
+
+    def test_random_rules_all_kept(self):
+        bad = []
+        for i in range(160):
+            r = random.Random(1000 + i)
+            g = r.choice(sorted(C.GENRES))
+            R = {}
+            if r.random() < 0.7:
+                R["hooks"] = r.randint(0, 4)
+            if r.random() < 0.6:
+                R["verse_bars"] = r.choice([8, 12, 16, 24])
+            if r.random() < 0.7:
+                R["length"] = r.choice([120, 150, 180, 210, 240])
+            for k in ("intro", "outro", "bridge"):
+                if r.random() < 0.3:
+                    R[k] = r.random() < 0.5
+            if r.random() < 0.4:
+                lo = r.randint(60, 150)
+                R["bpm"] = [lo, lo + r.randint(0, 20)]
+            if r.random() < 0.3:
+                R["key"] = r.choice(["C#m", "F", "Am", "Gm", "D"])
+            S = C.compose(g, None, "", i, "", None, float(R.get("length", 210)), EVERYTHING, prefs={"rules": R}, recent=[])
+            pf = max(1, int(round(S.bpm / S.felt)))
+            k = [(nm.rstrip("0123456789"), nb) for nm, _, nb in S.sections]
+            hooks = [n for x, n in k if x == "hook"]
+            why = []
+            if "hooks" in R and len(hooks) != R["hooks"]:
+                why.append("hooks")
+            if len(set(hooks)) > 1:
+                why.append("hooks differ")
+            if "verse_bars" in R and any(n // pf != R["verse_bars"] for x, n in k if x == "verse"):
+                why.append("verse length")
+            if "length" in R and abs(S.n_bars * S.bar_s - R["length"]) > max(8, 0.06 * R["length"]) and not S.rules_note:
+                why.append("length (and the report doesn't say why)")
+            if (R.get("intro") is False and k[0][0] == "intro") or (R.get("intro") is True and k[0][0] != "intro"):
+                why.append("intro")
+            if (R.get("outro") is False and k[-1][0] == "outro") or (R.get("outro") is True and k[-1][0] != "outro"):
+                why.append("outro")
+            if (R.get("bridge") is False and any(x == "bridge" for x, _ in k)) or (R.get("bridge") is True and not any(x == "bridge" for x, _ in k)):
+                why.append("bridge")
+            if "bpm" in R and not any(R["bpm"][0] - 0.5 <= S.bpm / m <= R["bpm"][1] + 0.5 for m in (1, 2)):
+                why.append("tempo")
+            if "key" in R and S.key != R["key"]:
+                why.append("key")
+            if why:
+                bad.append((g, R, why))
+        self.assertEqual(bad, [])

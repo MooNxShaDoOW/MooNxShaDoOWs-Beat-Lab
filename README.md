@@ -15,18 +15,46 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
 - **The Mixer** for experts: your own instruments per genre (never / less / more / always), volumes, song rules
   (0-4 hooks, verse and song length, tempo, key, intro / outro / bridge) - and any beat re-played your way: louder or
   quieter parts, other instruments, a new melody for one part (saved as a new beat, the original stays)
-- **Sound & feel** per genre (scale, chords, swing, 808 slides and drive, tone, space, width, vinyl...) - and
-  **saved Mixer settings** you can share: save them under a name, send the file to a friend, he imports it
+- **Sound & feel** per genre (scale, chords, swing, 808 slides and drive, tone, space, width, vinyl, drum variety...),
+  **Extras** you switch per genre (vocal chops, DJ scratches, cowbell ticks, groove percussion - Off / Less / Normal /
+  More, each with an example to hear) - and **saved Mixer settings** you can share: save them under a name, send the
+  file to a friend, he imports it
+- **Your song rules always win**: hooks, verse length, song length, intro / outro / bridge, tempo and key are kept
+  exactly - 3 hooks in 2:30 get shorter hooks instead of a longer song, and the report says when something had to give
+- **Drums that never sound the same twice**: every beat tunes and colours its kit its own way, and no two hits are
+  exactly alike (Drum variety: Same / Normal / Wide)
 - **84 instruments**, all free to use: made in code by the studio or free CC0 recordings - keys, bells and mallets,
   strings, guitars and plucks, brass and winds, synths, choir and world instruments. Pick them by family and feel, and
   hover to hear each one play a short phrase in your genre's tempo and scale
 - **My sounds**: a Sound editor (tone, attack, length, octave, width, drive, room, vibrato, level - save it as your own
-  sound) and **import your own instruments** (one note or a folder of notes, checked for pitch, clipping and noise).
+  sound), **your own drums and 808s** (start from any kit's kick, snare, clap, hats or rim: pitch, pitch drop, tone,
+  body, presence, snap, attack, length, drive, room, low / high cut, hit variation, or layer it with a second kit) and
+  **import your own instruments** (one note or a folder of notes, checked for pitch, clipping and noise).
   They stay on your PC; you're responsible for the sounds you import. Use them in any genre - the review tells you if
   they pull a beat away from its genre, and never marks you down for your choice
 - Everything by clicking - the only thing you ever paste is a YouTube link - and a built-in **Guide** page: how the studio
   works, how every review is calculated, tips and tricks
 - 15 languages, its own app window, everything runs on your PC
+
+## What's new (December 20)
+- **Your own drums and 808s** in My sounds: start from any kit's kick, snare, clap, hi-hat, open hat, rim or an 808 and
+  shape it - 14 controls, plus **Layer with** (blend in the same drum from a second kit). Pick where it plays right
+  under the sound ("Play it in *phonk* as *kick* - Always - **Use it**"), hear it in your newest beat, and see where
+  it's used. Your drums can also be switched in or out of one beat in Edit a beat.
+- **Your own sounds work everywhere**: Create lists them, the reports name them ("double: meaow 2 (yours)"), and the
+  judges never mark a beat down for your choice - a lead you picked is "your choice", not a missing genre trait.
+- **Drum variety** (Sound & feel): each beat tunes and colours its kit - snares, claps and rims were nearly the same
+  sound in every kit - and kick, snare, clap, rim and open hat get several takes so no two hits are identical.
+  Same / Normal / Wide; the report names each beat's drum character.
+- **Extras** (Sound & feel): vocal chops, DJ scratches, cowbell ticks and groove percussion, Off / Less / Normal / More
+  per genre, ▶ plays an example. Vocal chops are now **off unless you turn them on**. In Edit a beat a finished beat's
+  chops, scratches and cowbell can be made quieter, louder or taken out.
+- **Song rules are always kept**: the form is built from your hooks and verse length and fitted to your song length
+  (shorter hooks first, then intro / outro); a Bridge: On always gets a bridge; the Mixer's verse length wins over a
+  request's "hook early". When your rules can't fit the length, the report says so.
+- **2 or 3 hooks, really half and half**: the studio decides once per beat - before, each of the two takes drew its
+  own and the critic nearly always kept the 2-hook take.
+- **One app in Task Manager**: the studio's server runs inside the Beat Lab window's own group, and closes with it.
 
 ## Screenshots
 

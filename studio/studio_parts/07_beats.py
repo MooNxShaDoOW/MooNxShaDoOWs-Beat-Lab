@@ -78,13 +78,14 @@ def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: 
     work = tempfile.mkdtemp(prefix="composed_")
     try:
         cands = []
-        for i in range(max(1, int(n_aud))):
+        hooks_pick = random.choice((2, 3))   # 20 Dec: 2 or 3 hooks decided once - every take shares it (the critic picks the
+        for i in range(max(1, int(n_aud))):  # better take, never the hook count)
             _stop_point()
             if project:
                 S, seed_ = project["S"], project["S"].seed
             else:
                 seed_ = random.randint(1, 2147483647)
-                S = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=follow)
+                S = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=follow, hooks_pick=hooks_pick)
             # MooNxShaDoOW 16 Dec: 'let the team pick which fits the work' - every audition plays a DIFFERENT kit + 808
             # from the genre's pool, and the critic keeps the combination that sounds best for THIS beat
             var_i = var if i == 0 or lib is None else dict(lib.next_variant(g, pf_), genre=g)
@@ -188,6 +189,10 @@ def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: 
             try:   # what the user set on purpose in the Mixer is judged as his choice, not a fault
                 _cr._STATE["user_choices"] = _comp.user_choices(S)
                 _cr._STATE["outside"] = [_pretty(x) for x in _comp.outside_instruments(S)]   # the drift note (19 Dec)
+                import my_sounds as ms_                                       # + his own drums / 808 (20 Dec)
+                nm_ = ms_.names(os.path.join(STUDIO_DIR, "samples"))
+                _cr._STATE["outside"] += [f"{nm_.get(i_, i_)} ({ms_.PART_NAMES.get(p_, p_)})"
+                                          for p_, i_ in (getattr(S, "own_drums", None) or {}).items()]
             except Exception as e:
                 _cr._STATE["user_choices"] = {}
                 _cr._STATE["outside"] = []
@@ -1282,10 +1287,16 @@ def mixer_choices() -> dict:
         fam_, feel_ = gi_.family_of, gi_.FEEL.get
     except Exception:
         fam_, feel_ = (lambda x: "Yours"), (lambda x, d="": d)
+    try:                                                                  # 20 Dec: his own drum sounds, per part
+        import my_sounds as ms_
+        own_d = {p_: [{"id": i_, "name": n_, "mine": True} for i_, n_ in v_] for p_, v_ in ms_.drums_of(samples).items()}
+    except Exception:
+        own_d = {}
     return {"melodic": [{"id": x, "name": _pretty(x), "fam": fam_(x), "feel": feel_(x, "")} for x in mel],
             "bass": [{"id": x, "name": "808" if x == "808" else _pretty(x)} for x in bass],
             "kit": [{"id": x, "name": x.replace("_", " ")} for x in (lib.kits() if lib is not None else [])],
-            "808": [{"id": x, "name": x.replace("_", " ")} for x in (lib.flavours808() if lib is not None else [])]}
+            "808": [{"id": x, "name": x.replace("_", " ")} for x in (lib.flavours808() if lib is not None else [])],
+            "drums": {p_: v_ for p_, v_ in own_d.items() if p_ != "808"}, "my808": own_d.get("808", [])}
 
 
 def mixer_defaults(genre: str) -> dict:
@@ -1398,6 +1409,10 @@ def _mx_share_sounds(body: dict) -> dict:
         s = have.get(sid)
         if not s:
             continue
+        if s.get("type") == "drum":                                            # 20 Dec: a drum travels as its recipe too
+            out[sid] = {"name": s.get("name", sid), "type": "drum", "part": s.get("part", ""), "kit": s.get("kit", ""),
+                        "recipe": s.get("recipe") or {}}
+            continue
         out[sid] = ({"name": s.get("name", sid), "type": "variant", "base": s.get("base", ""), "recipe": s.get("recipe") or {}}
                     if s.get("type") == "variant" else {"name": s.get("name", sid), "type": "import"})
     return out
@@ -1415,6 +1430,25 @@ def _mx_take_sounds(body: dict, shared: dict) -> tuple:
         s = shared.get(sid) if isinstance(shared, dict) else None
         nm = str((s or {}).get("name") or sid[3:].replace("_", " "))[:40]
         base_ok_ = _ins is not None and _ins.get(str((s or {}).get("base", "")), samples, FFMPEG) is not None
+        if s and s.get("type") == "drum":                                     # 20 Dec: his drum, rebuilt from OUR kit
+            lib_ = _slib()
+            part_, kit_ = str(s.get("part", "")), str(s.get("kit", ""))
+            have_kit = lib_ is not None and kit_ in (lib_.flavours808() if part_ == "808" else lib_.kits())
+            same = by_name.get(nm.lower())
+            if same and mine[same].get("type") == "drum" and mine[same].get("part") == part_ and mine[same].get("kit") == kit_ \
+                    and mine[same].get("recipe") == ms_.clean_recipe(s.get("recipe"), "808" if part_ == "808" else "drum"):
+                remap[sid] = same
+            elif have_kit:
+                r = ms_.save_drum(samples, part_, kit_, nm, s.get("recipe") or {})
+                if r.get("ok"):
+                    remap[sid] = r["id"]
+                    rebuilt.append(r.get("name", nm))
+                    by_name[r.get("name", nm).lower()] = r["id"]
+                else:
+                    missing.append(nm)
+            else:
+                missing.append(nm)
+            continue
         if s and s.get("type") == "variant" and not str(s.get("base", "")).startswith("my_") and base_ok_:
             same = by_name.get(nm.lower())
             if same and mine[same].get("type") == "variant" and mine[same].get("base") == s.get("base") \
@@ -1504,7 +1538,11 @@ def mixer_presets(action: str = "list", name: str = "", text: str = "", by: str 
             os.makedirs(folder, exist_ok=True)
             p = folder
         if os.name == "nt":
-            subprocess.Popen(["explorer.exe", "/select,", p] if p.endswith(".json") else ["explorer.exe", p])
+            args = ["explorer.exe", "/select,", p] if p.endswith(".json") else ["explorer.exe", p]
+            try:
+                subprocess.Popen(args, creationflags=0x01000000)    # outside the Beat Lab's job (stays open after it)
+            except OSError:
+                subprocess.Popen(args)
     items = []
     if os.path.isdir(folder):
         for f in sorted(os.listdir(folder), key=str.lower):
@@ -1549,7 +1587,9 @@ def mixer_info(beat: str) -> dict:
     sec = [(n, round(b0 * S.bar_s), round(nb * S.bar_s)) for n, b0, nb in S.sections]
     return {"ok": True, "genre": S.genre, "bpm": round(S.bpm), "key": S.key, "sections": sec, "parts": parts,
             "kit": (pj.get("var") or {}).get("kit"), "808": (pj.get("var") or {}).get("808"),
-            "reroll": bool(getattr(S, "replay", None)), "choices": mixer_choices()}
+            "reroll": bool(getattr(S, "replay", None)), "choices": mixer_choices(),
+            "own_drums": dict(getattr(S, "own_drums", None) or {}),            # his drum sounds in this beat (20 Dec)
+            "extras": {k_: n_ for k_, n_ in ((k_, sum(1 for _, p_, _ in S.drums if p_ == part_)) for k_, part_ in EDIT_EXTRAS.items()) if n_}}
 
 
 def edit_beat(beat: str, changes: dict) -> str:
@@ -1591,6 +1631,35 @@ def edit_beat(beat: str, changes: dict) -> str:
             notes.append(f"{k_}: {var.get(k_)} -> {v_}")
             var[k_] = v_
             ed["swapped"] = sorted(set(ed.get("swapped") or []) | {k_})
+    if isinstance(ch.get("drums"), dict):                                     # 20 Dec: his own drum / 808 sounds, this beat
+        import my_sounds as ms_
+        have_ = ms_.load(samples)["sounds"]
+        cur_ = dict(getattr(S, "own_drums", None) or {})
+        dd_ = dict(ed.get("drums") or {})
+        for p_, sid_ in ch["drums"].items():
+            if p_ not in _comp.DRUM_ROLES + ("808",):
+                continue
+            sid_ = str(sid_ or "")
+            if sid_ and not ((have_.get(sid_) or {}).get("type") == "drum" and have_[sid_].get("part") == p_):
+                continue
+            if sid_ == cur_.get(p_, ""):
+                continue
+            dd_[p_] = sid_
+            nm_ = (have_.get(sid_) or {}).get("name", sid_)
+            notes.append(f"{ms_.PART_NAMES.get(p_, p_)}: " + (f"your '{nm_}'" if sid_ else "the kit's own"))
+            ed["swapped"] = sorted(set(ed.get("swapped") or []) | {p_})
+        ed["drums"] = dd_
+    if isinstance(ch.get("extras"), dict):                                    # 20 Dec: vocal chops / scratches / cowbell, this beat
+        ex_ = dict(ed.get("extras") or {})
+        for k_, how_ in ch["extras"].items():
+            part_ = EDIT_EXTRAS.get(k_)
+            mul_ = {"off": 0.0, "quieter": 0.5, "louder": 1.6}.get(how_)
+            if not part_ or mul_ is None or not any(p_ == part_ for _, p_, _ in S.drums):
+                continue
+            S.drums = [(t_, p_, v_ * mul_) for t_, p_, v_ in S.drums if p_ != part_ or mul_ > 0]
+            ex_[k_] = how_
+            notes.append(f"{_comp.EXTRA_NAMES[k_]} {how_}")
+        ed["extras"] = ex_
     rr = [p_ for p_ in (ch.get("reroll") or []) if p_ in tuple(_comp.INST_ROLES) + ("drums",)]
     if rr:
         rp = getattr(S, "replay", None)
@@ -1600,7 +1669,7 @@ def edit_beat(beat: str, changes: dict) -> str:
             S2 = _comp.compose(rp["genre"], rp["bpm"], rp["key"], rp["seed"], rp["words"], rp["verse_bars"], rp["duration"],
                                set(rp["available"]) if rp.get("available") else None, rp["felt_bpm"], rp["freedom"], None,
                                prefs=rp["prefs"], recent=rp["recent"], alt=random.randint(1, 10 ** 6), form_hist=rp.get("form_hist"),
-                               follow=rp.get("follow"))
+                               follow=rp.get("follow"), hooks_pick=rp.get("hooks_pick"))
             if S2.sections != S.sections or S2.chords != S.chords:
                 _warn("the new take didn't line up with this beat - kept the old parts")
             else:
@@ -1649,8 +1718,17 @@ def _genre_phrase(g: str, root: int, kind: str) -> list:
 def preview_sound(kind: str, name: str, genre: str = "", inst_=None, out_: str = "", gain_db: float = 0.0) -> str:
     """~1.5 s of any instrument, bass, kit or 808 (the Mixer's play button). Cached in logs/previews.
     With a genre (19 Dec: the picker's preview), an instrument plays a short phrase at that genre's tempo, in its scale."""
+    if str(kind) == "extra":                                                 # 20 Dec: an extra's example (the Mixer's ▶)
+        k_, _, lv_ = re.sub(r"[^\w-]", "", str(name))[:40].partition("-")
+        return extra_preview(k_, lv_, genre)
     kind = str(kind) if str(kind) in ("inst", "bass", "kit", "808") else "inst"
     name = re.sub(r"[^\w-]", "", str(name))[:40]                            # a file name of its own, never a path
+    if name.startswith("my_") and inst_ is None:                              # one of his DRUM sounds (20 Dec): its groove
+        import my_sounds as ms_
+        s_ = ms_.load(os.path.join(STUDIO_DIR, "samples"))["sounds"].get(name) or {}
+        if s_.get("type") == "drum":
+            return drum_preview(s_.get("part", ""), s_.get("kit", ""), s_.get("recipe") or {}, genre,
+                                os.path.join(PREVIEW_DIR, f"drum_{name}_{int(ms_._stamp(os.path.join(STUDIO_DIR, 'samples')))}.wav"))
     g_ = (_comp.genre_of(str(genre or "")) if (_comp is not None and kind == "inst" and genre) else None)
     os.makedirs(PREVIEW_DIR, exist_ok=True)
     out = out_ or os.path.join(PREVIEW_DIR, f"{kind}_{name}" + (f"_{re.sub(r'[^a-z]', '', g_)}" if g_ else "")
@@ -1716,13 +1794,207 @@ def mine_list() -> dict:
     samples = os.path.join(STUDIO_DIR, "samples")
     d = ms_.load(samples)["sounds"]
     out = []
+    lib = _slib()
     for sid, v in d.items():
-        plays = _ins.get(sid, samples, FFMPEG) is not None if _ins is not None else False
+        sk_ = ms_.kind_of(v)
+        if sk_ == "drum":
+            plays = ms_.drum_hit(sid, samples, lib) is not None
+            base_name = f"{str(v.get('kit', '')).replace('_', ' ')} {ms_.PART_NAMES.get(v.get('part'), v.get('part', ''))}"
+        elif sk_ == "808":
+            plays = ms_.note_808(sid, samples, lib, 24) is not None
+            base_name = f"808 {str(v.get('kit', '')).replace('_', ' ')}"
+        else:
+            plays = _ins.get(sid, samples, FFMPEG) is not None if _ins is not None else False
+            base_name = _pretty(v.get("base", "")) if v.get("base") else ""
         out.append({"id": sid, "name": v.get("name") or sid, "type": v.get("type"), "base": v.get("base", ""),
-                    "base_name": _pretty(v.get("base", "")) if v.get("base") else "", "recipe": v.get("recipe") or {},
+                    "part": v.get("part", ""), "kit": v.get("kit", ""), "skind": sk_,
+                    "base_name": base_name, "recipe": v.get("recipe") or {},
                     "kind": v.get("kind", ""), "files": v.get("files", 0), "made": v.get("made", ""), "plays": plays})
     out.sort(key=lambda x: x["name"].lower())
-    return {"ok": True, "sounds": out, "sliders": {k: list(v) for k, v in ms_.RECIPE.items()}}
+    return {"ok": True, "sounds": out, "sliders": {k: list(v) for k, v in ms_.RECIPE.items()},
+            "sliders_by_kind": {k_: {k: list(v) for k, v in R_.items()} for k_, R_ in ms_.SLIDERS.items()},
+            "drum_parts": list(ms_.DRUM_PARTS) + ["808"],
+            "kits": lib.kits() if lib is not None else [], "flavours808": lib.flavours808() if lib is not None else []}
+
+
+def _drum_base(base: str):
+    """'drum:<part>:<kit>' (the Sound editor starting from a kit's drum, or an 808 flavour) -> (part, kit) or None."""
+    import my_sounds as ms_
+    m_ = re.fullmatch(r"drum:(\w+):([\w-]{1,40})", str(base or ""))
+    if not m_ or (m_.group(1) not in ms_.DRUM_PARTS and m_.group(1) != "808"):
+        return None
+    return m_.group(1), m_.group(2)
+
+
+def drum_preview(part: str, kit: str, recipe: dict, genre: str = "", out: str = "") -> str:
+    """A drum sound in a short groove (~3 s), so it's judged in place: the featured drum (through the recipe) at full
+    level, the rest of the same kit quietly around it. An 808: a little bass line with the kit's kick."""
+    import my_sounds as ms_
+    lib = _slib()
+    if lib is None:
+        return ""
+    sr = 44100
+    g_ = _comp.genre_of(str(genre or "")) if (_comp is not None and genre) else None
+    bpm = 90.0
+    try:
+        if g_:
+            lo_, hi_ = _comp.GD.dna(g_)["bpm"]
+            bpm = float((lo_ + hi_) / 2)
+            if bpm > 120:
+                bpm /= 2                                                          # trap / drill counted in half time
+    except Exception:
+        pass
+    beat = 60.0 / bpm
+    buf = np.zeros((int(8 * beat * sr) + sr, 2), np.float32)
+    kind = "808" if part == "808" else "drum"
+    ctx_kit = kit if part != "808" else "classic"
+
+    def hit(fo, sfx=""):
+        y = lib.drum(fo, ctx_kit, sr, sfx)
+        return None if y is None else np.asarray(y, np.float32)
+    ctx = {"kick": hit("kick"), "snare": hit("snare"), "hat": hit("hat_closed")}
+    plan = []                                                                  # (time in beats, part)
+    for bar in (0, 4):
+        plan += [(bar + 0, "kick"), (bar + 1.5, "kick"), (bar + 2.5, "kick"), (bar + 1, "snare"), (bar + 3, "snare")]
+        plan += [(bar + i * 0.5, "hat") for i in range(8)]
+    if part == "808":
+        for bar in (0, 4):
+            for t_, m_, d_ in ((0, 24 + 9, 1.4), (1.5, 24 + 9, 0.9), (2.5, 24 + 4, 1.4)):
+                base_ = ms_.drum_source(lib, "808", kit, recipe, sr, m_)      # (with his Layer, if any)
+                if base_ is None:
+                    continue
+                y = ms_.process_drum(base_, recipe, "808")
+                y = y[:int(d_ * beat * sr)].copy()
+                f = min(len(y), int(0.02 * sr))
+                if f:
+                    y[-f:] *= np.linspace(1, 0, f)
+                _comp._place(buf, np.repeat(y[:, None], 2, 1) * 0.9, (bar + t_) * beat)
+    else:
+        base_ = ms_.drum_source(lib, part, kit, recipe, sr)                  # (with his Layer, if any)
+        if base_ is None:
+            return ""
+        mine_ = ms_.process_drum(base_, recipe, kind)
+        r_ = ms_.clean_recipe(recipe, kind)
+        tk_ = ms_.drum_takes(mine_, float(r_.get("vary", 0.5)), 3, seed=7, part=part)   # his Hit variation, heard
+        feat = {"kick": [0, 1.5, 2.5], "snare": [1, 3], "clap": [1, 3], "hat": [i * 0.5 for i in range(8)],
+                "ohat": [0.5, 1.5, 2.5, 3.5], "rim": [0.75, 2.25, 3.5]}[part]
+        n_ = 0
+        for bar in (0, 4):
+            for t_ in feat:
+                y_ = tk_[n_ % len(tk_)]
+                n_ += 1
+                _comp._place(buf, np.repeat(y_[:, None], 2, 1), (bar + t_) * beat)
+    for t_, p_ in plan:
+        if p_ == part or (part == "clap" and p_ == "snare") or (part == "ohat" and p_ == "hat"):
+            continue                                                           # his sound is the one heard there
+        y = ctx.get(p_)
+        if y is not None:
+            _comp._place(buf, np.repeat(y[:, None], 2, 1) * (0.22 if p_ == "hat" else 0.35), t_ * beat)
+    pk = float(np.abs(buf).max())
+    if pk <= 1e-6:
+        return ""
+    os.makedirs(PREVIEW_DIR, exist_ok=True)
+    out = out or os.path.join(PREVIEW_DIR, "drum_preview.wav")
+    lvl_ = 10 ** (float(ms_.clean_recipe(recipe, kind).get("level", 0.0)) / 20.0)
+    sf.write(out, buf * (0.7 / pk) * min(1.4, lvl_), sr)                       # (the Level slider is heard)
+    return out
+
+
+EXTRA_FEATURED = {"chops": ("chop",), "scratch": ("scratch",), "cowbell": ("cowbell",), "groove": ("rim", "perc")}
+
+
+def extra_preview(kind: str, level: str = "normal", genre: str = "", out: str = "") -> str:
+    """An example of one EXTRA (vocal chops, DJ scratches, cowbell ticks, groove percussion) at a level: 4 bars of a
+    hook made by the composer's own drum code with only that extra on - played up front, the kit quietly around it.
+    'Off' plays it at Normal, so he can hear what he'd be turning on."""
+    if _comp is None or kind not in _comp.EXTRAS:
+        return ""
+    lv = level if level in ("less", "normal", "more") else "normal"
+    g = _comp.genre_of(str(genre or "")) or (_comp.EXTRA_HOME[kind] or ("phonk",))[0]
+    os.makedirs(PREVIEW_DIR, exist_ok=True)
+    out = out or os.path.join(PREVIEW_DIR, f"extra_{kind}_{lv}_{re.sub(r'[^a-z]', '', g)}.wav")
+    if os.path.isfile(out):
+        return out
+    lib = _slib()
+    if lib is None:
+        return ""
+    sr = _comp.SR
+    P = _comp.GENRES[g]
+    lo_, hi_ = _comp.GD.dna(g).get("bpm") or P["bpm"]
+    bar_s = 240.0 / ((lo_ + hi_) / 2.0)
+    xl = {k: "off" for k in _comp.EXTRAS}
+    xl[kind] = lv
+    feat = EXTRA_FEATURED[kind]
+    hits = []
+    for sd in range(40):                                                      # a take where the extra is heard (scratches are by chance)
+        rng = random.Random(sd)
+        plan = _comp.drum_plan(P["drums"], random.Random(sd + 100))
+        hits = [(b * bar_s + s48 * bar_s / 48, p_, v_) for b in range(4)
+                for p_, s48, v_ in _comp.drum_bar(P["drums"], rng, plan, b, b, 4, "hook1", 2, genre=g, extras=xl)]
+        if any(p_ in feat for _, p_, _ in hits):
+            break
+    if not any(p_ in feat for _, p_, _ in hits):
+        return ""
+    samples = os.path.join(STUDIO_DIR, "samples")
+    smp = {p_: lib.drum(fo_, "classic", sr, sfx_) for p_, (fo_, sfx_) in
+           {"kick": ("kick", ""), "snare": ("snare", ""), "clap": ("clap", "_layered"), "hat": ("hat_closed", ""),
+            "ohat": ("hat_open", ""), "rim": ("rim", "")}.items()}
+    rng = random.Random(3)
+    chops, scr, cow, hp = [], [], None, []
+    if kind == "chops":                                                       # the same chops a beat uses: the choir, cut short
+        ch_ = _ins.get("choir_aah", samples, FFMPEG) or _ins.get("choir", samples, FFMPEG)
+        if ch_ is not None:
+            for m_ in (49, 52, 56):
+                y_ = ch_.render(m_, 0.8, 0.16, rng)
+                if y_ is not None:
+                    y_ = y_.mean(axis=1)[: int(0.2 * sr)].copy()
+                    y_ *= np.exp(-np.arange(len(y_)) / (0.07 * sr))
+                    chops.append(y_ / (np.abs(y_).max() + 1e-9))
+    if kind == "scratch":
+        try:
+            scr = [_ins.scratch(rng.uniform(0.35, 0.6), rng) for _ in range(3)]
+        except Exception:
+            scr = []
+    if kind == "cowbell":
+        import glob
+        cw = sorted(glob.glob(os.path.join(samples, "_packs", "VSCO2_CE", "*", "Percussion", "Cowbell1_Hit_v3*")))
+        cow = _ins._decode(cw[0], FFMPEG).mean(axis=1) if cw else None
+    if kind == "groove":
+        try:
+            k_ = {"r&b": "shaker", "g-funk": "tambourine", "boom bap": "tambourine", "lo-fi": "shaker",
+                  "hip hop": "tambourine", "pop": "tambourine"}.get(g, "conga")
+            hp = _ins.hand_perc(k_, samples, FFMPEG) or []
+        except Exception:
+            hp = []
+    buf = np.zeros((int(4 * bar_s * sr) + sr, 2), np.float32)
+    gain = {"kick": 0.85, "snare": 1.0, "clap": 0.9, "hat": 0.52, "ohat": 0.4, "rim": 0.42, "perc": 0.35, "crash": 0.4,
+            "cowbell": 0.25, "scratch": 0.35, "chop": 0.5}
+    pan = {"hat": 0.18, "ohat": -0.15, "perc": 0.3, "rim": -0.2, "scratch": 0.25, "chop": -0.2}
+    n_, heard = 0, 0
+    for t_, p_, v_ in hits:
+        x = {"chop": chops[n_ % len(chops)] if chops else None, "scratch": scr[n_ % len(scr)] if scr else None,
+             "cowbell": cow, "perc": hp[n_ % len(hp)] if hp else smp.get("rim")}.get(p_, smp.get(p_))
+        if p_ in feat:
+            n_ += 1
+        if x is None:
+            continue
+        x = np.asarray(x, np.float32).copy()
+        if p_ in ("hat", "ohat"):
+            x = x[: int((0.12 if p_ == "hat" else 0.45) * sr)]
+            x *= np.exp(-np.arange(len(x)) / ((0.035 if p_ == "hat" else 0.18) * sr))
+        a_ = min(len(x), int(0.0015 * sr))
+        x[:a_] *= np.linspace(0, 1, a_)
+        heard += p_ in feat
+        lvl = gain.get(p_, 0.4) * (1.6 if p_ in feat else 0.45)               # the extra up front, the kit around it
+        _comp._place(buf, np.repeat((x * v_ * lvl)[:, None], 2, 1), t_, pan.get(p_, 0.0))
+    pk = float(np.abs(buf).max())
+    if pk <= 1e-6 or not heard:                                               # its sound isn't installed: no example (not a bare kit)
+        return ""
+    sf.write(out, buf * (0.7 / pk), sr)
+    return out
+
+
+EDIT_EXTRAS = {"chops": "chop", "scratch": "scratch", "cowbell": "cowbell"}   # extras a finished beat can still change
 
 
 def mine_preview(base: str, recipe: dict, genre: str = "") -> str:
@@ -1732,6 +2004,25 @@ def mine_preview(base: str, recipe: dict, genre: str = "") -> str:
     import json
     import my_sounds as ms_
     samples = os.path.join(STUDIO_DIR, "samples")
+    db_ = _drum_base(base)
+    if db_:                                                                   # a drum / an 808 (20 Dec)
+        part_, kit_ = db_
+        lib_ = _slib()
+        if lib_ is None or kit_ not in (lib_.flavours808() if part_ == "808" else lib_.kits()):
+            return ""
+        kind_ = "808" if part_ == "808" else "drum"
+        r = ms_.clean_recipe(recipe, kind_)
+        os.makedirs(PREVIEW_DIR, exist_ok=True)
+        h = hashlib.sha1(json.dumps([part_, kit_, r, genre], sort_keys=True).encode()).hexdigest()[:12]
+        out = os.path.join(PREVIEW_DIR, f"edit_{h}.wav")
+        if os.path.isfile(out):
+            return out
+        for old in sorted(glob.glob(os.path.join(PREVIEW_DIR, "edit_*.wav")), key=os.path.getmtime)[:-40]:
+            try:
+                os.remove(old)                                                # only our own preview cache
+            except OSError:
+                pass
+        return drum_preview(part_, kit_, r, genre, out)
     base = re.sub(r"[^\w-]", "", str(base))[:40]
     b = _ins.get(base, samples, FFMPEG) if _ins is not None else None
     if b is None:
@@ -1750,9 +2041,31 @@ def mine_preview(base: str, recipe: dict, genre: str = "") -> str:
     return preview_sound("inst", base, genre or "trap", inst_=ms_.Variant(b, r), out_=out, gain_db=r.get("level", 0.0))
 
 
+def _reserve_names(ms_):
+    try:
+        import genre_instruments as gi_
+        ms_.RESERVED = {str(v).strip().lower() for v in gi_.NAMES.values()} | {str(k).lower() for k in getattr(_comp, "WORDS", {})}
+    except Exception:
+        pass
+
+
 def mine_save(base: str, name: str, recipe: dict, sid: str = "") -> dict:
     import my_sounds as ms_
+    _reserve_names(ms_)
     samples = os.path.join(STUDIO_DIR, "samples")
+    db_ = _drum_base(base)
+    if db_:                                                                   # a drum / an 808 of his own (20 Dec)
+        part_, kit_ = db_
+        lib = _slib()
+        ok_ = lib is not None and kit_ in (lib.flavours808() if part_ == "808" else lib.kits())   # a real kit / 808 (the
+        ok_ = ok_ and (lib.bass808(kit_, 24, 44100) is not None if part_ == "808"                 # library would quietly
+                       else lib.drum(ms_.DRUM_PARTS[part_][0], kit_, 44100, ms_.DRUM_PARTS[part_][1]) is not None)   # use 'classic')
+        if not ok_:
+            return {"ok": False, "why": "pick one of the studio's drums to start from"}
+        recipe = dict(recipe or {})
+        if recipe.get("layer_kit") and recipe["layer_kit"] not in (lib.flavours808() if part_ == "808" else lib.kits()):
+            recipe.pop("layer_kit", None)                                     # a layer must be one of the studio's kits too
+        return ms_.save_drum(samples, part_, kit_, name, recipe, sid=str(sid or ""))
     base = re.sub(r"[^\w-]", "", str(base))[:40]
     if base.startswith("my_") or _ins is None or _ins.get(base, samples, FFMPEG) is None:
         return {"ok": False, "why": "pick one of the studio's sounds to start from"}
@@ -1777,6 +2090,7 @@ def mine_upload(tok: str, fname: str, data: bytes) -> dict:
 
 def mine_import(tok: str, name: str, kind: str = "auto") -> dict:
     import my_sounds as ms_
+    _reserve_names(ms_)
     samples = os.path.join(STUDIO_DIR, "samples")
     tok = re.sub(r"[^a-z0-9]", "", str(tok).lower())[:24]
     d = os.path.join(_mine_dir(), "_incoming", tok)
@@ -1798,4 +2112,5 @@ def mine_remove(sid: str) -> dict:
 
 def mine_rename(sid: str, name: str) -> dict:
     import my_sounds as ms_
+    _reserve_names(ms_)
     return ms_.rename(os.path.join(STUDIO_DIR, "samples"), re.sub(r"[^\w]", "", str(sid))[:60], name)

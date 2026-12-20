@@ -48,6 +48,41 @@ class StudioWindow : Form
     Rectangle preFull; FormWindowState preFullState;
     ITaskbarList3 taskbar;
 
+    // ---- one Windows job for everything the studio starts (Python, its workers, FFmpeg, yt-dlp): in Task Manager it all
+    // sits under "MooNxShaDoOW's Beat Lab", and if this window is ended or crashes, nothing is left running on its own
+    [StructLayout(LayoutKind.Sequential)] struct JobBasic
+    {
+        public long PerProcessUserTimeLimit, PerJobUserTimeLimit; public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize; public uint ActiveProcessLimit;
+        public UIntPtr Affinity; public uint PriorityClass, SchedulingClass;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct JobIo { public ulong R, W, O, RB, WB, OB; }
+    [StructLayout(LayoutKind.Sequential)] struct JobExtended
+    {
+        public JobBasic Basic; public JobIo Io;
+        public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr a, string name);
+    [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int cls, ref JobExtended info, int size);
+    [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    static IntPtr studioJob = IntPtr.Zero;
+
+    static void KeepWithWindow(Process p)
+    {
+        try
+        {
+            if (studioJob == IntPtr.Zero)
+            {
+                var j = CreateJobObject(IntPtr.Zero, null);
+                var info = new JobExtended();
+                info.Basic.LimitFlags = 0x2000 | 0x800;                          // KILL_ON_JOB_CLOSE | BREAKAWAY_OK (what it opens for you - a player, a browser - may leave)
+                if (j != IntPtr.Zero && SetInformationJobObject(j, 9, ref info, Marshal.SizeOf(typeof(JobExtended)))) studioJob = j;
+            }
+            if (studioJob != IntPtr.Zero) AssignProcessToJobObject(studioJob, p.Handle);
+        }
+        catch { }
+    }
+
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
     [StructLayout(LayoutKind.Sequential)] struct MARGINS { public int L, R, T, B; }
     [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref MARGINS m);
@@ -239,6 +274,7 @@ class StudioWindow : Form
             throw new FileNotFoundException("The studio wasn't found next to this program:\n" + py + "\n" + script);
         server = Process.Start(new ProcessStartInfo(py, "\"" + script + "\" --port=" + Port)
                                { WorkingDirectory = studioDir, UseShellExecute = false, CreateNoWindow = true });
+        KeepWithWindow(server);
     }
 
     async void OnLoad(object s, EventArgs e)

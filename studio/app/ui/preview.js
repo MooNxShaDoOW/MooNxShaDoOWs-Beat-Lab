@@ -51,7 +51,7 @@ window.IP_FEELS = [["dark", "Dark"], ["bright", "Bright"], ["warm", "Warm"], ["s
   function hide() { if (btn) btn.classList.remove("show"); cur = null; }
   function stop() { if (audio) { audio.pause(); audio = null; } playing = ""; if (btn) btn.classList.remove("busy"); icon(); }
   function play(kind, name, genre, url, onDone) {
-    const g = kind === "inst" ? (genre || "") : "";
+    const g = kind === "inst" || kind === "extra" ? (genre || "") : "";   // (an extra plays in the genre too)
     const k = url || (kind + ":" + name + ":" + g);
     if (audio && playing === k) { stop(); return; }
     stop();

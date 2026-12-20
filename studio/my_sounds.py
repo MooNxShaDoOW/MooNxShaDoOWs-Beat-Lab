@@ -8,7 +8,11 @@ Two kinds, both kept in <studio>/samples/_mine/ (never uploaded, never part of a
            notes. Files are checked (pitch, silence, clipping, noise, clicks) and copied to _mine/<id>/ as
            <id>_<note>[_vlN].<ext>, so the studio's normal sampler (instruments.Instrument) plays them.
 
-sounds.json: {"version": 1, "sounds": {id: {"name", "type", "base"?, "recipe"?, "kind", "files"?, "made"}}}
+  drum     (20 Dec, MooNxShaDoOW: "mixer can't edit how drums sound") - a recipe on top of one drum of one of the
+           studio's kits (kick, snare, clap, hi-hat, open hat, rim) or on an 808 flavour: tone, pitch, snap, length,
+           drive, room, level. The composer plays it in place of the kit's own (or the 808's) - exactly as designed.
+
+sounds.json: {"version": 1, "sounds": {id: {"name", "type", "base"?, "part"?, "kit"?, "recipe"?, "kind", "files"?, "made"}}}
 ids are "my_<slug>" - never the same as one of the studio's own instruments.
 """
 import json
@@ -39,12 +43,44 @@ RECIPE = {
     "vibrato": (0.0, 1.0, 0.0),      # gentle pitch wobble (5.5 Hz)
     "level":   (-12.0, 6.0, 0.0),    # dB
 }
+# a drum hit (kick / snare / clap / hats / rim): no octave, width or vibrato - a pitch in semitones and a 'snap' instead
+DRUM_RECIPE = {   # (the editor shows them in this order; 20 Dec pm, MooNxShaDoOW: "allow more modification to their sounds")
+    "pitch":    (-12.0, 12.0, 0.0),  # semitones (a deeper kick, a higher snare)
+    "drop":     (0.0, 1.0, 0.0),     # the pitch falls right after the hit: a boomy kick, a laser tom
+    "tone":     (-1.0, 1.0, 0.0),    # darker <-> brighter
+    "body":     (-1.0, 1.0, 0.0),    # the lows (under ~180 Hz): thin <-> full
+    "presence": (-1.0, 1.0, 0.0),    # ~1.5-6 kHz: the crack that cuts through - softer <-> cutting
+    "snap":     (0.0, 1.0, 0.0),     # the first few ms lifted: more click / crack
+    "attack":   (0.0, 1.0, 0.0),     # a softer start (up to ~25 ms fade-in): as recorded <-> soft
+    "length":   (0.25, 2.0, 1.0),    # shorter (tighter) <-> longer (more body / ring)
+    "drive":    (0.0, 1.0, 0.0),
+    "room":     (0.0, 1.0, 0.0),
+    "lowcut":   (0.0, 1.0, 0.0),     # takes the lows away (20 Hz -> ~600 Hz): a thin, lifted sound
+    "highcut":  (0.0, 1.0, 0.0),     # takes the top away (open -> ~1.5 kHz): muffled, behind a wall
+    "layer":    (0.0, 1.0, 0.0),     # how much of a second kit's same drum is blended in (layer_kit)
+    "vary":     (0.0, 1.0, 0.5),     # in a beat: how different each hit is (0 = every hit the same)
+    "level":    (-12.0, 6.0, 0.0),
+}
+# an 808 (its notes follow the bass line, so no pitch / drop / low cut)
+B808_RECIPE = {k: DRUM_RECIPE[k] for k in ("tone", "body", "presence", "snap", "attack", "length", "drive", "highcut", "layer", "level")}
+SLIDERS = {"melodic": RECIPE, "drum": DRUM_RECIPE, "808": B808_RECIPE}
+# the drum parts a sound can be made from / play as: part -> (the sample library's folder, file suffix)
+DRUM_PARTS = {"kick": ("kick", ""), "snare": ("snare", ""), "clap": ("clap", "_layered"), "hat": ("hat_closed", ""),
+              "ohat": ("hat_open", ""), "rim": ("rim", "")}
+PART_NAMES = {"kick": "kick", "snare": "snare", "clap": "clap", "hat": "hi-hat", "ohat": "open hat", "rim": "rim", "808": "808"}
 
 
-def clean_recipe(r) -> dict:
-    """Only known sliders, each clamped to its range; neutral values dropped (so the default sound = {})."""
+def kind_of(s: dict) -> str:
+    """'melodic' (variants, imports), 'drum' (a kit drum) or '808'."""
+    if (s or {}).get("type") == "drum":
+        return "808" if s.get("part") == "808" else "drum"
+    return "melodic"
+
+
+def clean_recipe(r, kind: str = "melodic") -> dict:
+    """Only known sliders (of this kind of sound), each clamped to its range; neutral values dropped (default = {})."""
     out = {}
-    for k, (lo, hi, neutral) in RECIPE.items():
+    for k, (lo, hi, neutral) in SLIDERS.get(kind, RECIPE).items():
         try:
             v = float((r or {}).get(k, neutral))
         except (TypeError, ValueError):
@@ -54,10 +90,18 @@ def clean_recipe(r) -> dict:
         v = min(hi, max(lo, v))
         if k == "octave":
             v = int(round(v))
+        elif k == "pitch":
+            v = round(v * 2) / 2                                         # half-semitone steps
         else:
             v = round(v, 3)
         if v != neutral:
             out[k] = v
+    if kind in ("drum", "808"):                                          # the second kit blended in (Layer)
+        lk = re.sub(r"[^\w-]", "", str((r or {}).get("layer_kit") or ""))[:40]
+        if lk and out.get("layer", 0) > 0:
+            out["layer_kit"] = lk
+        else:
+            out.pop("layer", None)
     return out
 
 
@@ -101,6 +145,20 @@ def clean_name(name: str) -> str:
     return re.sub(r"\s+", " ", n)[:40]
 
 
+RESERVED = set()   # the studio's own instrument names (lower case) - filled by the studio (07_beats)
+
+
+def unique_name(samples_dir, name: str, sid: str = "") -> str:
+    """Two of his sounds never share a name, and none takes a studio instrument's name (the name is how he types it:
+    "a pop beat with meaow", so it must mean one sound) - 'meaow 2', 'piano 2'."""
+    taken = {str(v.get("name", "")).strip().lower() for k, v in load(samples_dir)["sounds"].items() if k != sid} | RESERVED
+    out, i = name, 2
+    while out.lower() in taken:
+        sfx = f" {i}"
+        out, i = name[:40 - len(sfx)] + sfx, i + 1
+    return out
+
+
 def names(samples_dir) -> dict:
     """id -> the name the user gave it."""
     return {k: v.get("name") or k for k, v in load(samples_dir)["sounds"].items()}
@@ -124,13 +182,39 @@ def save_variant(samples_dir, base: str, name: str, recipe: dict, sid: str = "")
         return {"ok": False, "why": "give it a name"}
     d = load(samples_dir)
     if sid and sid in d["sounds"] and d["sounds"][sid].get("type") == "variant":
+        name = unique_name(samples_dir, name, sid)
         d["sounds"][sid].update({"name": name, "base": base, "recipe": clean_recipe(recipe)})
     else:
+        name = unique_name(samples_dir, name)
         sid = new_id(samples_dir, name)
         d["sounds"][sid] = {"name": name, "type": "variant", "base": base, "recipe": clean_recipe(recipe),
                             "made": time.strftime("%Y-%m-%d")}
     _save(samples_dir, d)
-    return {"ok": True, "id": sid}
+    return {"ok": True, "id": sid, "name": name}
+
+
+def save_drum(samples_dir, part: str, kit: str, name: str, recipe: dict, sid: str = "") -> dict:
+    """A drum of his own: one part of one kit (or an 808 flavour, part='808') through his recipe."""
+    name = clean_name(name)
+    if not name:
+        return {"ok": False, "why": "give it a name"}
+    if part not in DRUM_PARTS and part != "808":
+        return {"ok": False, "why": "unknown drum"}
+    kit = re.sub(r"[^\w-]", "", str(kit or ""))[:40]
+    if not kit:
+        return {"ok": False, "why": "pick a kit to start from"}
+    kind = "808" if part == "808" else "drum"
+    d = load(samples_dir)
+    if sid and sid in d["sounds"] and d["sounds"][sid].get("type") == "drum":
+        name = unique_name(samples_dir, name, sid)
+        d["sounds"][sid].update({"name": name, "part": part, "kit": kit, "recipe": clean_recipe(recipe, kind)})
+    else:
+        name = unique_name(samples_dir, name)
+        sid = new_id(samples_dir, name)
+        d["sounds"][sid] = {"name": name, "type": "drum", "part": part, "kit": kit, "recipe": clean_recipe(recipe, kind),
+                            "made": time.strftime("%Y-%m-%d")}
+    _save(samples_dir, d)
+    return {"ok": True, "id": sid, "name": name}
 
 
 def rename(samples_dir, sid: str, name: str) -> dict:
@@ -138,6 +222,7 @@ def rename(samples_dir, sid: str, name: str) -> dict:
     d = load(samples_dir)
     if sid not in d["sounds"] or not name:
         return {"ok": False}
+    name = unique_name(samples_dir, name, sid)
     d["sounds"][sid]["name"] = name
     _save(samples_dir, d)
     return {"ok": True}
@@ -291,6 +376,204 @@ def variant(sid, samples_dir, get_base):
     return Variant(b, s.get("recipe") or {}, s.get("name", "")) if b is not None else None
 
 
+# ------------------------------------------------------------------ his own drums (20 Dec)
+def drums_of(samples_dir) -> dict:
+    """part -> [(id, name)] of his drum sounds (part '808' for his 808s)."""
+    out = {}
+    for sid, s in load(samples_dir)["sounds"].items():
+        if s.get("type") == "drum" and sid.startswith("my_"):
+            out.setdefault(s.get("part", ""), []).append((sid, s.get("name") or sid))
+    return out
+
+
+def _lp(y, fc):
+    return np.asarray(_onepole(y, math.exp(-2 * math.pi * min(fc, SR * 0.45) / SR)), np.float32)
+
+
+def process_drum(x, recipe: dict, kind: str = "drum"):
+    """One drum hit (mono float, 44.1 kHz) through his recipe -> mono float32. Its peak stays where it was (Level is the
+    only loudness control), so a longer or driven sound never comes out louder by accident."""
+    r = clean_recipe(recipe, kind)
+    y = np.asarray(x, np.float32).reshape(-1).copy()
+    if not len(y):
+        return y
+    pk0 = float(np.abs(y).max()) + 1e-9
+    p = float(r.get("pitch", 0.0))
+    if p:                                                              # like a sampler: higher = shorter, deeper = longer
+        ratio = 2 ** (p / 12.0)
+        n = max(16, int(len(y) / ratio))
+        y = np.interp(np.arange(n) * ratio, np.arange(len(y)), y).astype(np.float32)
+    dp = float(r.get("drop", 0.0))
+    if dp > 0:                                                         # the hit starts up to an octave higher and falls
+        t0 = np.arange(len(y)) / SR                                    # (played faster at first, then at its own speed)
+        pos = np.cumsum(1.0 + dp * np.exp(-t0 / 0.035))
+        pos = pos[pos < len(y) - 1]
+        y = np.interp(pos, np.arange(len(y)), y).astype(np.float32)
+    t = np.arange(len(y)) / SR
+    ln = float(r.get("length", 1.0))
+    if ln < 1.0:                                                       # tighter: the ring dies sooner
+        y = y * np.exp(-t * (1.0 / ln - 1.0) * 9.0)
+    elif ln > 1.0:                                                     # more body: the tail lifted after the hit
+        y = y * (1.0 + 1.6 * (ln - 1.0) * (1.0 - np.exp(-t / 0.035)))
+    sn = float(r.get("snap", 0.0))
+    if sn > 0:                                                         # the attack: the first ~10 ms lifted
+        y = y * (1.0 + 2.2 * sn * np.exp(-t / 0.008))
+    at = float(r.get("attack", 0.0))
+    if at > 0:                                                         # a softer start
+        n_ = max(1, min(len(y), int(at * 0.025 * SR)))
+        y[:n_] *= np.linspace(0.0, 1.0, n_) ** 1.5
+    tone = float(r.get("tone", 0.0))
+    if tone:
+        y = _tilt(y[:, None], tone)[:, 0]
+    bd = float(r.get("body", 0.0))
+    if bd:                                                             # a low shelf, +/-9 dB under ~180 Hz
+        y = y + _lp(y, 180.0) * (10 ** (9 * bd / 20) - 1)
+    pr = float(r.get("presence", 0.0))
+    if pr:                                                             # the ~1.5-6 kHz band, +/-10 dB
+        band = _lp(_lp(y, 6000.0), 6000.0) - _lp(_lp(y, 1500.0), 1500.0)
+        y = y + band * (10 ** (10 * pr / 20) - 1)
+    lc = float(r.get("lowcut", 0.0))
+    if lc > 0:                                                         # high-pass, 12 dB/oct: 20 Hz -> ~600 Hz
+        fc = 20.0 * 30.0 ** lc
+        for _ in range(2):
+            y = y - _lp(y, fc)
+    hc = float(r.get("highcut", 0.0))
+    if hc > 0:                                                         # low-pass, 12 dB/oct: open -> ~1.5 kHz
+        fc = 18000.0 * (1500.0 / 18000.0) ** hc
+        for _ in range(2):
+            y = _lp(y, fc)
+    dr = float(r.get("drive", 0.0))
+    if dr > 0:
+        k = 1 + 9 * dr
+        pk = float(np.abs(y).max()) + 1e-9
+        y = np.tanh(y / pk * k) / np.tanh(k) * pk
+    rm = float(r.get("room", 0.0))
+    if rm > 0:
+        y = Variant(None, {}, "")._room(np.stack([y, y], 1).astype(np.float32), rm).mean(1)
+    y = np.asarray(y, np.float32)
+    y = y * (pk0 / (float(np.abs(y).max()) + 1e-9))                   # the original peak ...
+    f = min(len(y), int(0.004 * SR))
+    if f:
+        y[-f:] *= np.linspace(1, 0, f)
+    return (y * 10 ** (float(r.get("level", 0.0)) / 20.0)).astype(np.float32)   # ... then his Level
+
+
+def drum_source(lib, part: str, kit: str, recipe: dict, sr: int = SR, midi: int = None):
+    """The raw hit his recipe starts from: the kit's drum (or the 808 flavour's note), with a second kit's same drum
+    blended in when he set a Layer. Both start together and are matched in loudness first. None if missing."""
+    if lib is None:
+        return None
+    if part == "808":
+        a = lib.bass808(kit, 24 if midi is None else midi, sr)
+    else:
+        fo_, sfx_ = DRUM_PARTS.get(part, (part, ""))
+        a = lib.drum(fo_, kit, sr, sfx_)
+    if a is None:
+        return None
+    a = np.asarray(a, np.float32)
+    r = recipe or {}
+    try:
+        mix = float(r.get("layer", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        mix = 0.0
+    lk = re.sub(r"[^\w-]", "", str(r.get("layer_kit") or ""))[:40]
+    if mix <= 0 or not lk or lk == kit:
+        return a
+    if part == "808":
+        b = lib.bass808(lk, 24 if midi is None else midi, sr)
+    else:
+        b = lib.drum(fo_, lk, sr, sfx_)
+    if b is None:
+        return a
+    b = np.asarray(b, np.float32)
+    n_ = int(0.1 * sr)
+    ra, rb = float(np.sqrt(np.mean(a[:n_] ** 2))) + 1e-9, float(np.sqrt(np.mean(b[:n_] ** 2))) + 1e-9
+    m = np.zeros(max(len(a), len(b)), np.float32)
+    mix = min(1.0, max(0.0, mix))
+    m[:len(a)] += (1.0 - mix) * a
+    m[:len(b)] += mix * b * (ra / rb)
+    return m * (float(np.abs(a).max()) / (float(np.abs(m).max()) + 1e-9))
+
+
+def drum_takes(x, amount: float, n: int = 3, seed: int = 0, part: str = ""):
+    """n slightly different takes of one hit (like a player never hits twice the same): a hair of tuning, colour and
+    transient between them. amount 0 = n copies of the same hit; 1 = clearly different (kicks move half as much)."""
+    x = np.asarray(x, np.float32)
+    if amount <= 0 or x is None or not len(x):
+        return [x] * max(1, n)
+    import random as _r
+    rr = _r.Random(seed)
+    k = amount * (0.5 if part in ("kick", "808") else 1.0)
+    out = [x]
+    for i in range(1, n):
+        rec = {"pitch": 0.0, "tone": round(rr.uniform(-0.18, 0.18) * k, 3), "snap": round(max(0.0, rr.uniform(-0.1, 0.25) * k), 3),
+               "length": round(1.0 + rr.uniform(-0.12, 0.12) * k, 3)}
+        y = process_drum(x, rec, "drum")
+        st = rr.choice((-1, 1)) * rr.uniform(0.08, 0.3) * k                 # a few cents up or down
+        if abs(st) > 0.01:
+            ratio = 2 ** (st / 12.0)
+            y = np.interp(np.arange(int(len(y) / ratio)) * ratio, np.arange(len(y)), y).astype(np.float32)
+        out.append(y.astype(np.float32))
+    return out
+
+
+_DRUM_CACHE = {}
+
+
+def _stamp(samples_dir):
+    try:
+        return os.path.getmtime(os.path.join(_dir(samples_dir), FILE))
+    except OSError:
+        return 0
+
+
+def drum_hit(sid, samples_dir, lib, sr: int = SR):
+    """His drum (kick / snare / ... ) as the composer places it: the kit's own hit through his recipe. None if gone."""
+    key = (sid, samples_dir, _stamp(samples_dir), sr)
+    if key in _DRUM_CACHE:
+        return _DRUM_CACHE[key]
+    s = load(samples_dir)["sounds"].get(sid)
+    out = None
+    if s and s.get("type") == "drum" and s.get("part") in DRUM_PARTS and lib is not None:
+        x = drum_source(lib, s["part"], s.get("kit", ""), s.get("recipe") or {}, sr)
+        if x is not None:
+            out = process_drum(x, s.get("recipe") or {}, "drum")
+    _DRUM_CACHE[key] = out
+    return out
+
+
+def note_808(sid, samples_dir, lib, midi: int, sr: int = SR):
+    """One 808 note of his 808 sound (the flavour's recorded note through his recipe). None if gone."""
+    key = (sid, samples_dir, _stamp(samples_dir), sr, 24 + (int(midi) - 24) % 12)
+    if key in _DRUM_CACHE:
+        return _DRUM_CACHE[key]
+    s = load(samples_dir)["sounds"].get(sid)
+    out = None
+    if s and s.get("type") == "drum" and s.get("part") == "808" and lib is not None:
+        x = drum_source(lib, "808", s.get("kit", ""), s.get("recipe") or {}, sr, midi)
+        if x is not None:
+            out = process_drum(x, s.get("recipe") or {}, "808")
+    _DRUM_CACHE[key] = out
+    return out
+
+
+def pick_own(weights: dict, sounds: dict, part: str, rnd) -> str:
+    """Which of his drum sounds plays this part in this beat ("" = the kit's own). weights = the Mixer's {id: weight}
+    for the part: Always = always his; otherwise his sounds together get a chance like the Mixer's words say
+    (Less 1 in 3, Normal 1 in 2, More 2 in 3)."""
+    c = [(k, float(w)) for k, w in (weights or {}).items() if str(k).startswith("my_") and float(w) > 0
+         and (sounds.get(k) or {}).get("type") == "drum" and (sounds.get(k) or {}).get("part") == part]
+    if not c:
+        return ""
+    al = [k for k, w in c if w >= 100]
+    if al:
+        return rnd.choice(sorted(al))
+    tot = sum(w for _, w in c)
+    if rnd.random() >= min(0.85, tot / (tot + 1.0)):
+        return ""
+    return rnd.choices([k for k, _ in c], weights=[w for _, w in c])[0]
+
+
 # ------------------------------------------------------------------ importing the user's own files
 def _note_name(m):
     names = ["C", "Cs", "D", "Ds", "E", "F", "Fs", "G", "Gs", "A", "As", "B"]
@@ -335,6 +618,7 @@ def import_files(samples_dir, paths, name: str, kind: str = "auto", measure=None
     paths = [p for p in paths if os.path.isfile(p) and p.lower().endswith(AUDIO_EXT)][:MAX_FILES]
     if not paths:
         return {"ok": False, "why": "no audio files (wav, flac, ogg, mp3, aiff)"}
+    name = unique_name(samples_dir, name)
     sid = new_id(samples_dir, name)
     out_dir = os.path.join(_dir(samples_dir), sid)
     os.makedirs(out_dir, exist_ok=True)
@@ -403,7 +687,7 @@ def import_files(samples_dir, paths, name: str, kind: str = "auto", measure=None
     d["sounds"][sid] = {"name": name, "type": "import", "kind": kind, "files": len(used),
                         "range": [min(used), max(used)], "made": time.strftime("%Y-%m-%d")}
     _save(samples_dir, d)
-    return {"ok": True, "id": sid, "kind": kind, "files": report, "warnings": warn}
+    return {"ok": True, "id": sid, "name": name, "kind": kind, "files": report, "warnings": warn}
 
 
 def _flatness(x) -> float:

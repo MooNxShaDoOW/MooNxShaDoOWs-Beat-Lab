@@ -896,7 +896,8 @@ def catalog() -> dict:
         for g, lst in gi.GENRE_INSTRUMENTS.items():   # the offered list first (most typical), then the rest of its own palette
             own_ = [gi.NAMES[i] for i in S._comp.genre_own(g) if i in gi.NAMES]
             by_genre[g] = [i for i in list(dict.fromkeys(list(lst) + own_)) if i in kit]
-        offered = [i for i in gi.NAMES.values() if i in kit]
+        studio_ = set(gi.NAMES.values())
+        offered = [i for i in gi.NAMES.values() if i in kit] + [n for n in kit if n not in studio_]   # + his own (Yours)
     except Exception:
         by_genre, offered = {}, []
     try:
@@ -926,7 +927,10 @@ def _open_path(p: str) -> bool:
     if not any(p == a or p.startswith(a + os.sep) for a in allowed) or not os.path.exists(p):
         return False
     if os.name == "nt":
-        os.startfile(p)   # noqa - Windows only
+        try:    # outside the Beat Lab's Windows job: Word / the player stay open when the Beat Lab closes
+            subprocess.Popen(["explorer.exe", p], creationflags=0x01000000)     # CREATE_BREAKAWAY_FROM_JOB
+        except OSError:
+            os.startfile(p)   # noqa - Windows only
     return True
 
 
@@ -937,7 +941,10 @@ def _reveal_beat(name: str) -> bool:
     if not os.path.basename(p) or not os.path.isfile(p):
         return False
     if os.name == "nt":
-        subprocess.Popen(["explorer.exe", "/select,", p])
+        try:
+            subprocess.Popen(["explorer.exe", "/select,", p], creationflags=0x01000000)   # outside the Beat Lab's job
+        except OSError:
+            subprocess.Popen(["explorer.exe", "/select,", p])
     return True
 
 
