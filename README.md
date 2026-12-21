@@ -36,6 +36,18 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
   works, how every review is calculated, tips and tricks
 - 15 languages, its own app window, everything runs on your PC
 
+## What's new in v1.2 (December 21)
+- **A beat that follows a song always follows it**: if the song can't be downloaded or measured, nothing is made and
+  you're told why - the team never makes a generic genre beat in its place.
+- **YouTube blocking downloads?** Paste the same song's **Spotify, Apple Music or Deezer** link (the studio reads the
+  song's name and gets the audio from SoundCloud - only if it's really the same song), a **SoundCloud** link, or use
+  the song's MP3 on your PC. A song typed by name switches to SoundCloud by itself.
+- **Reports tell the whole session** (TXT and Word, 15 languages): a **Researcher** part (how he read your words, what he
+  looked up, what he measured from the link, where the genre DNA comes from) and **What happened, step by step** -
+  request, team meeting, your Mixer choices, the takes and which one the critic kept, mastering, DJ touches, producer
+  tag, final check, Head of Quality, the team's scores, problems on the way and the time each stage took.
+- Warnings now show on the result card.
+
 ## What's new in v1.1 (December 20)
 - **Your own drums and 808s** in My sounds: start from any kit's kick, snare, clap, hi-hat, open hat, rim or an 808 and
   shape it - 14 controls, plus **Layer with** (blend in the same drum from a second kit). Pick where it plays right
@@ -91,7 +103,7 @@ Honest downsides: it needs an NVIDIA graphics card (6 GB recommended), about 25 
 (about 12 GB of downloads), and it makes instrumentals - it doesn't sing.
 
 ## Install
-1. Download **[MooNxShaDoOWs-Beat-Lab-v1.1.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
+1. Download **[MooNxShaDoOWs-Beat-Lab-v1.2.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
    e.g. `D:\MooNxShaDoOWs-Beat-Lab`. (Extract the zip first - Setup can't run from inside it.)
    Windows may show **"Windows protected your PC"** the first time (Setup isn't signed with a paid certificate):
    click **More info** -> **Run anyway**.
