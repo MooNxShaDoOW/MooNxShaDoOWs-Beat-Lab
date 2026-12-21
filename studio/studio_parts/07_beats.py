@@ -1778,7 +1778,7 @@ def edit_beat(beat: str, changes: dict) -> str:
             S2 = _comp.compose(rp["genre"], rp["bpm"], rp["key"], rp["seed"], rp["words"], rp["verse_bars"], rp["duration"],
                                set(rp["available"]) if rp.get("available") else None, rp["felt_bpm"], rp["freedom"], None,
                                prefs=rp["prefs"], recent=rp["recent"], alt=random.randint(1, 10 ** 6), form_hist=rp.get("form_hist"),
-                               follow=rp.get("follow"), hooks_pick=rp.get("hooks_pick"))
+                               follow=rp.get("follow"), hooks_pick=rp.get("hooks_pick"), variety=rp.get("variety", 1))
             if S2.sections != S.sections or S2.chords != S.chords:
                 _warn("the new take didn't line up with this beat - kept the old parts")
             else:

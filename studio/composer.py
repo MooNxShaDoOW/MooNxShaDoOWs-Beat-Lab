@@ -131,6 +131,30 @@ FALL_ROLES = {"counter": ["bell", "strings_pizz", "glock", "pluck", "choir", "fl
               "arp": ["pluck", "bell", "glock", "harp", "epiano_bell", "xylo"]}
 
 
+# 22 Dec (beats in one genre sounded alike: each role drew from only its first 2-4 sounds): which sounds can take
+# which job, so a role can reach the genre's WHOLE palette (genre_own) and still be the right kind of sound
+PAD_SOUNDS = ("synth_pad", "analog_pad", "glass_pad", "supersaw_pad", "choir", "choir_aah", "organ_soft", "organ",
+              "pipe_organ", "strings", "strings_trem", "accordion")
+NOT_MELODY = ("synth_pad", "analog_pad", "glass_pad", "supersaw_pad", "choir", "choir_aah", "organ_soft", "strings_pizz",
+              "bass_bowed", "tuba", "pipe_organ", "strings_trem")
+
+
+def role_fits(x: str, role: str) -> bool:
+    try:
+        import genre_instruments as gi_
+        fam = gi_.family_of(x)
+    except Exception:
+        fam = ""
+    if role == "chords":
+        return fam in ("Keys", "Strings", "Guitars & plucks", "Choir") and x not in ("strings_pizz", "bass_bowed", "pluck") \
+            or x in ("synth_pad", "analog_pad", "glass_pad", "supersaw_pad", "brass_stab")
+    if role in ("lead", "counter"):
+        return x not in NOT_MELODY and fam != "Choir"
+    if role == "pad":
+        return x in PAD_SOUNDS
+    return True
+
+
 def genre_own(genre: str) -> list:
     """Every sound that belongs to a genre's own palette: what its composer reaches for (chords / lead / counter / pad,
     the DNA's preferred layers and arps, its signature lead) plus the genre's offered list (genre_instruments.py).
@@ -1445,7 +1469,7 @@ def _follow_form(layout, song_bpm, fb, duration):
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None):
+            hooks_pick: int = None, variety: int = 2):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -1475,7 +1499,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     recent_ = [] if plan else (list(recent) if recent is not None else recent_beats(g, 3))
     S.replay = None if plan else dict(genre=g, bpm=asked_["bpm"], key=asked_["key"], seed=seed, words=words, verse_bars=asked_["verse_bars"], duration=duration,
                                       available=sorted(available) if available else None, felt_bpm=felt_bpm, freedom=freedom,
-                                      prefs=PF, recent=recent_, follow=follow, hooks_pick=hooks_pick)   # what re-plays this exact beat
+                                      prefs=PF, recent=recent_, follow=follow, hooks_pick=hooks_pick, variety=variety)   # what re-plays this exact beat
+    # variety 2 (22 Dec): the roles draw from the genre's whole palette, avoid the last 3 beats' sounds and every part gets
+    # its own touch / length. Beats saved before carry no 'variety' -> 1: their re-plays pick exactly as they did.
     S.bpm = float(bpm) if bpm else float(rng.randint(*D["bpm"]))
     for _ in range(8):                                                        # a tempo not used by the genre's last beats
         if bpm or not any(abs(S.bpm - float(x.get("bpm") or 0)) < 5 for x in recent_):   # (MooNxShaDoOW 17 Dec: two trap beats at 133)
@@ -1531,9 +1557,45 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     last_i = ((recent_[0].get("inst") or {}) if recent_ else {})                # the genre's last beat: its sounds step aside
     tired_ = {v for k, v in last_i.items() if k in ("chords", "lead", "pad", "double")} - set(asked)
     W_ = PF.get("inst") or {}
+    wide_ = variety >= 2 and not plan                                         # (remixes keep their own way)
+    if wide_:                                                                 # the genre's last 3 beats' sounds step aside
+        tired_ = {v for x_ in recent_[:3] for k, v in ((x_.get("inst") or {}).items()) if k in ("chords", "lead", "counter", "pad", "double")} - set(asked)
+        rng_i = random.Random(((seed or 0) * 2654435761 + 97) & 0xFFFFFFFF)    # its own dice: a re-roll keeps the sounds
+        # the palette to reach into: the genre's own lists, its DNA's picks and its offered instruments (genre_instruments)
+        # - not the emergency fallbacks, so rage stays synths and drill stays dark
+        own_all = []
+        for l_ in (P.get("chords"), P.get("lead"), P.get("counter"), P.get("pad"), D.get("chords_pref"), D.get("lead_pref"),
+                   D.get("double_pref"), D.get("arp_pref")):
+            own_all += [x for x in (l_ or []) if x and x not in own_all]
+        try:
+            import genre_instruments as gi_
+            inv_ = {v_: k_ for k_, v_ in gi_.NAMES.items()}
+            own_all += [inv_[n_] for n_ in gi_.GENRE_INSTRUMENTS.get(g, []) if n_ in inv_ and inv_[n_] not in own_all]
+        except Exception:
+            pass
 
     def pick(opts, avoid=(), role=None):
         w = W_.get(role) or {}
+        if wide_ and role in ("chords", "lead", "counter", "pad"):
+            core = [x for x in opts if x in avail and x not in avoid and x not in not_]
+            more = [x for x in own_all if x not in core and x in avail and x not in avoid and x not in not_ and role_fits(x, role)]
+            more += [x for x, wt in w.items() if _wnum(wt) > 0 and x in avail and x not in avoid and x not in core and x not in more]
+            o = [x for x in core + more if _wnum(w.get(x, 1)) > 0]                                      # his 'never'
+            if not o:
+                return None
+            al_ = [x for x in o if _wnum(w.get(x, 1)) >= 100]
+            if al_:                                                           # 'always' means always
+                return rng_i.choice(al_)
+            sig_ = core[0] if core and role == "lead" and core[0] == (opts[0] if opts else None) else None   # (g-funk's whistle)
+            last1_ = set(last_i.get(r_) for r_ in ("chords", "lead", "counter", "pad", "double")) - set(asked)
+            # the last 3 beats' sounds step aside; the genre's signature lead may come back after one beat; if every
+            # sound was used lately, at least never the very last beat's
+            fresh = [x for x in o if x not in tired_ or (x == sig_ and x not in last1_)] \
+                or [x for x in o if x not in last1_] or [x for x in o if x != last_i.get(role)] or o
+            # the genre's signature stays the most likely, its own sounds next, the rest of its palette gets turns (its
+            # identity stays: 'trap shouldn't drift toward plugg'); his Mixer weights multiply
+            ws = [(4.0 if x == sig_ else 2.0 if x in core else 0.6) * _wnum(w.get(x, 1)) for x in fresh]
+            return rng_i.choices(fresh, weights=ws)[0]
         o = [x for x in opts if x in avail and x not in avoid and x not in not_]
         o += [x for x, wt in w.items() if _wnum(wt) > 0 and x in avail and x not in avoid and x not in o]   # his additions
         o = [x for x in o if _wnum(w.get(x, 1)) > 0]                                                       # his 'never'
@@ -1665,6 +1727,10 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         S.extras = [v for k, v in S.inst.items() if k in ("counter", "pad", "double", "arp") and v and v not in named_]
         S.feat_chords = rng_x.choice(("broken", "pulse", "broken", "stabs"))   # a moving part, not one soft strike per bar
     S.design = design_beat(S, rng, recent_) if not plan else design_beat(S, random.Random(seed or 0), [])
+    if wide_:                                                                 # every part's own touch this beat: how it starts
+        S.design["shape"] = {p_: {"att": rng_i.choice((0.0, 0.0, 0.003, 0.008, 0.015)),      # (punch .. soft) and how long
+                                  "len": round(rng_i.uniform(0.85, 1.15), 3)}                # its notes are held
+                             for p_ in ("chords", "lead", "counter", "pad", "double", "arp")}
     if F_.get("tone"):                                                        # his colour for every part
         S.design["tone"] = {p_: {"dark": "dark", "warm": "warm", "bright": "open"}[F_["tone"]] for p_ in S.design.get("tone", {})}
     if F_.get("space"):
@@ -2633,7 +2699,13 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
             while m > hi + 7:
                 m -= 12
             m_ = m + (de_["oct"].get(part, 0) if part in ("lead", "counter") and lo <= m + de_["oct"].get(part, 0) <= hi else 0)
-            y = inst.render(m_, v, d, rng)
+            sh_ = (de_.get("shape") or {}).get(part)
+            y = inst.render(m_, v, d * sh_["len"] if sh_ else d, rng)
+            if sh_ and y is not None and sh_["att"] > 0:                      # a softer start for this part (this beat)
+                a_ = min(len(y), int(sh_["att"] * SR))
+                if a_ > 1:
+                    y = y.copy()
+                    y[:a_] *= np.linspace(0.0, 1.0, a_, dtype=np.float32)[:, None]
             _place(mel[part], y, t + rng.uniform(-0.004, 0.004) if part != "chords" else t, pans[part])
         fc_ = TONES.get(de_["tone"].get(part, "open"))
         if fc_:                                                               # this beat's colour for the part

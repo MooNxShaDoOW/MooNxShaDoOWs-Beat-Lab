@@ -37,3 +37,65 @@ class Composer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstrumentVariety(unittest.TestCase):
+    """22 Dec: beats in one genre sounded alike - each role drew from only its first 2-4 sounds and only the last
+    beat's sounds stepped aside. Now: the genre's whole palette, the last 3 beats step aside, identity kept."""
+
+    AV = set(n for n in I.SPECS if not n.startswith("my_")) | set(I.SYNTHS) | {"wah_guitar"}
+    FH = {"all1": [], "g3": [], "seen": []}
+
+    def row(self, g, n=12, prefs=None, words="", variety=2):
+        recent, out = [], []
+        for i in range(n):
+            S = C.compose(g, seed=1000 + i * 17, words=words, duration=150.0, available=self.AV, prefs=prefs or {},
+                          recent=list(recent), form_hist=self.FH, variety=variety)
+            out.append(S)
+            recent.insert(0, {"genre": g, "inst": {k: v for k, v in S.inst.items() if k != "bass"}, "design": {}})
+            recent = recent[:3]
+        return out
+
+    def test_more_sounds_per_genre_and_no_repeats(self):
+        for g in ("trap", "drill", "phonk", "plugg", "boom bap", "hip hop"):
+            old, new = self.row(g, variety=1), self.row(g)
+            ch_o, ch_n = {S.inst["chords"] for S in old}, {S.inst["chords"] for S in new}
+            self.assertGreater(len(ch_n), len(ch_o), g)
+            seq = [S.inst["chords"] for S in new]
+            self.assertFalse(any(a == b for a, b in zip(seq, seq[1:])), "%s: the same chord sound twice in a row" % g)
+
+    def test_genre_identity_stays(self):
+        for g in ("trap", "drill", "rage", "phonk", "g-funk"):
+            own = set(C.genre_own(g))
+            D = GD.dna(g)
+            for S in self.row(g):
+                for role in ("chords", "lead", "counter", "pad"):
+                    self.assertIn(S.inst[role], own | {"dist_lead", "cowbell808"}, "%s %s: %s" % (g, role, S.inst[role]))
+                    self.assertNotIn(S.inst[role], D.get("not_inst") or (), "%s %s" % (g, role))
+        self.assertEqual({S.inst["lead"] for S in self.row("rage")}, {"supersaw_lead"}, "rage keeps its supersaw lead")
+        wh = sum(S.inst["lead"] == "gfunk_whistle" for S in self.row("g-funk"))
+        self.assertGreaterEqual(wh, 3, "g-funk's whistle stays its most common lead")
+
+    def test_his_mixer_and_his_words_still_win(self):
+        always = {"inst": {"chords": {"wurli": 100}}}
+        self.assertEqual({S.inst["chords"] for S in self.row("trap", 5, prefs=always)}, {"wurli"})
+        never = {"inst": {"chords": {"piano": 0, "grand_piano": 0}}}
+        self.assertFalse({"piano", "grand_piano"} & {S.inst["chords"] for S in self.row("trap", 8, prefs=never)})
+        self.assertEqual({S.inst["chords"] for S in self.row("trap", 4, words="trap beat with harp")}, {"harp"})
+
+    def test_old_beats_replay_exactly(self):
+        """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
+        S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
+        self.assertEqual(S.replay["variety"], 2)
+        src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
+        self.assertIn('variety=rp.get("variety", 1)', src)
+        a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)
+        b = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)
+        self.assertEqual((a.inst, a.sections), (b.inst, b.sections))
+        self.assertNotIn("shape", a.design, "old beats keep their old sound")
+
+    def test_reroll_keeps_the_sounds(self):
+        kw = dict(seed=21, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
+        a, b = C.compose("plugg", alt=0, **kw), C.compose("plugg", alt=777, **kw)
+        self.assertEqual(a.inst, b.inst)
+        self.assertEqual(a.design.get("shape"), b.design.get("shape"))
