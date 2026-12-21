@@ -49,7 +49,9 @@
     <header class="hero">
       <div class="eyebrow">MooNxShaDoOW's Beat Lab</div>
       <h1 id="greet">What are we making<span class="grad"> today?</span></h1>
-      <p class="sub">Click what you want - the studio does the rest. The only thing you ever paste is a YouTube link.</p>
+      <p class="sub">Click what you want - the studio does the rest. The only thing you ever paste is a song link (YouTube, Spotify, Apple Music, Deezer or SoundCloud).</p>
+      <div id="upd" class="upd glass hidden"><b>Update available</b> <span id="upd-v" data-no-tr></span>
+        <button class="go sm" id="upd-get">See what's new</button><button class="ghost sm" id="upd-later">Later</button></div>
     </header>
 
     <div class="builder glass" id="builder"></div>
@@ -180,6 +182,7 @@
           <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></span><div><h3>When a job finishes</h3></div></div>
           <label class="sr"><div class="sr-t"><b>Soft chime</b></div><span class="tg"><input type="checkbox" id="set-chime"><span></span></span></label>
           <label class="sr"><div class="sr-t"><b>Windows notification when the app is in the background</b></div><span class="tg"><input type="checkbox" id="set-notify"><span></span></span></label>
+          <label class="sr"><div class="sr-t"><b>Tell me when there's an update (checks GitHub once a day)</b></div><span class="tg"><input type="checkbox" id="set-updates"><span></span></span></label>
         </section>
         <section class="sc glass" id="sc-look">
           <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></span><div><h3>Look</h3></div></div>

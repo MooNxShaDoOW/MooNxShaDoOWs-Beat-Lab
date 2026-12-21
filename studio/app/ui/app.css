@@ -760,3 +760,9 @@ html[dir=rtl] .g-sec h2::after{background:linear-gradient(270deg,color-mix(in sr
 .mx-modal-card{max-width:540px;width:100%;padding:20px 22px;border-radius:16px;font-size:13.5px;line-height:1.55}
 .mx-modal-card h3{margin:0 0 8px}
 .mx-modal-card p{margin:8px 0}
+
+/* 22 Dec: update notice under the Create header */
+.upd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 14px;border-radius:12px;font-size:13.5px;
+  border:1px solid color-mix(in srgb,var(--a1,#8b5cf6) 45%,transparent)}
+.upd.hidden{display:none}
+.upd #upd-v{opacity:.75;margin-inline-end:auto}

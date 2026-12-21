@@ -199,11 +199,11 @@ function renderResult(card) {
     const name = fileName(t.file), g = t.hoq, len = toSec(t.length) || 210, lib = BEATS.find(x => x.name === name);
     const hooks = hookPairs(t.hook_secs && t.hook_secs.length ? t.hook_secs : (lib && lib.hk && lib.hk.length ? lib.hk : (t.hooks || []).map(toSec)));
     return `<div class="card glass" style="animation-delay:${i * 80}ms">
-      <div class="ring" style="--v:${(g || 0) * 10};--c:${gradeCol(g)}"><div><div><b>${g ?? "-"}</b><small>HEAD OF QUALITY</small></div></div></div>
+      <div class="ring" style="--v:${(g || 0) * 10};--c:${gradeCol(g)}"><div><div><b>${g ?? "-"}</b><small>${T_("HEAD OF QUALITY")}</small></div></div></div>
       <div class="c-main">
         <div class="c-title">${esc(name || "result")}</div>
-        <div class="c-fix">${esc(t.fix ? "Biggest fix: " + t.fix : (t.hoq_line || ""))}</div>
-        <div class="c-meta">${t.length ? `<span>Length <b>${esc(t.length)}</b></span>` : ""}${t.team ? `<span>Team <b>${esc(t.team.split(" - ")[0])}</b></span>` : ""}${t.verdict ? `<span>Verdict <b>${esc(t.verdict)}</b></span>` : ""}${t.similarity ? `<span>${esc(t.similarity)}</span>` : ""}</div>
+        <div class="c-fix">${esc(t.fix ? T_("Fix:") + " " + trFix(t.fix) : (t.hoq_line || ""))}</div>
+        <div class="c-meta">${t.length ? `<span>${T_("Length")} <b>${esc(t.length)}</b></span>` : ""}${t.team ? `<span>${T_("Team")} <b>${esc(t.team.split(" - ")[0])}</b></span>` : ""}${t.verdict ? `<span>${T_("Verdict")} <b>${esc(t.verdict)}</b></span>` : ""}${t.similarity ? `<span>${esc(t.similarity)}</span>` : ""}</div>
         ${name ? `<div class="c-wave" data-wave="${esc(name)}" data-hooks="${hooks.map(h => h.join("-")).join(",")}" data-len="${len}" title="Click to play from here"><canvas></canvas></div>` : ""}
         ${timeline(hooks, len)}
       </div>
@@ -332,7 +332,7 @@ function row(b) {
       <div class="st hoq ${b.hoq != null ? gradeCls(b.hoq) : ""}" title="${t("Head of Quality")}"><b>${b.hoq != null ? b.hoq : "–"}</b><i>HoQ</i></div>
       <div class="st you${b.mine != null ? " on" : ""}" title="${t("Your score")} - click to rate" data-rateopen="1"><b>${b.mine != null ? b.mine : "–"}</b><i>${t("You")}</i></div>
       <div class="st" title="${t("Team")}"><b>${b.team != null ? b.team : "–"}</b><i>${t("Team")}</i></div></div>
-    <div class="fx">${esc(b.fix ? t("Fix:") + " " + b.fix : (b.shape ? t(b.shape.split(" -> ")[0]) : ""))}</div>
+    <div class="fx">${esc(b.fix ? t("Fix:") + " " + trFix(b.fix) : (b.shape ? t(b.shape.split(" -> ")[0]) : ""))}</div>
     <div class="acts"><button class="icon-btn" title="Change this beat" data-mod="${esc(b.name)}">${IC.wand}</button><button class="icon-btn" title="Show in folder" data-reveal="${esc(b.name)}">${IC.folder}</button><button class="icon-btn" title="Album" data-album="${esc(b.name)}">${IC.album}</button>${b.report ? `<button class="icon-btn" title="Read the report" data-read="${esc(b.name)}">${IC.eye}</button>` : ""}${b.word ? `<button class="icon-btn" title="Word report" data-open="${esc(b.word)}">${IC.word}</button>` : ""}${rateBox(b.name, b.mine)}</div></div>`;
 }
 const PAGE = 60; let shown = PAGE, alb = "all", LAST = [];
@@ -855,3 +855,17 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") $$(".row-ite
   addEventListener("online", () => { misses = 0; check(); });
   setTimeout(check, 1500);
 })();
+
+
+// ---------------------------------------------------------------- update notice (22 Dec, like the Mic Lab): GitHub once a day
+async function drawUpdate(u) {
+  try { u = u || await api("/api/update"); } catch (e) { return; }
+  if (!u) return;
+  $("#upd").classList.toggle("hidden", !u.available);
+  $("#upd-v").textContent = u.available ? "v" + u.version : "";
+  const c = $("#set-updates"); if (c) c.checked = u.on !== false;
+}
+$("#upd-get").onclick = async () => drawUpdate(await api("/api/update", {open: true}));
+$("#upd-later").onclick = async () => drawUpdate(await api("/api/update", {later: true}));
+$("#set-updates").onchange = async e => drawUpdate(await api("/api/update", {on: e.target.checked}));
+drawUpdate(); setInterval(drawUpdate, 30 * 60 * 1000);

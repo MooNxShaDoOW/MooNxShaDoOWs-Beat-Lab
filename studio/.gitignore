@@ -39,3 +39,4 @@ _to_delete/
 _backups_portable/
 __pycache__/
 *.pyc
+app/update.json

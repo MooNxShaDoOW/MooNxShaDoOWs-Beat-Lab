@@ -29,6 +29,9 @@ if sys.stdout is None or sys.stderr is None:   # started hidden (pythonw, no con
 STUDIO_DIR = os.path.dirname(APP_DIR)
 UI_DIR = os.path.join(APP_DIR, "ui")
 SETTINGS_FILE = os.path.join(APP_DIR, "app_settings.json")
+VERSION = "1.3"
+REPO = "MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab"
+UPDATE_FILE = os.path.join(APP_DIR, "update.json")
 sys.path.insert(0, STUDIO_DIR)
 try:   # the D: install's own runtimes (install_shadoows_studio): the engine runner finds its Python there
     for k_, v_ in json.load(open(os.path.join(STUDIO_DIR, "runtime", "env.json"), encoding="utf-8")).items():
@@ -954,7 +957,7 @@ def _reveal_beat(name: str) -> bool:
 
 
 class H(BaseHTTPRequestHandler):
-    server_version = "MooNxShaDoOWsBeatLab/1.2.1"
+    server_version = "MooNxShaDoOWsBeatLab/" + VERSION
 
     def log_message(self, *a):
         pass
@@ -1140,6 +1143,8 @@ class H(BaseHTTPRequestHandler):
             return self._json({"online": net_ok()})
         if u.path == "/api/ping":
             return self._json({"ok": True})
+        if u.path == "/api/update":
+            return self._json(UPDATES.state())
         return self.send_error(404)
 
     def do_POST(self):
@@ -1293,10 +1298,95 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "done": n})
             except Exception as e:
                 return self._json({"ok": False, "why": str(e)[-200:]}, 500)
+        if u.path == "/api/update":
+            if d.get("open") and os.name == "nt":     # only this one page: the release notes + the download
+                try:
+                    subprocess.Popen(["explorer.exe", "https://github.com/%s/releases/latest" % REPO], creationflags=0x01000000)
+                except OSError:
+                    os.startfile("https://github.com/%s/releases/latest" % REPO)   # noqa - Windows only
+            UPDATES.set(d)
+            return self._json(UPDATES.state())
         if u.path == "/api/shutdown":
             threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start()
             return self._json({"ok": True})
         return self.send_error(404)
+
+
+def _ver(v):
+    try:
+        return tuple(int(x) for x in str(v).strip().lstrip("vV").split("-")[0].split("."))
+    except ValueError:
+        return ()
+
+
+class Updates:
+    """22 Dec (like the Mic Lab): tells you when a newer Beat Lab is on GitHub. One small request (a few KB), at most
+    once a day, a minute after start; remembered in app/update.json. Never downloads or installs anything. Off switch
+    in Settings; 'Later' hides that one version."""
+    DAY = 24 * 3600
+
+    def __init__(self):
+        try:
+            with open(UPDATE_FILE, encoding="utf-8") as f:
+                self.info = json.load(f)
+            if not isinstance(self.info, dict):
+                self.info = {}
+        except Exception:
+            self.info = {}
+
+    def _save(self):
+        try:
+            with open(UPDATE_FILE, "w", encoding="utf-8") as f:
+                json.dump(self.info, f)
+        except OSError:
+            pass
+
+    def check_now(self):
+        import urllib.request
+        rq = urllib.request.Request("https://api.github.com/repos/%s/releases/latest" % REPO,
+                                    headers={"User-Agent": "BeatLab/" + VERSION, "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(rq, timeout=10) as r:
+            d = json.loads(r.read(200000).decode("utf-8", "replace"))
+        tag, url = str(d.get("tag_name") or ""), str(d.get("html_url") or "")
+        if not _ver(tag) or not url.startswith("https://github.com/%s/" % REPO):
+            raise ValueError("unexpected answer")
+        self.info.update(checked=time.time(), latest=tag.lstrip("vV"), url=url)
+        self._save()
+
+    def run(self):
+        wait = 60.0
+        while True:
+            time.sleep(wait)
+            if self.info.get("off"):
+                wait = 3600.0
+                continue
+            left = self.DAY - (time.time() - float(self.info.get("checked") or 0))
+            if left > 0:
+                wait = min(left, 6 * 3600.0)
+                continue
+            try:
+                self.check_now()
+                wait = self.DAY
+            except Exception:
+                self.info["checked"] = time.time() - self.DAY + 6 * 3600
+                wait = 6 * 3600.0
+
+    def state(self):
+        latest = self.info.get("latest")
+        new = bool(latest and _ver(latest) > _ver(VERSION) and latest != self.info.get("skip") and not self.info.get("off"))
+        return {"available": new, "version": latest if new else "", "on": not self.info.get("off"), "current": VERSION}
+
+    def set(self, d):
+        if "on" in d:
+            self.info["off"] = not bool(d["on"])
+            if not self.info["off"]:
+                self.info["checked"] = 0
+        if d.get("later"):
+            self.info["skip"] = self.info.get("latest")
+        self._save()
+
+
+UPDATES = Updates()
 
 
 def main():
@@ -1309,6 +1399,7 @@ def main():
         if a.startswith("--port="):
             port = int(a.split("=", 1)[1])
     threading.Thread(target=_load_studio, daemon=True).start()
+    threading.Thread(target=UPDATES.run, daemon=True, name="updates").start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     print(f"MooNxShaDoOW's Beat Lab on http://127.0.0.1:{port}", flush=True)
     srv.serve_forever()
