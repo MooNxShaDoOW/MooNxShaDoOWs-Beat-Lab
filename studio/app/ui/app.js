@@ -187,7 +187,8 @@ function renderResult(card) {
     const txt = String(card.text || "").split("\n").filter(l => !/^studio understood:/i.test(l)).join("\n").trim();
     box.innerHTML = `<div class="glass msg ${card.error ? "err" : ""}">${esc(txt || card.text)}</div>`; return;
   }
-  box.innerHTML = card.takes.map((t, i) => {
+  const warn = (card.warn || []).length ? `<div class="glass msg err">${esc(card.warn.join("\n"))}</div>` : "";   // 21 Dec: warnings on screen
+  box.innerHTML = warn + card.takes.map((t, i) => {
     const name = fileName(t.file), g = t.hoq, hooks = (t.hooks || []).map(toSec), len = toSec(t.length) || 210;
     return `<div class="card glass" style="animation-delay:${i * 80}ms">
       <div class="ring" style="--v:${(g || 0) * 10};--c:${gradeCol(g)}"><div><div><b>${g ?? "-"}</b><small>HEAD OF QUALITY</small></div></div></div>

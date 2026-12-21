@@ -10,4 +10,5 @@ folder. GitHub runs them on every push (`.github/workflows/tests.yml`).
 | `test_structure.py` | all parts of `studio_mcp` load, exactly two tools, no undefined names, `.bat` rules (CRLF, no PowerShell) |
 | `test_form.py` | song forms at every tempo: intro, max 3 equal hooks, Hook 1 at 0:30-1:02, sane bridges and outros |
 | `test_composer.py` | every genre: no empty part, no banned instrument, the composer's own checks, varied forms |
+| `test_research.py` | a link that can't be downloaded stops the beat with a clear message; the Researcher's part in the .txt and Word reports |
 | `test_routing.py` | the router in English (typos too), 14 other languages, every instrument, and the studio's self-test |

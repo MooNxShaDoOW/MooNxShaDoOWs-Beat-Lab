@@ -381,7 +381,9 @@ def parse_result(text: str) -> dict:
         elif s.lower().startswith("similarity to the reference"):
             cur["similarity"] = s
     ok = t.startswith("SUCCESS") or any(x.get("file") for x in takes)
-    return {"ok": ok, "error": t.startswith("ERROR"), "takes": [x for x in takes if x], "text": t}
+    # 21 Dec: the studio's warnings ("WARNING (tell the user): ...") never reached the card - now they're shown above it
+    warn = [re.sub(r"^WARNING(?: \(tell the user\))?:\s*", "", ln.strip()) for ln in t.splitlines() if ln.strip().startswith("WARNING")]
+    return {"ok": ok, "error": t.startswith("ERROR"), "takes": [x for x in takes if x], "text": t, "warn": warn}
 
 
 def _stage_now():

@@ -264,6 +264,22 @@ def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: 
             os.makedirs(sd, exist_ok=True)
             rp_file = os.path.join(sd, os.path.splitext(os.path.basename(final_mp3))[0] + ".txt")
             body = ["=== STUDIO SESSION REPORT (New beat - composed by the studio, real instruments) ==="] + lines
+            # 21 Dec (MooNxShaDoOW: "where is the researcher"): team member #1 gets his own part in every report -
+            # how he read the request, what he looked up, what he found about a linked song, where the genre DNA comes from
+            rs_ = []
+            for n_ in list(_RESEARCH.get("notes") or []):
+                rs_.append("read / looked up: " + str(n_))
+            for n_ in list((_RESEARCH.get("song") or {}).get("notes") or [])[:6]:
+                if ("read / looked up: " + str(n_)) not in rs_:
+                    rs_.append("the linked song: " + str(n_))
+            if ref_note:
+                rs_ += ["the link, measured: " + x_.strip() for x_ in str(ref_note).splitlines() if x_.strip()]
+            if not rs_:
+                rs_.append("no link and no unknown words this time - nothing new to look up; the beat stands on his stored "
+                           f"{g} research below")
+            src_dna_ = list(_gd_.dna(g).get("sources") or [])
+            rs_.append(f"the {g} genre DNA comes from his web research" + (f" ({len(src_dna_)} sources: " + ", ".join(src_dna_) + ")" if src_dna_ else ""))
+            body += ["", "THE RESEARCHER (team member #1 - what he read, looked up and found)"] + ["  " + x_ for x_ in rs_]
             body += ["", "THE GENRE DNA (the team's reference - genre_dna.py)", _gd_.guide_text(g),
                      "  sources: " + ", ".join(_gd_.dna(g).get("sources") or [])]
             body += ["", "THE PRODUCER'S KNOWLEDGE (composer.PRODUCER_KNOWLEDGE - every beat is built and checked against it)",
@@ -368,8 +384,18 @@ def generate_Instrumental_Track(
                     ref_src_, ref_title_ = _download_yt_audio(_pick_query(reference_audio_path))
                 _STAGE["pre_marks"].append(("song download", time.time()))
             except Exception as e:
-                ref_src_ = ""
-                _warn(f"the song couldn't be downloaded ({str(e)[-60:]})")
+                # 21 Dec (MooNxShaDoOW: "a beat like <link>, follow it closely" came out as a plain g-funk beat - YouTube's bot
+                # check blocked the download and the only warning never reached the app's card). The link IS the request:
+                # without the song there's nothing to follow, so nothing is made and he's told why.
+                _WARNINGS.clear()
+                why_ = str(e).strip()
+                if re.search(r"(?i)temporarily blocking|not a bot|sign in|429", why_):
+                    why_ = ("YouTube is blocking downloads from this connection for now (its bot check, usually after many "
+                            "downloads in a day). It lifts on its own within a few hours.")
+                return _finish("ERROR: Nothing was made - the linked song couldn't be downloaded, and the beat was meant to follow it.\n"
+                               f"Why: {why_[:300]}\n"
+                               "What you can do: try the same request again later, use another upload of the same song "
+                               "('Official Audio' works best), or give the song as an MP3 file on your PC.")
         if not comp_g and not multi_c and reference_audio_path:
             try:   # no genre named: the linked song's own genre, if the studio plays it
                 det_, _ln = _genre_from_song(ref_src_ or reference_audio_path, ref_title_ if ref_src_ else "")
@@ -413,7 +439,9 @@ def generate_Instrumental_Track(
                             follow_ = None
                             _warn(f"the song's chords and layout couldn't be read ({str(e)[-60:]}) - made it in its tempo and key")
                 except Exception as e:
-                    _warn(f"reference not measured ({str(e)[-60:]}) - used the genre's own tempo and key")
+                    return _finish("ERROR: Nothing was made - the linked song couldn't be measured, and the beat was meant to follow it.\n"
+                                   f"Why: {str(e).strip()[-200:]}\n"
+                                   "What you can do: try again, or use another upload of the same song.")
             try:
                 vb_c = int(float(verse_bars)) if str(verse_bars).strip() else None
             except ValueError:

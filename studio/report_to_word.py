@@ -503,6 +503,14 @@ def _beat_body(text, CH):
     if rows:
         B.append(_heading(L("ملخص البيت"), L("ما صنعه الفريق")))
         B.append(_table(rows, [2600, 7300]))
+    # the Researcher (team member #1): what he read, looked up and found (21 Dec - he was missing from the Word copy)
+    rsr = [l.strip() for l in _block(text, "THE RESEARCHER")]
+    if rsr:
+        B.append(_heading(L("الباحث"), L("ما قرأه الباحث وبحث عنه")))
+        for it in rsr:
+            k, sep, v = it.partition(": ")
+            B.append(_p(*(([_run(_ar(k) + ":  ", bold=True, size=9.5, color=NAVY), _run(_ar(v), size=9.5, color=INK)]) if sep and len(k) < 30
+                         else [_run(_ar(it), size=9.5, color=INK)]), after=40))
     # team scores
     roles, cur = [], None
     for l in _block(text, "THE TEAM"):
