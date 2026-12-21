@@ -768,6 +768,7 @@ function trTree(root) {
   }
 }
 function setUiLang(code) {
+  const before = LANG_NOW;
   LANG_NOW = UI_LANGS.includes(code) ? code : "en";
   const rtl = RTL_LANGS.includes(LANG_NOW);
   document.documentElement.lang = LANG_NOW;
@@ -776,6 +777,13 @@ function setUiLang(code) {
   if (typeof greet === "function" && document.getElementById("greet")) greet();   // its punctuation follows the language
   trTree(document.body);
   if (window.drawGuide) drawGuide();   // the Guide has its own English / Arabic text
+  // 22 Dec ("switched back to English, Create stayed in Arabic"): parts drawn while another language was on (Create,
+  // the beat cards, the Mixer) hold that language's words - nothing to translate back from. Draw them again.
+  if (before !== LANG_NOW) {
+    try { if (window.drawBuilder && document.getElementById("builder")) drawBuilder(); } catch (e) {}
+    try { if (typeof show === "function" && typeof CUR_VIEW === "string") show(CUR_VIEW, true); } catch (e) {}
+    try { if (typeof loadBeats === "function") loadBeats(); } catch (e) {}
+  }
 }
 new MutationObserver(ms => {
   if (LANG_NOW === "en") return;
