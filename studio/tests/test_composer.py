@@ -86,7 +86,7 @@ class InstrumentVariety(unittest.TestCase):
     def test_old_beats_replay_exactly(self):
         """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
         S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
-        self.assertEqual(S.replay["variety"], 2)
+        self.assertEqual(S.replay["variety"], 3)
         src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('variety=rp.get("variety", 1)', src)
         a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)
@@ -155,3 +155,69 @@ class DrummerTouch(unittest.TestCase):
         if len(hooks) >= 2:
             pat = lambda a, e: sorted((round(t - a, 2), p) for t, p, v in S.drums if a <= t < e and p in ("snare", "kick"))
             self.assertEqual(pat(*hooks[0])[:20], pat(*hooks[1])[:20])
+
+
+class PlayedLikeAHuman(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "make our instruments sound believable and natural as if a human played them as intended";
+    Drill Bm: tremolo strings chopped into stabs buzzed through the whole beat; Drill D#m: a harpsichord lead and a
+    choir singing 0.2 s counter notes). Variety 3 = new beats; variety 2 beats (made earlier) re-play exactly."""
+    AV = InstrumentVariety.AV
+    FH = {"all1": [], "g3": [], "seen": []}
+
+    def beats(self, variety=3, n=10):
+        out = []
+        for g in ("drill", "trap", "phonk", "plugg", "boom bap", "hip hop", "g-funk", "lo-fi", "r&b", "pop"):
+            for i in range(n):
+                out.append(C.compose(g, seed=300 + i * 31, duration=150.0, available=self.AV, prefs={}, recent=[],
+                                     form_hist=self.FH, variety=variety))
+        return out
+
+    def test_variety_2_beats_replay_exactly(self):
+        import importlib.util
+        ref = os.environ.get("COMPOSER_V2_REF", "/tmp/oldc/composer_v2ref.py")
+        if not os.path.exists(ref):
+            self.skipTest("no reference composer")
+        spec = importlib.util.spec_from_file_location("composer_v2ref", ref)
+        old = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(old)
+        old.HISTORY_FILE = C.HISTORY_FILE
+        for g in ("drill", "trap", "pop"):
+            for sd in (5, 77):
+                a = C.compose(g, seed=sd, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=2)
+                b = old.compose(g, seed=sd, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=old_fh(), variety=2)
+                self.assertEqual(a.inst, b.inst)
+                self.assertEqual({k: v for k, v in a.notes.items()}, {k: v for k, v in b.notes.items()})
+
+    def test_never_picked_by_the_studio(self):
+        for S in self.beats():
+            for r, x in S.inst.items():
+                self.assertNotIn(x, C.NOT_AUTO, (S.genre, r))
+                if r in ("lead", "counter"):
+                    self.assertTrue(C.role_fits(x, r) or x == "dist_lead", (S.genre, r, x))
+
+    def test_held_sounds_are_held(self):
+        seen = 0
+        for S in self.beats():
+            if C._held(S.inst.get("chords")):
+                self.assertNotIn(S.design["chords"], ("stabs", "pulse"), S.inst["chords"])
+            for p in ("lead", "counter", "arp"):
+                if C._held(S.inst.get(p)) and S.notes.get(p):
+                    seen += 1
+                    ns = sorted(S.notes[p])
+                    # one note runs into the next: no tiny chops inside a phrase
+                    short = [a for a, b in zip(ns, ns[1:]) if b[0] - a[0] <= S.bar_s / 2 and a[0] + a[2] < b[0] - 0.01]
+                    self.assertEqual(short, [], (S.genre, p, S.inst[p]))
+        self.assertGreater(seen, 5)
+
+    def test_guitar_chords_are_strummed(self):
+        S = C.compose("r&b", seed=9, words="r&b beat with guitar", duration=120.0, available=self.AV, prefs={}, recent=[],
+                      form_hist=self.FH, variety=3)
+        if S.inst["chords"] not in C.GUITARS:
+            self.skipTest("guitar not on chords")
+        ns = sorted(S.notes["chords"])
+        onsets = [b[0] - a[0] for a, b in zip(ns, ns[1:]) if 0 < b[0] - a[0] < 0.05]
+        self.assertTrue(onsets and all(0.008 < d < 0.04 for d in onsets[:20]))
+
+
+def old_fh():
+    return {"all1": [], "g3": [], "seen": []}

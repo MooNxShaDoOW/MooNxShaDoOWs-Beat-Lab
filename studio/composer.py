@@ -128,6 +128,10 @@ WORDS = {"piano": "piano", "grand": "grand_piano", "keys": "epiano", "rhodes": "
 # 22 Dec: sounds that ring like struck metal (the FM bell: over half its sound is clanging overtones; tubular bells and
 # hand chimes are real metal) - kept for anyone who picks them, never picked by the studio on its own
 METAL_SOUNDS = ("bell", "tubular_bells", "hand_chimes")
+# + 22 Dec (variety 3, MooNxShaDoOW: "make our instruments sound believable and natural as if a human played them as
+# intended"): the harpsichord (a distant, buzzy plucked string - "was that supposed to be a piano? ... a guitar?") and the
+# tremolo strings (a sampled bow-shake that, retriggered, buzzed "constantly through the whole beat") - his to pick, never ours
+NOT_AUTO = METAL_SOUNDS + ("harpsichord", "strings_trem")
 FALL_ROLES = {"counter": ["bell", "strings_pizz", "glock", "pluck", "choir", "flute"],   # a role whose genre sounds are used up
               "pad": ["synth_pad", "choir", "strings", "organ_soft", "supersaw_pad"],
               "double": ["strings", "choir", "organ_soft", "synth_pad", "epiano_soft"],
@@ -1499,7 +1503,7 @@ def _follow_form(layout, song_bpm, fb, duration):
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 2):
+            hooks_pick: int = None, variety: int = 3):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -1584,12 +1588,12 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     # whole words only: 'cowbell' is not a 'bell', 'vocal fragments' in a genre description is not a choir lead
     asked = _asked(words, avail)
     not_ = set(D.get("not_inst") or ()) - set(asked)                          # off-identity sounds (unless he named them)
-    if variety >= 2 and not plan:
+    if variety >= 3 and not plan:   # (variety 2 beats - made earlier today - re-play exactly as they were)
         # MooNxShaDoOW 22 Dec: "instruments that sound like metal getting hit and metal plates clashing ... I want melodies":
         # the clangy ones are never the studio's own pick - only when he names them or turns them up in the Mixer
         his_ = {x for r_ in ("chords", "lead", "counter", "pad", "double", "arp") for x, w in ((PF.get("inst") or {}).get(r_) or {}).items()
                 if _wnum(w) > 1}
-        not_ |= set(METAL_SOUNDS) - set(asked) - his_
+        not_ |= set(NOT_AUTO) - set(asked) - his_
     last_i = ((recent_[0].get("inst") or {}) if recent_ else {})                # the genre's last beat: its sounds step aside
     tired_ = {v for k, v in last_i.items() if k in ("chords", "lead", "pad", "double")} - set(asked)
     W_ = PF.get("inst") or {}
@@ -1613,7 +1617,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     def pick(opts, avoid=(), role=None):
         w = W_.get(role) or {}
         if wide_ and role in ("chords", "lead", "counter", "pad"):
-            core = [x for x in opts if x in avail and x not in avoid and x not in not_]
+            core = [x for x in opts if x in avail and x not in avoid and x not in not_
+                    and (variety < 3 or role_fits(x, role) or _wnum(w.get(x, 1)) > 1)]   # v3: a choir never sings a fast counter line
             more = [x for x in own_all if x not in core and x in avail and x not in avoid and x not in not_ and role_fits(x, role)]
             more += [x for x, wt in w.items() if _wnum(wt) > 0 and x in avail and x not in avoid and x not in core and x not in more]
             o = [x for x in core + more if _wnum(w.get(x, 1)) > 0]                                      # his 'never'
@@ -1763,6 +1768,10 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         S.extras = [v for k, v in S.inst.items() if k in ("counter", "pad", "double", "arp") and v and v not in named_]
         S.feat_chords = rng_x.choice(("broken", "pulse", "broken", "stabs"))   # a moving part, not one soft strike per bar
     S.design = design_beat(S, rng, recent_) if not plan else design_beat(S, random.Random(seed or 0), [])
+    if variety >= 3 and not plan and _held(S.inst.get("chords")) and S.design.get("chords") in ("stabs", "pulse"):
+        # bowed strings, choirs, organs and pads are HELD by the people who play them - chopped into 0.26 s stabs they
+        # buzz like a machine (MooNxShaDoOW 22 Dec: the 'constant instrument' in Drill Bm). Held, or rolled like a hand.
+        S.design["chords"] = "held" if (seed or 0) % 2 else "broken"
     if wide_:                                                                 # every part's own touch this beat: how it starts
         S.design["shape"] = {p_: {"att": rng_i.choice((0.0, 0.0, 0.003, 0.008, 0.015)),      # (punch .. soft) and how long
                                   "len": round(rng_i.uniform(0.85, 1.15), 3)}                # its notes are held
@@ -2151,8 +2160,108 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.texture = {"off": 0.0, "light": 0.55, "heavy": 1.0}.get(F_.get("vinyl"), S.texture)
     S.feel = F_
     S.extras = XL_
+    if variety >= 3 and not plan:
+        humanize(S, seed)
     S.checks = producer_review(S)
     return S
+
+
+def _held(x) -> bool:
+    """A sound people hold (bow, breath, voice, organ, pad) - not one they strike or pluck."""
+    try:
+        return x in INS.SYNTHS and x in PAD_SOUNDS or (INS.SPECS.get(x) or ("", ""))[1] == "sustain"
+    except Exception:
+        return x in PAD_SOUNDS
+
+
+GUITARS = ("guitar", "nylon_guitar", "guitar_acoustic", "guitar_hollow", "guitar_rock", "banjo", "balalaika", "oud")
+
+
+def _chord_groups(notes) -> dict:
+    """The notes struck together (within 30 ms - a held chord already spreads a few ms): {first onset: [notes]}."""
+    groups, t0_ = {}, None
+    for n in sorted(notes, key=lambda n: n[0]):
+        if t0_ is None or n[0] - t0_ > 0.03:
+            t0_ = n[0]
+        groups.setdefault(t0_, []).append(n)
+    return groups
+
+
+def humanize(S, seed):
+    """22 Dec (MooNxShaDoOW: "make our instruments sound believable and natural - as if a human played them as intended").
+    Played the way each instrument is played:
+      - held sounds (strings, choir, organ, flute, horn, pads) play their lines LEGATO - one bow / one breath runs into
+        the next note - never 0.2 s chops; they start with a short swell instead of a click
+      - a guitar's chord is strummed (low to high, ~15-25 ms apart, down/up strokes alternating); a piano's is never
+        hit dead together (a few ms roll)
+      - no two notes land on the grid at the same strength: small timing (+-6 ms) and velocity (+-7%) differences,
+        an accent on the first note of each phrase
+    Seeded by the beat, so a re-play is identical."""
+    rh = random.Random(((seed or 0) * 40503 + 11) & 0xFFFFFFFF)
+    for part in ("lead", "counter", "arp", "chords", "double", "pad"):
+        inst, notes = S.inst.get(part), S.notes.get(part) or []
+        if not inst or not notes:
+            continue
+        held = _held(inst)
+        out = sorted(notes, key=lambda n: (n[0], n[1]))
+        if held and part in ("lead", "counter", "arp"):
+            # legato: each note sustains until the next one starts (a phrase ends at a gap of more than 2 beats)
+            starts = sorted({n[0] for n in out})
+            nxt = {t: (starts[i + 1] if i + 1 < len(starts) else None) for i, t in enumerate(starts)}
+            beat = S.bar_s / 4
+            new = []
+            for n in out:
+                t, m, d, v = n[0], n[1], n[2], n[3]
+                t2 = nxt.get(t)
+                if t2 is not None and t2 - t <= 2 * beat + 0.05:
+                    d = max(d, (t2 - t) * 1.02)                                # a hair of overlap: no gap between bow strokes
+                else:
+                    d = max(d, beat)                                          # a phrase's last note rings at least a beat
+                new.append((t, m, d, v) + tuple(n[4:]))
+            out = new
+        if part == "chords" and inst in GUITARS:
+            groups = _chord_groups(out)
+            new, k = [], 0
+            for t, g_ in sorted(groups.items()):
+                g_ = sorted(g_, key=lambda n: n[1])
+                if len(g_) > 1:
+                    down = k % 2 == 0
+                    k += 1
+                    step = rh.uniform(0.015, 0.025)
+                    order = g_ if down else g_[::-1]
+                    g_ = [(n[0] + i * step, n[1], max(0.05, n[2] - i * step), n[3] * (1.0 if down else 0.85) * (1 - 0.03 * i)) + tuple(n[4:])
+                          for i, n in enumerate(order)]
+                new += g_
+            out = new
+        elif part == "chords" and not held:
+            groups = _chord_groups(out)
+            new = []
+            for t, g_ in sorted(groups.items()):
+                g_ = sorted(g_, key=lambda n: n[1])
+                step = rh.uniform(0.002, 0.006) if len(g_) > 1 else 0.0
+                new += [(n[0] + i * step, n[1], n[2], n[3]) + tuple(n[4:]) for i, n in enumerate(g_)]
+            out = new
+        if part in ("lead", "counter", "arp", "chords"):
+            prev_t, new = None, []
+            for n in out:
+                t, v = n[0], n[3]
+                gap = prev_t is None or t - prev_t > S.bar_s / 2
+                prev_t = t
+                dt = rh.uniform(-0.006, 0.006) if part != "chords" else rh.uniform(-0.003, 0.003)
+                v = v * rh.uniform(0.93, 1.07) * (1.06 if gap else 1.0)       # a phrase starts with a little more weight
+                new.append((max(0.0, t + dt), n[1], n[2], min(1.0, v)) + tuple(n[4:]))
+            out = new
+        S.notes[part] = sorted(out, key=lambda n: n[0])
+    if any(_held(S.inst.get(p_)) for p_ in ("lead", "counter", "arp")):
+        S.design = dict(getattr(S, "design", None) or {})
+        sh_ = {k_: dict(v_) for k_, v_ in (S.design.get("shape") or {}).items()}
+        for p_ in ("lead", "counter", "arp"):
+            if _held(S.inst.get(p_)):                                          # a bow / breath swells in - no click
+                sh_.setdefault(p_, {"att": 0.0, "len": 1.0})
+                sh_[p_]["att"] = max(sh_[p_].get("att", 0.0), 0.012)
+                sh_[p_]["len"] = max(sh_[p_].get("len", 1.0), 1.0)          # (and never cut back into chops)
+        S.design["shape"] = sh_
+    S.human = True
 
 
 # ---------------------------------------------------------------- the producer's freedom with the drums
