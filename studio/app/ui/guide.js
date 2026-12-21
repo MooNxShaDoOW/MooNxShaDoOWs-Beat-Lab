@@ -10,7 +10,9 @@ en: [
 <ol><li><b>Create</b> - pick what you want to do (a new beat, a remix…), then the genre and anything else you like.</li>
 <li><b>Make it</b> - the beat is written, played, mixed and reviewed (about a minute on a good PC). Busy? It waits in the queue.</li>
 <li><b>Listen and rate it</b> - in the Library or Ratings, give it 1-10. Your ratings teach the team your taste.</li></ol>
-<p class="g-tip">Nothing to type: the only thing you ever paste is a YouTube link (there's a Paste button).</p>`],
+<p class="g-tip">Nothing to type: the only thing you ever paste is a song link (there's a Paste button). YouTube works best;
+if YouTube is blocking downloads for a few hours, paste the same song's Spotify, Apple Music, Deezer or SoundCloud link instead.
+A beat that should follow a song is never swapped for a generic genre beat - if the song can't be fetched, nothing is made and you're told why.</p>`],
 
 ["make", "What it can make", `
 <table class="g-t">
@@ -191,7 +193,9 @@ ar: [
 <ol><li><b>سوّي</b> - اختر وش تبي تسوي (لحن جديد، ريمكس…)، بعدين النوع وأي شي ثاني تبيه.</li>
 <li><b>سوّها</b> - اللحن ينكتب وينعزف وينضبط ويتقيّم (تقريباً دقيقة على جهاز زين). الاستوديو مشغول؟ ينتظر بالطابور.</li>
 <li><b>اسمعه وقيّمه</b> - من المكتبة أو التقييمات، عطه من 1 إلى 10. تقييماتك تعلّم الفريق ذوقك.</li></ol>
-<p class="g-tip">ما فيه كتابة: الشي الوحيد اللي تلصقه هو رابط يوتيوب (فيه زر لصق).</p>`],
+<p class="g-tip">ما فيه كتابة: الشي الوحيد اللي تلصقه هو رابط أغنية (فيه زر لصق). يوتيوب أفضل شي؛ ولو يوتيوب قافل التحميل كم ساعة،
+الصق رابط نفس الأغنية من سبوتيفاي أو Apple Music أو Deezer أو SoundCloud. واللحن اللي لازم يتبع أغنية ما ينبدل أبد بلحن عام من النوع -
+لو ما قدرنا نجيب الأغنية، ما يتسوّى شي ونقولك السبب.</p>`],
 
 ["make", "وش يقدر يسوي", `
 <table class="g-t">

@@ -48,6 +48,85 @@ def fetch_and_analyze_song(search_query: str = "", query: str = "") -> str:
 COMPOSE_AUDITIONS = 2   # composed takes rendered per beat; the critic keeps the one it likes best
 
 
+def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm_, ref_note, follow, project, rs_) -> list:
+    """The session in order, for the report (21 Dec). Every step says who did what and what came out of it."""
+    st, n = [], [0]
+
+    def step(who, what):
+        n[0] += 1
+        st.append(f"{n[0]}. {who}: {what}")
+    try:
+        with open(os.path.join(LOG_DIR, "last_request.txt"), encoding="utf-8") as fh_:
+            req_ = fh_.read().strip()
+    except Exception:
+        req_ = ""
+    if project:
+        step("Request", f"re-play of {project.get('name', 'a beat')} with the Mixer edits")
+    elif req_:
+        step("Request", f'"{req_[:300]}"')
+    link_ = any(x_.startswith(("the link", "the linked song")) for x_ in rs_)
+    step("Researcher", ("studied the link and the genre - see THE RESEARCHER" if link_ else
+                        f"nothing new to look up - the {g} DNA from his stored research"))
+    plan_ = [f"{g} at {S.bpm:g} BPM in {S.key}"]
+    rules_ = getattr(S, "rules", None) or {}
+    if rules_:
+        plan_.append("your song rules kept (" + ", ".join(f"{k_} {v_}" for k_, v_ in rules_.items()) + ")")
+    nh_ = sum(1 for n_, _b, _n in S.sections if n_.startswith("hook"))
+    plan_.append(f"{nh_} hook{'s' if nh_ != 1 else ''}, {len(S.sections)} sections")
+    if follow:
+        plan_.append("following the linked song's " + " and ".join(k_ for k_ in ("chords", "layout") if follow.get({"chords": "prog", "layout": "layout"}[k_])))
+    step("Team meeting (Producer + Composer)", "; ".join(plan_))
+    mx_ = getattr(S, "mix_used", None) or {}
+    uc_ = {}
+    try:
+        uc_ = _comp.user_choices(S) or {}
+    except Exception:
+        pass
+    if mx_ or uc_:
+        why_ = []
+        for x_ in [f"{k_} {v_ if v_ == 'muted' else ('%+g dB' % v_)}" for k_, v_ in mx_.items()] + [str(v_) for v_ in uc_.values()]:
+            if x_ not in why_:
+                why_.append(x_)
+        step("Your Mixer", "the team judged these as your choice, not a fault: " + ", ".join(why_[:10]))
+    if len(cands) > 1:
+        sc_ = ", ".join(f"#{i_ + 1} {c_['score']:.3f}" if c_.get("score") is not None else f"#{i_ + 1} -" for i_, c_ in enumerate(cands))
+    kit_ = str((best.get("var") or {}).get("label") or var.get("label") or "-").replace("(variants rotate each beat)", "").strip()
+    if len(cands) > 1:
+        step("Composer + Critic", f"composed {len(cands)} takes, each on a different kit + 808 ({sc_}); the critic kept #{cands.index(best) + 1} "
+                                  f"({kit_})")
+    else:
+        step("Composer", f"composed the beat and played it on real instruments ({kit_})")
+    m_ = ["mastered"]
+    m_.append("tone fixed per instrument toward the genre" if tone else ("no automatic tone fix - your Mixer volumes are final" if mx_ else "no tone fix needed"))
+    if getattr(S, "aim_note", ""):
+        m_.append(S.aim_note)
+    step("Engineer", "; ".join(m_))
+    if fx_:
+        step("DJ", "added " + ", ".join(fx_))
+    if tag_note:
+        step("Producer", tag_note)
+    try:
+        cl_ = re.sub(r"(?i)^check:\s*", "", str(_tc.short_line(chk)))
+    except Exception:
+        cl_ = "check: " + ("problems found" if chk.get("error") else "done")
+    step("Final check", f"{cl_}; {chk['dna']['ok']}/{chk['dna']['n']} genre DNA traits")
+    if sp_.get("grade") is not None:
+        step("Head of Quality", f"{sp_['grade']:g}/10" + (f" - biggest fix: {sp_['fix']}" if sp_.get("fix") else ""))
+    pnl_ = ev.get("panel") or []
+    if pnl_:
+        step("The team listened", f"{_team_avg(ev):.1f}/10 - " + ", ".join(f"{p_[0]} {p_[1]}" for p_ in pnl_)
+             + (f"; critic: {ev.get('verdict')}" if ev.get("verdict") else ""))
+    if _WARNINGS:
+        step("Problems on the way", "; ".join(str(w_) for w_ in _WARNINGS))
+    else:
+        step("Problems on the way", "none")
+    if len(tm_) >= 2:
+        tot_ = tm_[-1][1] - tm_[0][1]
+        step("Time", ", ".join(f"{tm_[i_ + 1][0]} {tm_[i_ + 1][1] - tm_[i_][1]:.0f}s" for i_ in range(len(tm_) - 1))
+             + f" - total {int(tot_ // 60)}:{int(tot_ % 60):02d}")
+    return st
+
+
 def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: float, n_aud: int = COMPOSE_AUDITIONS,
                    ref_note: str = "", no_fx: bool = False, project: dict = None, follow: dict = None) -> dict:
     """THE STUDIO COMPOSES AND PLAYS (no AI audio): the composer writes the beat, the real instruments play it, the
@@ -280,6 +359,10 @@ def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: 
             src_dna_ = list(_gd_.dna(g).get("sources") or [])
             rs_.append(f"the {g} genre DNA comes from his web research" + (f" ({len(src_dna_)} sources: " + ", ".join(src_dna_) + ")" if src_dna_ else ""))
             body += ["", "THE RESEARCHER (team member #1 - what he read, looked up and found)"] + ["  " + x_ for x_ in rs_]
+            # 21 Dec (MooNxShaDoOW: "make sure reports include what happened in team session and everything after"):
+            # the whole session in order - request, plan, composing + auditions, mastering, the team's listen, problems, time
+            body += ["", "WHAT HAPPENED (the session, step by step)"] + ["  " + x_ for x_ in _session_story(
+                g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm_, ref_note, follow, project, rs_)]
             body += ["", "THE GENRE DNA (the team's reference - genre_dna.py)", _gd_.guide_text(g),
                      "  sources: " + ", ".join(_gd_.dna(g).get("sources") or [])]
             body += ["", "THE PRODUCER'S KNOWLEDGE (composer.PRODUCER_KNOWLEDGE - every beat is built and checked against it)",
@@ -386,16 +469,14 @@ def generate_Instrumental_Track(
             except Exception as e:
                 # 21 Dec (MooNxShaDoOW: "a beat like <link>, follow it closely" came out as a plain g-funk beat - YouTube's bot
                 # check blocked the download and the only warning never reached the app's card). The link IS the request:
-                # without the song there's nothing to follow, so nothing is made and he's told why.
+                # without the song there's nothing to follow - the team never falls back to a generic genre beat. It asks
+                # for the song another way (Spotify / Apple Music / Deezer / SoundCloud link, or an MP3).
                 _WARNINGS.clear()
                 why_ = str(e).strip()
-                if re.search(r"(?i)temporarily blocking|not a bot|sign in|429", why_):
-                    why_ = ("YouTube is blocking downloads from this connection for now (its bot check, usually after many "
-                            "downloads in a day). It lifts on its own within a few hours.")
-                return _finish("ERROR: Nothing was made - the linked song couldn't be downloaded, and the beat was meant to follow it.\n"
-                               f"Why: {why_[:300]}\n"
-                               "What you can do: try the same request again later, use another upload of the same song "
-                               "('Official Audio' works best), or give the song as an MP3 file on your PC.")
+                ask_ = "" if YT_BLOCKED_ASK in why_ or "MP3 file" in why_ else "\nWhat you can do: " + YT_BLOCKED_ASK
+                return _finish("ERROR: Nothing was made - the song you linked couldn't be downloaded, and the beat has to follow it "
+                               "(the team doesn't make a generic genre beat instead).\n"
+                               f"Why: {why_[:400]}{ask_}")
         if not comp_g and not multi_c and reference_audio_path:
             try:   # no genre named: the linked song's own genre, if the studio plays it
                 det_, _ln = _genre_from_song(ref_src_ or reference_audio_path, ref_title_ if ref_src_ else "")
@@ -439,9 +520,9 @@ def generate_Instrumental_Track(
                             follow_ = None
                             _warn(f"the song's chords and layout couldn't be read ({str(e)[-60:]}) - made it in its tempo and key")
                 except Exception as e:
-                    return _finish("ERROR: Nothing was made - the linked song couldn't be measured, and the beat was meant to follow it.\n"
-                                   f"Why: {str(e).strip()[-200:]}\n"
-                                   "What you can do: try again, or use another upload of the same song.")
+                    return _finish("ERROR: Nothing was made - the song you linked couldn't be measured, and the beat has to follow it "
+                                   "(the team doesn't make a generic genre beat instead).\n"
+                                   f"Why: {str(e).strip()[-200:]}\nWhat you can do: try again, or " + YT_BLOCKED_ASK[0].lower() + YT_BLOCKED_ASK[1:])
             try:
                 vb_c = int(float(verse_bars)) if str(verse_bars).strip() else None
             except ValueError:

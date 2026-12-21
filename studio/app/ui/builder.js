@@ -27,8 +27,10 @@ async function loadCatalog() {
   if (c && c.ready) CAT = c;
   return CAT;
 }
-// a YouTube link (youtube.com / music.youtube.com / youtu.be / shorts) - what the studio can download
-const isLink = s => /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com\/(watch\?\S*v=|shorts\/|live\/)[\w-]{6,}|youtu\.be\/[\w-]{6,})\S*$/i.test((s || "").trim());
+// a song link the studio can use: YouTube (youtube.com / music.youtube.com / youtu.be / shorts), and since 21 Dec - for when
+// YouTube blocks downloads - Spotify, Apple Music and Deezer (found by name on SoundCloud) and SoundCloud itself
+const isLink = s => /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com\/(watch\?\S*v=|shorts\/|live\/)[\w-]{6,}|youtu\.be\/[\w-]{6,})\S*$/i.test((s || "").trim())
+  || /^(https?:\/\/)?(open\.spotify\.com\/(intl-[\w-]+\/)?track\/[\w]{10,}|music\.apple\.com\/\S+[?&]i=\d+|(www\.)?deezer\.com\/(\w{2}\/)?track\/\d+|(www\.|m\.)?soundcloud\.com\/[\w-]+\/[\w-]+)\S*$/i.test((s || "").trim());
 const hasBeat = () => typeof BEATS !== "undefined" && BEATS.length > 0;
 const listEn = a => a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
 
@@ -60,8 +62,8 @@ function sentence() {
 }
 function problem() {
   const needLink = ["like", "remix", "swap"].includes(B.action) || (B.action === "check" && B.checkWhat === "link");
-  if (needLink && !B.link.trim()) return t("Paste a YouTube link to continue");
-  if (needLink && !isLink(B.link)) return t("That isn't a YouTube link - copy the link from YouTube's Share button");
+  if (needLink && !B.link.trim()) return t("Paste a song link to continue");
+  if (needLink && !isLink(B.link)) return t("That isn't a song link - copy it with the Share button on YouTube, Spotify, Apple Music, Deezer or SoundCloud");
   if ((B.action === "change" || (B.action === "check" && B.checkWhat === "last")) && !hasBeat()) return t("Make a beat first - then you can change or check it");
   if (B.action === "beat" && !B.genres.length) return t("Pick a genre");
   if (B.action === "remix" && !B.genres.length) return t("Pick a genre");
@@ -135,8 +137,8 @@ function instrField(max, required) {
 }
 const linkField = () => {
   const st = !B.link.trim() ? "" : isLink(B.link) ? "ok" : "bad";
-  return `<div class="b-f"><label>${t("Song link (YouTube)")}</label>
-  <div class="b-link ${st}"><input id="b-link" class="b-in" placeholder="${esc(t("Paste a YouTube link"))}" value="${esc(B.link)}" spellcheck="false" dir="ltr" autocomplete="off">
+  return `<div class="b-f"><label>${t("Song link (YouTube, Spotify, Apple Music, Deezer or SoundCloud)")}</label>
+  <div class="b-link ${st}"><input id="b-link" class="b-in" placeholder="${esc(t("Paste a song link"))}" value="${esc(B.link)}" spellcheck="false" dir="ltr" autocomplete="off">
     <button class="ghost sm" id="b-paste">${t("Paste")}</button>${B.link ? `<button class="ghost sm" id="b-clear" title="${esc(t("Clear"))}">×</button>` : ""}
     <i class="b-link-st">${st === "ok" ? "✓" : st === "bad" ? "!" : ""}</i></div></div>`;
 };
@@ -231,7 +233,7 @@ function wireBuilder(el) {
   if (link) link.oninput = () => { B.link = link.value; const pos = link.selectionStart; redraw(); const l2 = $("#b-link"); l2.focus(); l2.setSelectionRange(pos, pos); };
   const paste = el.querySelector("#b-paste");
   if (paste) paste.onclick = async () => {
-    try { const v = (await navigator.clipboard.readText() || "").trim(); if (!v) return toast(t("Nothing copied yet - copy the link on YouTube first")); B.link = v; redraw(); }
+    try { const v = (await navigator.clipboard.readText() || "").trim(); if (!v) return toast(t("Nothing copied yet - copy the song's link first")); B.link = v; redraw(); }
     catch (e) { const l2 = $("#b-link"); if (l2) l2.focus(); toast(t("Press Ctrl+V to paste the link")); }
   };
   const clr = el.querySelector("#b-clear");

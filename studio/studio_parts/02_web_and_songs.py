@@ -570,8 +570,80 @@ def _song_not_video(url: str, mp3: str) -> str:
     return head + f" -> no clean audio upload found; cut the non-song parts out of the video ({', '.join(removed)})"
 
 
+# 21 Dec (MooNxShaDoOW: "if yt blocks access ask user for a Spotify link or any alternative"): music-service links give
+# the song's name (public page / API, no account); the audio then comes from SoundCloud, which YouTube's bot check can't block
+_SERVICE_RX = re.compile(r"(?i)^https?://(open\.spotify\.com|music\.apple\.com|itunes\.apple\.com|(?:www\.)?deezer\.com)/")
+YT_BLOCKED_ASK = ("Send the same song another way: a Spotify, Apple Music or Deezer link (the studio finds the song by its "
+                  "name on SoundCloud), a SoundCloud link, or the song's MP3 file on your PC.")
+
+
+def _web_text(url: str, timeout: float = 8.0) -> str:
+    """GET a web page as text (for a service page's title). Failures are logged like _web_json's."""
+    req = _ureq.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept-Language": "en"})
+    try:
+        with _ureq.urlopen(req, timeout=timeout, context=_SSL_CTX["ctx"]) as r:
+            return r.read(600000).decode("utf-8", "ignore")
+    except Exception as e:
+        try:
+            with open(os.path.join(LOG_DIR, "web_errors.log"), "a", encoding="utf-8") as fh:
+                fh.write(f"{_stamp()} {url[:120]} -> {type(e).__name__}: {str(e)[:200]}\n")
+        except Exception:
+            pass
+        return ""
+
+
+def _song_from_service(url: str) -> str:
+    """A Spotify / Apple Music / Deezer link -> 'Artist - Title' (empty if the service doesn't say)."""
+    import html as _html
+    u = str(url).strip()
+    try:
+        if "spotify.com" in u:
+            page = _web_text(u)
+            m = re.search(r"<title>([^<]*)</title>", page)
+            t = _html.unescape(m.group(1)) if m else ""
+            m = re.match(r"^(.*?) - (?:song|single|album)(?: and lyrics)? by (.*?) \| Spotify", t)
+            if m:
+                return f"{m.group(2).strip()} - {m.group(1).strip()}"
+            ti = re.search(r'property="og:title" content="([^"]*)"', page)
+            de = re.search(r'property="og:description" content="([^"]*)"', page)
+            if ti and de:
+                parts = [x.strip() for x in _html.unescape(de.group(1)).split("·")]
+                artist = parts[1] if parts and parts[0].lower().startswith(("song", "listen")) and len(parts) > 1 else parts[0]
+                return f"{artist} - {_html.unescape(ti.group(1)).strip()}"
+            return ""
+        if "apple.com" in u:
+            m = re.search(r"[?&]i=(\d+)", u) or re.search(r"/(\d+)(?:\?|$)", u)
+            if m:
+                j = _web_json(f"https://itunes.apple.com/lookup?id={m.group(1)}")
+                r_ = (j.get("results") or [{}])[0]
+                if r_.get("trackName"):
+                    return f"{r_.get('artistName', '')} - {r_['trackName']}".strip(" -")
+            return ""
+        if "deezer.com" in u:
+            m = re.search(r"/track/(\d+)", u)
+            if m:
+                j = _web_json(f"https://api.deezer.com/track/{m.group(1)}")
+                if j.get("title"):
+                    return f"{(j.get('artist') or {}).get('name', '')} - {j['title']}".strip(" -")
+    except Exception:
+        return ""
+    return ""
+
+
+def _same_song(want: str, got: str) -> bool:
+    """Is the downloaded upload really the song asked for? Every word of its title (and the artist's first word) appears."""
+    norm = lambda x: re.sub(r"[^a-z0-9\u0600-\u06ff ]+", " ", str(x).lower().replace("&", " and "))
+    artist, _, title = want.partition(" - ")
+    title = re.sub(r"(?i)\s*[\(\[][^\)\]]*[\)\]]|\s+-\s+.*$|\s+(feat|ft)\.?\s.*$", "", title)   # (feat. X), - Remastered
+    words = [w for w in norm(title or want).split() if len(w) > 1 or w.isdigit()]
+    g_ = norm(got)
+    a_ = norm(artist).split()
+    return bool(words) and all(w in g_.split() for w in words) and (not a_ or a_[0] in g_.split() or not title)
+
+
 def _download_yt_audio(query_or_url: str, trim_intro: bool = True, song_check: bool = True, max_sec: int = 0) -> tuple[str, str]:
-    """Returns (mp3_path, real_title). Accepts a YouTube URL or a search text."""
+    """Returns (mp3_path, real_title). Accepts a YouTube / SoundCloud link, a Spotify / Apple Music / Deezer link (found
+    by name on SoundCloud), or a search text (YouTube first; SoundCloud when YouTube is blocking downloads)."""
     q = str(query_or_url).strip()
     os.makedirs(REF_CACHE_DIR, exist_ok=True)
     safe_q = _safe_slug(q, "ytref")
@@ -580,38 +652,63 @@ def _download_yt_audio(query_or_url: str, trim_intro: bool = True, song_check: b
     if not os.path.exists(cached_mp3):
         out_tmpl = os.path.join(REF_CACHE_DIR, f"{safe_q}.%(ext)s")
         batch_file = os.path.join(REF_CACHE_DIR, f"{safe_q}_query.txt")
-        if q.startswith(("http://", "https://")):
+        want_ = ""
+        if _SERVICE_RX.match(q):
+            want_ = _song_from_service(q)
+            if not want_:
+                raise RuntimeError("couldn't read the song's name from that link. " + YT_BLOCKED_ASK)
+            _RESEARCH.setdefault("notes", []).append(f"the link is '{want_}' - its audio comes from SoundCloud")
+            target_line = f"scsearch5:{want_}\n"
+        elif q.startswith(("http://", "https://")):
             target_line = f"{q}\n"
         else:
             q_clean = q if re.search(r"(?i)\b(official audio|audio|lyrics|radio edit)\b", q) else f"{q} official audio"
             target_line = f"ytsearch5:{q_clean}\n"
-        with open(batch_file, "w", encoding="utf-8") as bf:
-            bf.write(target_line)
-        try:
-            res = subprocess.run([YTDLP, "--batch-file", batch_file, "-f", "ba/b", "-x", "--audio-format", "mp3",
-                                  "--ffmpeg-location", FFMPEG_DIR, "--no-playlist",
-                                  *(["--js-runtimes", f"node:{NODE_EXE}"] if os.path.exists(NODE_EXE) else []),
-                                  "--remote-components", "ejs:github",
-                                  *([] if q.startswith(("http://", "https://")) else ["--match-filter", f"duration < {int(max_sec or MAX_SOURCE_SEC)}"]),
-                                  "--max-downloads", "1",
-                                  "--no-simulate", "-O", "after_move:%(title)s", "-o", out_tmpl],
-                                 capture_output=True, text=True, encoding="utf-8", errors="ignore")
+        is_url = q.startswith(("http://", "https://")) and not want_
+
+        def _run(line):
+            with open(batch_file, "w", encoding="utf-8") as bf:
+                bf.write(line)
+            r_ = subprocess.run([YTDLP, "--batch-file", batch_file, "-f", "ba/b", "-x", "--audio-format", "mp3",
+                                 "--ffmpeg-location", FFMPEG_DIR, "--no-playlist",
+                                 *(["--js-runtimes", f"node:{NODE_EXE}"] if os.path.exists(NODE_EXE) else []),
+                                 "--remote-components", "ejs:github",
+                                 *([] if is_url else ["--match-filter", f"duration < {int(max_sec or MAX_SOURCE_SEC)}"]),
+                                 "--max-downloads", "1",
+                                 "--no-simulate", "-O", "after_move:%(title)s", "-o", out_tmpl],
+                                capture_output=True, text=True, encoding="utf-8", errors="ignore")
             try:
                 os.makedirs(LOG_DIR, exist_ok=True)
                 with open(os.path.join(LOG_DIR, "ytdlp_last.log"), "w", encoding="utf-8") as lf:
-                    lf.write(f"query: {q}\nreturncode: {res.returncode}\n--- stdout ---\n{res.stdout}\n--- stderr ---\n{res.stderr}")
+                    lf.write(f"query: {q}\nsearched: {line.strip()}\nreturncode: {r_.returncode}\n--- stdout ---\n{r_.stdout}\n--- stderr ---\n{r_.stderr}")
             except Exception:
                 pass
+            return r_
+        try:
+            res = _run(target_line)
+            blocked = bool(re.search(r"(?i)not a bot|sign in to confirm", res.stderr or ""))
+            if not os.path.exists(cached_mp3) and blocked and not is_url and not want_:   # a song NAME: SoundCloud instead
+                want_ = re.sub(r"(?i)\s*\b(official audio|official video|lyrics)\b", "", q).strip()
+                res = _run(f"scsearch5:{want_}\n")
             if not os.path.exists(cached_mp3):
-                if re.search(r"(?i)not a bot|sign in to confirm", res.stderr or ""):
-                    raise RuntimeError("YouTube is temporarily blocking downloads from this connection (its bot check - usually "
-                                       "after many downloads in one day). It lifts on its own within a few hours - try again later.")
+                if blocked and is_url:
+                    raise RuntimeError("YouTube is blocking downloads from this connection for now (its bot check - usually "
+                                       "after many downloads in one day; it lifts on its own within a few hours). " + YT_BLOCKED_ASK)
+                if want_:
+                    raise RuntimeError(f"'{want_}' wasn't found on SoundCloud. Try a SoundCloud link, or the song's MP3 file on your PC.")
                 msg = res.stderr.strip()[-250:] or "no result under the length limit"
                 raise RuntimeError(f"yt-dlp: {msg}. Try another link to the same song (an 'Official Audio' upload works best)")
+            got_ = (res.stdout.strip().splitlines() or [""])[-1].strip()
+            if want_ and not _same_song(want_, got_):                          # SoundCloud's search found something else
+                try:
+                    os.remove(cached_mp3)
+                except Exception:
+                    pass
+                raise RuntimeError(f"SoundCloud only had '{got_[:80]}', not '{want_}'. Try a SoundCloud link, or the song's MP3 file on your PC.")
             title = (res.stdout.strip().splitlines() or [q])[-1].strip() or q
             with open(title_file, "w", encoding="utf-8") as tf:
                 tf.write(title)
-            if song_check and q.startswith(("http://", "https://")):
+            if song_check and is_url:
                 try:   # a music video is not the song -> the official length decides what the song is
                     note_ = _song_not_video(q, cached_mp3)
                 except Exception as e:

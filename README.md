@@ -32,7 +32,7 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
   **import your own instruments** (one note or a folder of notes, checked for pitch, clipping and noise).
   They stay on your PC; you're responsible for the sounds you import. Use them in any genre - the review tells you if
   they pull a beat away from its genre, and never marks you down for your choice
-- Everything by clicking - the only thing you ever paste is a YouTube link - and a built-in **Guide** page: how the studio
+- Everything by clicking - the only thing you ever paste is a song link (YouTube, or Spotify / Apple Music / Deezer / SoundCloud when YouTube is blocking downloads) - and a built-in **Guide** page: how the studio
   works, how every review is calculated, tips and tricks
 - 15 languages, its own app window, everything runs on your PC
 

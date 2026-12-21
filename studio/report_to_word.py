@@ -511,6 +511,19 @@ def _beat_body(text, CH):
             k, sep, v = it.partition(": ")
             B.append(_p(*(([_run(_ar(k) + ":  ", bold=True, size=9.5, color=NAVY), _run(_ar(v), size=9.5, color=INK)]) if sep and len(k) < 30
                          else [_run(_ar(it), size=9.5, color=INK)]), after=40))
+    # the session step by step (21 Dec: "what happened in team session and everything after")
+    story = [l.strip() for l in _block(text, "WHAT HAPPENED")]
+    if story:
+        B.append(_heading(L("ما حدث في الجلسة"), L("خطوة بخطوة")))
+        srows = []
+        for it in story:
+            m = re.match(r"^(\d+)\.\s*([^:]{1,40}):\s*(.*)$", it)
+            if m:
+                srows.append([_p(_run(m.group(1), bold=True, color=NAVY), align="center", after=0),
+                              _p(_run(_ar(m.group(2)), bold=True, size=9.5, color=NAVY), after=0),
+                              _p(_run(_ar(m.group(3)), size=9.5, color=INK), after=0)])
+        if srows:
+            B.append(_table(srows, [600, 2500, 6800]))
     # team scores
     roles, cur = [], None
     for l in _block(text, "THE TEAM"):
