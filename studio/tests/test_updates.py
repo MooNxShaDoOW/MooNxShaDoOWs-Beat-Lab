@@ -83,3 +83,25 @@ class TeamNotesTranslated(unittest.TestCase):
             self.assertEqual(len(vals), 14, k)
             for v in vals:
                 self.assertEqual(set(re.findall(r"\{\d\}", v)), set(re.findall(r"\{\d\}", k)), (k, v))
+
+
+class RapPad(unittest.TestCase):
+    """22 Dec: the rap writing pad saves next to the beats (Lyrics/<beat>.json) and gives the sections in felt bars."""
+
+    def test_save_and_load(self):
+        import types
+        tmp = tempfile.mkdtemp()
+        old_p, old_s = A._paths, A.STATE.get("S")
+        A._paths = lambda: types.SimpleNamespace(BEATS_DIR=tmp)
+        B = types.SimpleNamespace(bpm=140.0, felt=70.0, bar_s=240 / 140, sections=[("intro", 0, 8), ("verse1", 8, 32), ("hook1", 40, 16)])
+        A.STATE["S"] = types.SimpleNamespace(_load_project=lambda n: {"S": B})
+        try:
+            self.assertFalse(A.lyrics_get("x.wav")["ok"])
+            self.assertTrue(A.lyrics_save("Trap_140BPM.mp3", {"1": "line one\nline two", "2": "  "})["ok"])
+            r = A.lyrics_get("Trap_140BPM.mp3")
+            self.assertEqual(r["parts"], {"1": "line one\nline two"}, "empty boxes aren't kept")
+            self.assertEqual([x[3] for x in r["sections"]], [4, 16, 8], "bars as a rapper counts them (half-time)")
+            self.assertEqual(r["bpm"], 70)
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "Lyrics", "Trap_140BPM.json")))
+        finally:
+            A._paths, A.STATE["S"] = old_p, old_s

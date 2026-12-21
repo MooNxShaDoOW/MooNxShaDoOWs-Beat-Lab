@@ -166,6 +166,7 @@ function done(card) {
 // ---------------------------------------------------------------- results
 const IC = {
   album: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  pen: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>',
   doc: '<svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6z M9 10h6M9 14h6M9 18h4"/></svg>',
   word: '<svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z M8 8l1.5 8 2.5-6 2.5 6L16 8"/></svg>',
@@ -243,6 +244,7 @@ function wire(root) {
   root.querySelectorAll("[data-album]").forEach(b => b.onclick = e => { e.stopPropagation(); const x = BEATS.find(y => y.name === b.dataset.album); albumPicker([b.dataset.album], x && x.album); });
   root.querySelectorAll("[data-read]").forEach(b => b.onclick = e => { e.stopPropagation(); readReport(b.dataset.read); });
   root.querySelectorAll("[data-mod]").forEach(b => b.onclick = e => { e.stopPropagation(); changeBeat(b.dataset.mod); });
+  root.querySelectorAll("[data-write]").forEach(b => b.onclick = e => { e.stopPropagation(); writePad(b.dataset.write); });
   root.querySelectorAll("[data-reveal]").forEach(b => b.onclick = async e => { e.stopPropagation(); const r = await api("/api/reveal", {name: b.dataset.reveal}); if (!r.ok) toast("Couldn't find that file"); });
   root.querySelectorAll("input[data-r]").forEach(i => { i.onclick = e => e.stopPropagation(); i.oninput = () => i.nextElementSibling.textContent = i.value; });
   root.querySelectorAll("[data-rateopen]").forEach(c => c.onclick = e => {   // library row: your score opens the slider
@@ -333,7 +335,7 @@ function row(b) {
       <div class="st you${b.mine != null ? " on" : ""}" title="${t("Your score")} - click to rate" data-rateopen="1"><b>${b.mine != null ? b.mine : "–"}</b><i>${t("You")}</i></div>
       <div class="st" title="${t("Team")}"><b>${b.team != null ? b.team : "–"}</b><i>${t("Team")}</i></div></div>
     <div class="fx">${esc(b.fix ? t("Fix:") + " " + trFix(b.fix) : (b.shape ? t(b.shape.split(" -> ")[0]) : ""))}</div>
-    <div class="acts"><button class="icon-btn" title="Change this beat" data-mod="${esc(b.name)}">${IC.wand}</button><button class="icon-btn" title="Show in folder" data-reveal="${esc(b.name)}">${IC.folder}</button><button class="icon-btn" title="Album" data-album="${esc(b.name)}">${IC.album}</button>${b.report ? `<button class="icon-btn" title="Read the report" data-read="${esc(b.name)}">${IC.eye}</button>` : ""}${b.word ? `<button class="icon-btn" title="Word report" data-open="${esc(b.word)}">${IC.word}</button>` : ""}${rateBox(b.name, b.mine)}</div></div>`;
+    <div class="acts"><button class="icon-btn" title="Change this beat" data-mod="${esc(b.name)}">${IC.wand}</button><button class="icon-btn" title="Show in folder" data-reveal="${esc(b.name)}">${IC.folder}</button><button class="icon-btn" title="Album" data-album="${esc(b.name)}">${IC.album}</button><button class="icon-btn" title="Write lyrics" data-write="${esc(b.name)}">${IC.pen}</button>${b.report ? `<button class="icon-btn" title="Read the report" data-read="${esc(b.name)}">${IC.eye}</button>` : ""}${b.word ? `<button class="icon-btn" title="Word report" data-open="${esc(b.word)}">${IC.word}</button>` : ""}${rateBox(b.name, b.mine)}</div></div>`;
 }
 const PAGE = 60; let shown = PAGE, alb = "all", LAST = [];
 function drawLib() {
@@ -869,3 +871,46 @@ $("#upd-get").onclick = async () => drawUpdate(await api("/api/update", {open: t
 $("#upd-later").onclick = async () => drawUpdate(await api("/api/update", {later: true}));
 $("#set-updates").onchange = async e => drawUpdate(await api("/api/update", {on: e.target.checked}));
 drawUpdate(); setInterval(drawUpdate, 30 * 60 * 1000);
+
+
+// ---------------------------------------------------------------- 22 Dec: the rap writing pad
+// The beat's sections in the bars a rapper counts, one box per section (one line per bar), the section that's playing
+// lit up, click a section's name to play from there. Saved by itself into <beats>/Lyrics/<beat>.json.
+const SEC_NAMES = {intro: "Intro", verse: "Verse", hook: "Hook", bridge: "Bridge", outro: "Outro", breakdown: "Breakdown"};
+function secLabel(n) { const m = String(n).match(/^([a-z]+)(\d*)$/); return m ? T_(SEC_NAMES[m[1]] || m[1]) + (m[2] ? " " + m[2] : "") : n; }
+let PAD = null;
+async function writePad(name) {
+  const b = BEATS.find(x => x.name === name) || {name};
+  $("#modal-body").innerHTML = `<h2>${esc(niceName(b, name))}</h2><div class="skel" style="margin-top:14px"></div>`;
+  $("#modal").classList.remove("hidden");
+  const r = await api("/api/lyrics?f=" + encodeURIComponent(name));
+  if (!r || !r.ok) { $("#modal-body").innerHTML += `<p class="sub">${T_("Couldn't start")}</p>`; return; }
+  PAD = {name, parts: {...(r.parts || {})}, secs: r.sections || []};
+  const secs = PAD.secs.length ? PAD.secs : [["verse1", 0, 0, 16]];
+  $("#modal-body").innerHTML = `<h2>${esc(niceName(b, name))}</h2>
+    <p class="sub">${T_("One line per bar. Click a section's name to hear it - the part that's playing lights up. Saved as you type.")}${r.bpm ? ` · ${r.bpm} BPM` : ""}</p>
+    <div class="pad">${secs.map(([n, st, len, bars], i) => {
+      const lines = (PAD.parts[i] || "").split("\n").filter(x => x.trim()).length;
+      return `<div class="pad-sec ${n.startsWith("hook") ? "hook" : ""}" data-padsec="${i}" data-st="${st}" data-en="${st + len}">
+        <button class="pad-h" data-padplay="${st}"><b>${esc(secLabel(n))}</b><small>${T_("{0} bars", bars)} · ${mmss(st)}</small><em data-padcount="${i}">${lines}/${bars}</em></button>
+        <textarea class="pad-t" data-padt="${i}" rows="${Math.min(Math.max(bars, 2), 16)}" spellcheck="false" placeholder="${esc(T_(n.startsWith("hook") ? "The hook - the line everyone remembers" : "Your bars"))}">${esc(PAD.parts[i] || "")}</textarea></div>`;
+    }).join("")}</div><p class="sub" id="pad-saved"></p>`;
+  let tm = null;
+  $$("#modal-body [data-padt]").forEach(ta => ta.oninput = () => {
+    const i = ta.dataset.padt, bars = PAD.secs[i] ? PAD.secs[i][3] : 16;
+    PAD.parts[i] = ta.value;
+    $(`[data-padcount="${i}"]`).textContent = `${ta.value.split("\n").filter(x => x.trim()).length}/${bars}`;
+    clearTimeout(tm); tm = setTimeout(async () => { const s = await api("/api/lyrics", {f: name, parts: PAD.parts}); $("#pad-saved").textContent = s.ok ? T_("Saved") : T_("Couldn't save"); }, 600);
+  });
+  $$("#modal-body [data-padplay]").forEach(h => h.onclick = async () => {
+    const st = +h.dataset.padplay;
+    if (!CUR || CUR.name !== name) await play(name);
+    const go = () => { audio.currentTime = st; audio.play(); };
+    if (audio.readyState >= 1) go(); else audio.addEventListener("loadedmetadata", go, {once: true});
+  });
+}
+setInterval(() => {   // the section that's playing
+  if (!PAD || $("#modal").classList.contains("hidden") || !CUR || CUR.name !== PAD.name) return;
+  const t_ = audio.currentTime;
+  $$("#modal-body [data-padsec]").forEach(d => d.classList.toggle("now", !audio.paused && t_ >= +d.dataset.st && t_ < +d.dataset.en));
+}, 250);

@@ -1145,6 +1145,8 @@ class H(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if u.path == "/api/update":
             return self._json(UPDATES.state())
+        if u.path == "/api/lyrics":   # 22 Dec: the rap writing pad - the beat's sections in bars + what he wrote
+            return self._json(lyrics_get(os.path.basename((q.get("f") or [""])[0])))
         return self.send_error(404)
 
     def do_POST(self):
@@ -1298,6 +1300,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "done": n})
             except Exception as e:
                 return self._json({"ok": False, "why": str(e)[-200:]}, 500)
+        if u.path == "/api/lyrics":
+            return self._json(lyrics_save(os.path.basename(str(d.get("f") or "")), d.get("parts")))
         if u.path == "/api/update":
             if d.get("open") and os.name == "nt":     # only this one page: the release notes + the download
                 try:
@@ -1310,6 +1314,51 @@ class H(BaseHTTPRequestHandler):
             threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start()
             return self._json({"ok": True})
         return self.send_error(404)
+
+
+def _lyrics_file(name: str) -> str:
+    return os.path.join(_paths().BEATS_DIR, "Lyrics", os.path.splitext(name)[0] + ".json")
+
+
+def lyrics_get(name: str) -> dict:
+    """The beat's sections in the bars a rapper counts (felt bars), with their times, and the saved lyrics."""
+    if not name.lower().endswith(".mp3"):
+        return {"ok": False, "why": "no beat"}
+    secs, bpm = [], None
+    S = STATE["S"]
+    try:
+        pj = S._load_project(name) if S is not None else None
+    except Exception:
+        pj = None
+    if pj and pj.get("S") is not None:
+        B = pj["S"]
+        pf = max(1, int(round(float(B.bpm) / float(getattr(B, "felt", B.bpm) or B.bpm))))
+        bpm = round(float(getattr(B, "felt", B.bpm) or B.bpm))
+        for n_, b0, nb in B.sections:
+            secs.append([str(n_), round(b0 * B.bar_s, 2), round(nb * B.bar_s, 2), max(1, int(round(nb / pf)))])
+    parts = {}
+    try:
+        with open(_lyrics_file(name), encoding="utf-8") as f:
+            parts = (json.load(f) or {}).get("parts") or {}
+    except Exception:
+        pass
+    return {"ok": True, "sections": secs, "bpm": bpm, "parts": {str(k): str(v) for k, v in parts.items()}}
+
+
+def lyrics_save(name: str, parts) -> dict:
+    if not name.lower().endswith(".mp3") or not isinstance(parts, dict):
+        return {"ok": False}
+    clean = {str(k)[:8]: str(v)[:20000] for k, v in list(parts.items())[:64] if str(v).strip()}
+    fp = _lyrics_file(name)
+    try:
+        os.makedirs(os.path.dirname(fp), exist_ok=True)
+        tmp = fp + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"beat": name, "parts": clean, "saved": time.strftime("%Y-%m-%d %H:%M")}, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, fp)
+        return {"ok": True}
+    except OSError as e:
+        return {"ok": False, "why": str(e)}
 
 
 def _ver(v):
