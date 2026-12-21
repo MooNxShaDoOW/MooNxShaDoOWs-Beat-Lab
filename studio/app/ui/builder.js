@@ -4,7 +4,7 @@
 // request the studio understands, and shows the person a plain summary of what they'll get instead.
 "use strict";
 const B = {action: "beat", genres: [], n: 1, moods: [], instr: [], bpm: 0, key: "", early: false, best: false, follow: false,
-           link: "", changes: [], checkWhat: "last", fam: "", feel: "", q: "", pickOpen: false, sending: false};
+           link: "", changes: [], amt: {}, target: "", checkWhat: "last", fam: "", feel: "", q: "", pickOpen: false, sending: false};
 let CAT = null;
 const ACTIONS = [
   ["beat", "New beat", "Pick genres, mood and sound", "M12 5v14M5 12h14"],
@@ -17,7 +17,12 @@ const ACTIONS = [
 const EXPERIMENTAL = ["remix", "swap"];   // 19 Dec (MooNxShaDoOW): remixes vary in quality - labelled, honestly, until they're there
 const QUICK = [["another take", "Another take"], ["make it better", "Make it better"]];   // a whole new version
 const CHANGES = [["darker", "Darker"], ["brighter", "Brighter"], ["more bass", "More bass"], ["less bass", "Less bass"],
-  ["bigger hooks", "Bigger hooks"], ["emptier verses", "Emptier verses"], ["louder", "Louder"], ["quieter", "Quieter"]];
+  ["bigger hooks", "Bigger hooks"], ["emptier verses", "Emptier verses"], ["punchier drums", "Punchier drums"], ["wider", "Wider"],
+  ["louder", "Louder"], ["quieter", "Quieter"]];
+// 22 Dec (MooNxShaDoOW: "refine / change my last beat - allow for more control"): every change picked gets a strength
+const AMTS = [["little", "A little"], ["", "Normal"], ["lot", "A lot"]];
+const amtWord = c => ({little: "a little ", lot: "a lot "})[B.amt[c] || ""] || "";
+const changeTarget = () => (B.target && BEATS.find(b => b.name === B.target)) || BEATS[0];
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const LIMITS = {genresBeat: 3, genresRemix: 3, moods: 2, instrBeat: 3, instrRemix: 3, instrSwap: 4};
 
@@ -54,7 +59,7 @@ function sentence() {
     case "change": {
       const q = QUICK.find(([v]) => B.changes.includes(v));
       if (q) return q[0];
-      return B.changes.length ? `make it ${B.changes.join(", ")}` : "make it <change>";
+      return B.changes.length ? `make it ${B.changes.map(c => amtWord(c) + c).join(", ")}` : "make it <change>";
     }
     case "check": return B.checkWhat === "link" ? `check ${link || "<link>"}` : "check it";
   }
@@ -87,7 +92,8 @@ function summary() {
     case "swap": return B.instr.length ? t("Same song, new instruments") + " · " + B.instr.join(", ") : "";
     case "change": {
       const q = QUICK.find(([v]) => B.changes.includes(v));
-      return q ? t(q[1]) : B.changes.length ? t("Your beat") + ": " + B.changes.map(c => t((CHANGES.find(x => x[0] === c) || [c, c])[1])).join(", ") : "";
+      return q ? t(q[1]) : B.changes.length ? t("Your beat") + ": " + B.changes.map(c => t((CHANGES.find(x => x[0] === c) || [c, c])[1])
+        + (B.amt[c] ? " (" + t((AMTS.find(a => a[0] === B.amt[c]) || ["", ""])[1]).toLowerCase() + ")" : "")).join(", ") : "";
     }
     case "check": return B.checkWhat === "link" ? t("The team checks the song") : t("The team checks your last beat");
   }
@@ -166,7 +172,10 @@ function drawBuilder() {
   if (B.action === "change") body = !hasBeat() ? `<div class="b-f"><p class="sub">${t("Make a beat first - then you can change it here.")}</p></div>`
     : `<div class="b-f"><label>${t("A new version")}</label><div class="chips">${QUICK.map(([v, l]) => `<button class="chip ${B.changes.includes(v) ? "on" : ""}" data-bc="${v}">${t(l)}</button>`).join("")}</div></div>
        <div class="b-f"><label>${t("Or change something")}</label><div class="chips">${CHANGES.map(([v, l]) => `<button class="chip ${B.changes.includes(v) ? "on" : ""}" data-bc="${v}">${t(l)}</button>`).join("")}</div></div>
-       <p class="sub b-tip">${t("Want exact control (volumes, instruments, a new melody)? Use the Mixer.")}</p>`;
+       ${B.changes.some(c => CHANGES.some(x => x[0] === c)) ? `<div class="b-f"><label>${t("How much?")}</label><div class="b-amts">${B.changes.filter(c => CHANGES.some(x => x[0] === c)).map(c =>
+         `<div class="b-amt"><span>${t(CHANGES.find(x => x[0] === c)[1])}</span><div class="chips">${AMTS.map(([v, l]) => `<button class="chip sm ${(B.amt[c] || "") === v ? "on" : ""}" data-bm="${esc(c)}|${v}">${t(l)}</button>`).join("")}</div></div>`).join("")}</div></div>` : ""}
+       ${B.target && BEATS.some(b => b.name === B.target) ? `<p class="sub b-tip">${t("For")}: <b>${esc(niceName(changeTarget(), B.target))}</b> <button class="ghost sm" id="b-untarget">${t("Pick another beat")}</button></p>` : ""}
+       <div class="b-tip b-mx"><span class="sub">${t("Want exact control (volumes, instruments, a new melody)? Use the Mixer.")}</span>${changeTarget() && changeTarget().mixer ? `<button class="ghost sm" id="b-mx">${t("Open in the Mixer")}</button>` : ""}</div>`;
   if (B.action === "check") body = `<div class="b-f"><div class="chips">${[["last", "My last beat"], ["link", "A song (link)"]].map(([v, l]) => `<button class="chip ${B.checkWhat === v ? "on" : ""}" data-bw="${v}">${t(l)}</button>`).join("")}</div></div>` + (B.checkWhat === "link" ? linkField() : "");
   const why = problem(), sum = summary();
   el.innerHTML = `<div class="b-head"><b>${t("What do you want to do?")}</b><span class="sub">${t("Pick it step by step - nothing to type")}</span></div>
@@ -221,8 +230,15 @@ function wireBuilder(el) {
     const quick = QUICK.some(([v]) => v === c);   // a new version and small changes don't mix
     B.changes = B.changes.includes(c) ? B.changes.filter(x => x !== c)
       : quick ? [c] : [...B.changes.filter(x => x !== opp && !QUICK.some(([v]) => v === x)), c];
+    if (!B.changes.includes(c)) delete B.amt[c];
+    if (opp) delete B.amt[opp];
     redraw();
   });
+  el.querySelectorAll("[data-bm]").forEach(b => b.onclick = () => {   // how much of one change
+    const [c, v] = b.dataset.bm.split("|"); if (v) B.amt[c] = v; else delete B.amt[c]; redraw();
+  });
+  const unt = el.querySelector("#b-untarget"); if (unt) unt.onclick = () => { B.target = ""; redraw(); };
+  const bmx = el.querySelector("#b-mx"); if (bmx) bmx.onclick = () => { const b_ = changeTarget(); if (b_ && window.mxOpen) mxOpen(b_.name); };
   el.querySelectorAll("[data-bw]").forEach(b => b.onclick = () => { B.checkWhat = b.dataset.bw; redraw(); });
   el.querySelectorAll("[data-bt]").forEach(i => i.onchange = () => { B[i.dataset.bt] = i.checked; redraw(); });
   const pick = el.querySelector("#b-pick");
@@ -252,7 +268,9 @@ function wireBuilder(el) {
     let sent = false;
     try {
       const txt = sentence();
-      if (B.action === "change" && typeof whichBeat === "function")   // which beat? (last, or pick one) - cleared once one is picked
+      if (B.action === "change" && B.target && BEATS.some(b => b.name === B.target) && typeof runMod === "function") {   // came from that beat's wand
+        runMod(summary(), txt, BEATS.find(b => b.name === B.target)); sent = true;
+      } else if (B.action === "change" && typeof whichBeat === "function")   // which beat? (last, or pick one) - cleared once one is picked
         whichBeat(summary(), txt, BEATS[0].name, () => { resetBuilder(); drawBuilder(); });
       else sent = (await run(txt)) !== false;
     } finally {
@@ -266,7 +284,7 @@ function wireBuilder(el) {
 // one is just 'pick a mode, pick a genre, queue it'
 function resetBuilder() {
   Object.assign(B, {action: "beat", genres: [], n: 1, moods: [], instr: [], bpm: 0, key: "", early: false, best: false, follow: false,
-                    link: "", changes: [], checkWhat: "last", fam: "", feel: "", q: "", pickOpen: false});
+                    link: "", changes: [], amt: {}, target: "", checkWhat: "last", fam: "", feel: "", q: "", pickOpen: false});
 }
 
 // the builder IS the Create page: always open (19 Dec - the typing box is gone)

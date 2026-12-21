@@ -962,7 +962,27 @@ def rate_track(file: str = "", liked: bool | str = "", reason: str = "", track: 
 _REVISE_WORDS = (r"darker|warmer|brighter|more air|airier|crisper|more bass|heavier|bass (up|louder)|less bass|lighter bass|"
                  r"bass (down|quieter)|emptier verses?|verses? (emptier|sparser|cleaner)|(space|room) for (my |the )?(vocals?|voice|rap|bars)|"
                  r"vocal pocket|sparser verses?|bigger hooks?|hooks? (hit|stand out) (harder|more)|louder|quieter|softer|"
-                 r"punch(y|ier)( drums)?|more punch|harder drums|drums? (hit|knock) harder")
+                 r"punch(y|ier)( drums)?|more punch|harder drums|drums? (hit|knock) harder|wider|more stereo")
+
+# 22 Dec (MooNxShaDoOW: "refine / change my last beat - allow for more control"): every change can be asked for
+# "a little" or "a lot" - the Change panel writes e.g. "make it a little darker, a lot more bass"
+_LITTLE = r"(a little|a bit|slightly|a touch|little)"
+_LOT = r"(a lot|much|way|very|lots|really)"
+
+
+def _amounts(want: str) -> dict:
+    """How strongly each change was asked for: 0.5 a little, 1 normal, 2 a lot (per comma / 'and' clause)."""
+    out = {}
+    for cl in re.split(r",|;|\band\b|\+", want):
+        f = 0.5 if re.search(r"\b" + _LITTLE + r"\b", cl) else 2.0 if re.search(r"\b" + _LOT + r"\b", cl) else 1.0
+        for key, rx in (("dark", r"darker|warmer"), ("bright", r"brighter|more air|airier|crisper"),
+                        ("bass_up", r"more bass|heavier|bass (up|louder)"), ("bass_down", r"less bass|lighter bass|bass (down|quieter)"),
+                        ("pocket", r"emptier|space for|room for|vocal pocket|sparser|verses? cleaner"),
+                        ("hooks", r"bigger hook|hooks? (hit|stand out)"), ("punch", r"punch|harder drums|drums? (hit|knock) harder"),
+                        ("louder", r"louder"), ("quieter", r"quieter|softer"), ("wide", r"wider|more stereo")):
+            if re.search(rx, cl) and key not in out:
+                out[key] = f
+    return out
 
 
 def revise_track(file: str = "latest", request: str = "", track: str = "", changes: str = "") -> str:
@@ -979,44 +999,54 @@ def revise_track(file: str = "latest", request: str = "", track: str = "", chang
     m = re.search(r"_(\d{2,3})BPM_.*Hook1@(\d+)s_Hook2@(\d+)s", name)
     lo = hi = 0.0
     done = []
-    if re.search(r"darker|warmer", want):
-        hi -= 2.5; done.append("darker top (-2.5 dB above 5 kHz)")
-    if re.search(r"brighter|more air|airier|crisper", want):
-        hi += 2.0; done.append("more air (+2 dB above 5 kHz)")
-    if re.search(r"more bass|heavier|bass (up|louder)", want):
-        lo += 2.0; done.append("more bass (+2 dB under 100 Hz)")
-    if re.search(r"less bass|lighter bass|bass (down|quieter)", want):
-        lo -= 2.0; done.append("less bass (-2 dB under 100 Hz)")
-    pocket = bool(re.search(r"emptier|space for|room for|vocal pocket|sparser|verses? cleaner", want))
-    bigger = bool(re.search(r"bigger hook|hooks? (hit|stand out)", want))
-    punch = bool(re.search(r"punch|harder drums|drums? (hit|knock) harder", want))   # 18 Dec: 'Punchier drums' button
+    A = _amounts(want)
+    how = lambda f: "a little " if f < 1 else "a lot " if f > 1 else ""
+    if "dark" in A:
+        hi -= 2.5 * A["dark"]; done.append(f"{how(A['dark'])}darker ({-2.5 * A['dark']:+.1f} dB above 5 kHz)")
+    if "bright" in A:
+        hi += 2.0 * A["bright"]; done.append(f"{how(A['bright'])}brighter ({2.0 * A['bright']:+.1f} dB above 5 kHz)")
+    if "bass_up" in A:
+        lo += 2.0 * A["bass_up"]; done.append(f"{how(A['bass_up'])}more bass ({2.0 * A['bass_up']:+.1f} dB under 100 Hz)")
+    if "bass_down" in A:
+        lo -= 2.0 * A["bass_down"]; done.append(f"{how(A['bass_down'])}less bass ({-2.0 * A['bass_down']:+.1f} dB under 100 Hz)")
+    pocket, bigger, punch = A.get("pocket", 0), A.get("hooks", 0), A.get("punch", 0)
     if punch:
-        done.append("punchier drums (slow-attack compression lets every hit through + 1.5 dB snap at 4 kHz)")
-    target = -10.0 if "louder" in want else -12.5 if re.search(r"quieter|softer", want) else -11.0
+        done.append(f"{how(punch)}punchier drums (slow-attack compression lets every hit through + {1.5 * punch:.1f} dB snap at 4 kHz)")
+    target = (-11.0 + {0.5: 0.5, 1.0: 1.0, 2.0: 2.0}[A["louder"]] if "louder" in A else
+              -11.0 - {0.5: 0.75, 1.0: 1.5, 2.0: 3.0}[A["quieter"]] if "quieter" in A else -11.0)
     if target != -11.0:
         done.append(f"level {target:.1f} LUFS")
+    wide = A.get("wide", 0)
+    if wide:
+        done.append(f"{how(wide)}wider (stereo sides +{round(25 * wide)}%, the low end stays in the middle)")
     if (pocket or bigger) and not m:
         _warn("no hook times in the file name - verse/hook changes applied to the whole beat")
     chain = f"bass=g={lo:.1f}:f=100:w=0.6,treble=g={hi:.1f}:f=5000:w=0.6"
     if punch:
-        chain += ",acompressor=threshold=-20dB:ratio=2.5:attack=25:release=140:makeup=1.4,equalizer=f=4000:t=q:w=1.0:g=1.5"
+        chain += (f",acompressor=threshold=-20dB:ratio={1 + 1.5 * punch:.2f}:attack=25:release=140:makeup={1 + 0.4 * punch:.2f},"
+                  f"equalizer=f=4000:t=q:w=1.0:g={1.5 * punch:.2f}")
+    if wide:   # widen only above ~150 Hz: the kick and 808 stay mono and solid
+        # (only the side signal is touched: L += k*S, R -= k*S, S = (L-R)/2 high-passed - the middle stays exactly as it was)
+        chain += (f",asplit=2[wa][wb];[wb]pan=mono|c0=0.5*c0-0.5*c1,highpass=f=150:p=2,volume={0.25 * wide:.3f},"
+                  f"pan=stereo|c0=c0|c1=-1*c0[ws];[wa][ws]amix=inputs=2:normalize=0")
     if (pocket or bigger) and m:
         bpm, h1, h2 = int(m.group(1)), int(m.group(2)), int(m.group(3))
         dur = float(sf.info(src).duration)
         secs, _ = _hook_sections(h1, h2, bpm, dur)
         hook = "+".join(f"(clip((t-{a:.3f})/0.08,0,1)*clip(({b:.3f}-t)/0.08,0,1))" for a, b in secs)
-        vchain = ("equalizer=f=1800:t=q:w=1.0:g=-4," if pocket else "") + f"volume={0.84 if bigger else 0.94}"
+        vchain = (f"equalizer=f=1800:t=q:w=1.0:g={-min(6, 4 * pocket):.1f}," if pocket else "") + \
+            f"volume={10 ** (-1.5 * bigger / 20) * 0.94 if bigger else 0.94:.3f}"
         fc = (f"[0:a]{chain},asetnsamples=n=128,asplit=2[v][h];[v]{vchain},volume='1-({hook})':eval=frame[vv];"
               f"[h]volume='{hook}':eval=frame[hh];[vv][hh]amix=inputs=2:normalize=0[out]")
         if pocket:
-            done.append("vocal pocket in the verses (melody dipped at 1-3 kHz)")
+            done.append(f"{how(pocket)}vocal pocket in the verses (melody dipped {min(6, 4 * pocket):.0f} dB at 1-3 kHz)")
         if bigger:
-            done.append("verses 1.5 dB lower so the hooks hit harder")
+            done.append(f"verses {1.5 * bigger:.1f} dB lower so the hooks hit harder")
     else:
         fc = f"[0:a]{chain}[out]"
     if not done:
         return _finish("ERROR: no change I know in that request. I can do: darker, brighter, more bass, less bass, "
-                       "emptier verses (space for vocals), bigger hooks, punchier drums, louder, quieter. DO NOT RETRY - ask the user.")
+                       "emptier verses (space for vocals), bigger hooks, punchier drums, louder, quieter, wider - each a little or a lot. DO NOT RETRY - ask the user.")
     out = _unique_path(os.path.join(BEATS_DIR, f"{name}_rev.mp3"))
     # two passes like the main master: render, MEASURE the loudness, then one fixed gain + limiter
     # (a one-pass loudness filter rides the level and flattens the hooks)

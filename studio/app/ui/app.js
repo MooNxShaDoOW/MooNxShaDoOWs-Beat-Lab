@@ -412,9 +412,16 @@ function changeBeat(name) {        // the wand on a library row: what should cha
   const b = BEATS.find(x => x.name === name); if (!b) return;
   $("#modal-body").innerHTML = `<h2>${esc(niceName(b, b.name))}</h2><p class="sub">${t("What should change?")}</p>
     <div class="alb-pick">${MODS.map(([l, q]) => `<button class="chip" data-mq="${esc(q)}">${t(l)}</button>`).join("")}</div>
+    <div class="mx-open-row"><span class="sub">${t("Want to pick several changes and how much of each?")}</span><button class="ghost sm" id="mod-more">${t("More control")}</button></div>
     ${b.mixer ? `<div class="mx-open-row"><span class="sub">${t("Or change it yourself: volumes, instruments, a new melody")}</span><button class="go sm" id="mx-open">${t("Open in the Mixer")}</button></div>` : ""}`;
   $("#modal").classList.remove("hidden");
   $$("#modal-body [data-mq]").forEach(c => c.onclick = () => runMod(MODS.find(m => m[1] === c.dataset.mq)[0], c.dataset.mq, b));
+  $("#mod-more").onclick = () => {   // 22 Dec: the Create page's Change panel, aimed at THIS beat
+    $("#modal").classList.add("hidden");
+    if (typeof B === "undefined") return;
+    Object.assign(B, {action: "change", changes: [], amt: {}, target: b.name});
+    show("create"); if (window.drawBuilder) drawBuilder(); window.scrollTo(0, 0);
+  };
   const mo = $("#mx-open");
   if (mo) mo.onclick = () => { $("#modal").classList.add("hidden"); if (window.mxOpen) mxOpen(b.name); };
 }

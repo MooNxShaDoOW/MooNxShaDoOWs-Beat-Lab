@@ -783,3 +783,9 @@ html[dir=rtl] .g-sec h2::after{background:linear-gradient(270deg,color-mix(in sr
 .pad-t{width:100%;resize:vertical;background:rgba(255,255,255,.03);border:1px solid var(--line2);border-radius:8px;color:var(--tx);
   font:14px/1.7 inherit;padding:6px 10px;outline:0}
 .pad-t:focus{border-color:var(--a1)}
+/* 22 Dec: Change my last beat - how much of each change, and the Mixer one click away */
+.b-amts{display:flex;flex-direction:column;gap:6px}
+.b-amt{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.b-amt>span{min-width:120px;font-size:13px;opacity:.85}
+.b-amt .chip{padding:4px 10px;font-size:12px}
+.b-mx{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

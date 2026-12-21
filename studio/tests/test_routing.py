@@ -128,3 +128,25 @@ class SelfTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefineControl(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "refine / change my last beat - allow for more control"): the Change panel writes
+    'make it a little darker, a lot more bass <file>' - every change, at every strength, reaches the revise job."""
+    CH = ["darker", "brighter", "more bass", "less bass", "bigger hooks", "emptier verses", "punchier drums", "wider", "louder", "quieter"]
+    F = "Drill_138BPM_Em_Hook1@56s_Hook2@167s.mp3"
+
+    def test_every_change_and_amount_routes_to_revise(self):
+        bad = []
+        for c in self.CH:
+            for a in ("", "a little ", "a lot "):
+                r = S._route(f"make it {a}{c} {self.F}")
+                if r["mode"] != "revise" or self.F.replace(".mp3", "") not in str(r["args"].get("file")):
+                    bad.append((a + c, r["mode"], r["args"].get("file")))
+        self.assertEqual(bad, [])
+
+    def test_amounts_are_read_per_change(self):
+        A = S._amounts("make it a little darker, a lot more bass, punchier drums and a lot wider")
+        self.assertEqual(A, {"dark": 0.5, "bass_up": 2.0, "punch": 1.0, "wide": 2.0})
+        self.assertEqual(S._amounts("make it darker"), {"dark": 1.0})
+        self.assertEqual(S._amounts("make it a little louder"), {"louder": 0.5})
