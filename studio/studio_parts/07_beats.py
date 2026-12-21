@@ -1698,6 +1698,9 @@ def mixer_info(beat: str) -> dict:
             "kit": (pj.get("var") or {}).get("kit"), "808": (pj.get("var") or {}).get("808"),
             "reroll": bool(getattr(S, "replay", None)), "choices": mixer_choices(),
             "own_drums": dict(getattr(S, "own_drums", None) or {}),            # his drum sounds in this beat (20 Dec)
+            "own": {r_: [x for x in _comp.genre_own(S.genre) if _comp.role_fits(x, r_)] for r_ in _comp.SOUND_PARTS},   # Shuffle draws here
+            "sound": {p_: {"tone": ((getattr(S, "design", None) or {}).get("tone") or {}).get(p_),
+                           "shape": ((getattr(S, "design", None) or {}).get("shape") or {}).get(p_)} for p_ in _comp.SOUND_PARTS},
             "extras": {k_: n_ for k_, n_ in ((k_, sum(1 for _, p_, _ in S.drums if p_ == part_)) for k_, part_ in EDIT_EXTRAS.items()) if n_}}
 
 
@@ -1733,6 +1736,25 @@ def edit_beat(beat: str, changes: dict) -> str:
             notes.append(f"{role}: {_pretty(S.inst.get(role))} -> {_pretty(nm)}")
             S.inst[role] = nm
             ed["swapped"] = sorted(set(ed.get("swapped") or []) | {role})   # the judge: his pick, not a fault
+    if isinstance(ch.get("sound"), dict):                                     # 22 Dec: a part's tone / touch / note length
+        S.design = dict(getattr(S, "design", None) or {"oct": {}, "tone": {}, "space": 1.0, "width": 1.0, "swap_sides": False})
+        S.design["tone"] = dict(S.design.get("tone") or {})
+        S.design["shape"] = {k__: dict(v__) for k__, v__ in (S.design.get("shape") or {}).items()}
+        snd_ = dict(ed.get("sound") or {})
+        for p_, c_ in ch["sound"].items():
+            if p_ not in _comp.SOUND_PARTS or not isinstance(c_, dict) or not S.notes.get(p_):
+                continue
+            tn_, tc_, nt_ = c_.get("tone"), c_.get("touch"), c_.get("notes")
+            tn_ = tn_ if tn_ in _comp.SOUND_TONE else None
+            tc_ = tc_ if tc_ in _comp.SOUND_TOUCH else None
+            nt_ = nt_ if nt_ in _comp.SOUND_NOTES else None
+            if not (tn_ or tc_ or nt_):
+                continue
+            _comp.apply_part_sound(S.design, p_, tn_, tc_, nt_)
+            snd_[p_] = {k__: v__ for k__, v__ in (("tone", tn_), ("touch", tc_), ("notes", nt_)) if v__}
+            notes.append(f"{p_} sound: " + ", ".join(v__ for v__ in (tn_, tc_, nt_ and nt_ + " notes") if v__))
+            ed["swapped"] = sorted(set(ed.get("swapped") or []) | {p_})           # the judge: his pick, not a fault
+        ed["sound"] = snd_
     lib = _slib()
     for k_ in ("kit", "808"):
         v_ = ch.get(k_)

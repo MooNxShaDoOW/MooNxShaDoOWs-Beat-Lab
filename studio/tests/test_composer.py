@@ -99,3 +99,35 @@ class InstrumentVariety(unittest.TestCase):
         a, b = C.compose("plugg", alt=0, **kw), C.compose("plugg", alt=777, **kw)
         self.assertEqual(a.inst, b.inst)
         self.assertEqual(a.design.get("shape"), b.design.get("shape"))
+
+
+class PartSound(unittest.TestCase):
+    """22 Dec: the Mixer's per-instrument sound (tone / touch / note length) - in 'Sound & feel' and per beat."""
+    AV = InstrumentVariety.AV
+    FH = InstrumentVariety.FH
+
+    def test_his_part_sound_wins_over_the_beats_own(self):
+        pf = {"feel": {"tone_lead": "dark", "touch_lead": "soft", "notes_chords": "short", "tone": "bright"}}
+        for sd in (3, 4, 5):
+            S = C.compose("trap", seed=sd, duration=150.0, available=self.AV, prefs=pf, recent=[], form_hist=self.FH)
+            self.assertEqual(S.design["tone"]["lead"], "dark", "more specific than the global tone")
+            self.assertEqual(S.design["tone"]["chords"], "open", "the global tone for the rest")
+            self.assertEqual(S.design["shape"]["lead"]["att"], C.SOUND_TOUCH["soft"])
+            self.assertEqual(S.design["shape"]["chords"]["len"], C.SOUND_NOTES["short"])
+        self.assertEqual(C.clean_feel({"tone_lead": "dark", "touch_pad": "nope", "notes_x": "short"}), {"tone_lead": "dark"})
+        self.assertEqual(C.feel_defaults("trap")["tone_lead"], "varies")
+
+    def test_old_beats_get_it_too_and_the_draw_is_unchanged(self):
+        kw = dict(seed=8, duration=150.0, available=self.AV, recent=[], form_hist=self.FH, variety=1)
+        a = C.compose("drill", prefs={}, **kw)
+        b = C.compose("drill", prefs={"feel": {"notes_lead": "long"}}, **kw)
+        self.assertEqual((a.inst, a.sections, a.notes), (b.inst, b.sections, b.notes), "only the sound changes")
+        self.assertEqual(b.design["shape"]["lead"]["len"], C.SOUND_NOTES["long"])
+
+    def test_render_uses_the_shape(self):
+        src = open(os.path.join(os.path.dirname(C.__file__), "composer.py"), encoding="utf-8").read()
+        self.assertIn('d * sh_["len"]', src)
+        self.assertIn('sh_["att"] > 0', src)
+        be = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
+        self.assertIn('ch.get("sound")', be)
+        self.assertIn('"own": {r_:', be)

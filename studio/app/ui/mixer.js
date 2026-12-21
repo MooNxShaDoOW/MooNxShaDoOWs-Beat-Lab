@@ -43,6 +43,15 @@ const MX_FEEL = [
     ["cowbell", "Cowbell ticks", "Small cowbell hits riding with the hi-hats (phonk)", MX_LVL],
     ["groove", "Groove percussion", "Rim and hand-percussion hits answering the kick and snare (trap, r&b, plugg, phonk, g-funk)", MX_LVL]]],
 ];
+// 22 Dec: each melodic instrument's own tone / touch / note length (Default = the studio varies them every beat)
+const MX_SND_TONE = [["dark", "Dark"], ["warm", "Warm"], ["soft", "Soft"], ["bright", "Bright"]];
+const MX_SND_TOUCH = [["punchy", "Punchy"], ["normal", "Normal"], ["soft", "Soft"]];
+const MX_SND_NOTES = [["short", "Short"], ["normal", "Normal"], ["long", "Long"]];
+const MX_SND_PARTS = [["chords", "Chords"], ["lead", "Lead melody"], ["counter", "Counter melody"], ["pad", "Pad"]];
+MX_SND_PARTS.forEach(([p, l]) => MX_FEEL.push([l, [
+  ["tone_" + p, "Tone", "This instrument's colour - dark, warm, soft or bright", MX_SND_TONE],
+  ["touch_" + p, "Touch", "How its notes start - punchy hits or soft swells", MX_SND_TOUCH],
+  ["notes_" + p, "Note length", "How long its notes ring - short and tight, or long and smooth", MX_SND_NOTES]]]));
 const MX_EXTRAS = ["chops", "scratch", "cowbell", "groove"];
 const MX_EXTRA_EDIT = [["chops", "Vocal chops"], ["scratch", "DJ scratches"], ["cowbell", "Cowbell ticks"]];
 const MX_ALL_DEFAULTS = {hooks: [2, 3], verse_bars: [8, 16], length: 210, bpm: null, intro: "on", outro: "on", bridge: "sometimes"};   // 'All genres'
@@ -81,7 +90,7 @@ async function mxLoad() {
 }
 async function mxLoadBeat(name) {
   MX.beat = name; MX.info = await api(`/api/mixer/beat?f=${encodeURIComponent(name)}`);
-  MX.ed = {volume: {}, mute: null, inst: {}, kit: "", "808": "", reroll: [], drums: {}, extras: {}};
+  MX.ed = {volume: {}, mute: null, inst: {}, kit: "", "808": "", reroll: [], drums: {}, extras: {}, sound: {}};
 }
 
 // ---------------------------------------------------------------- drawing
@@ -271,10 +280,12 @@ function mxBeatHTML() {
     return `<div class="mx-prow ${muted ? "muted" : ""}"><span class="mx-vl">${mxL(mxPart(role))}</span>
       ${melodic ? `<span class="mx-inst"><select class="mx-sel" data-mxpi="${role}">${opt(role, cur)}</select>
         <button class="mx-play" data-mxplay="${mxKind(role)}|${esc(cur)}" title="${esc(mxL("Listen"))}">▶</button></span>` : `<span class="mx-inst"></span>`}
+      ${melodic && (I.own || {})[role] && (I.own[role] || []).length > 1 ? `<button class="mx-play" data-mxshuf="${role}" title="${esc(mxL("Another sound for just this part, from the genre's own sounds"))}">🎲</button>` : ""}
       ${melodic && p.new && I.reroll ? `<button class="chip sm ${re_ ? "on" : ""}" data-mxre="${role}" title="${esc(mxL("A new melody for this part - the chords, form and other parts stay"))}">${mxL(re_ ? "New ✓" : "New melody")}</button>` : `<span></span>`}
       <input type="range" min="-12" max="12" step="1" value="${db}" data-mxvol="b|${role}" ${muted ? "disabled" : ""}>
       <b class="mx-val">${muted ? mxL("Muted") : (db ? mxDb(db) : "0 dB")}</b>
-      <button class="mx-mute ${muted ? "on" : ""}" data-mxmute="b|${role}" title="${esc(mxL(muted ? "Unmute" : "Mute"))}">${muted ? "🔇" : "🔈"}</button></div>`;
+      <button class="mx-mute ${muted ? "on" : ""}" data-mxmute="b|${role}" title="${esc(mxL(muted ? "Unmute" : "Mute"))}">${muted ? "🔇" : "🔈"}</button></div>`
+      + (melodic && MX_SND_PARTS.some(([x]) => x === role) && !muted ? mxSoundRow(role) : "");
   }).join("");
   const kit = E.kit || I.kit, b8 = E["808"] || I["808"];
   const sounds = `<div class="mx-row"><label>${mxL("Drum kit")}</label><span class="mx-inst"><select class="mx-sel" data-mxkit="kit">${opt("kit", kit)}</select>
@@ -308,6 +319,13 @@ function mxBeatHTML() {
       <button class="go" data-mxapply ${n ? "" : "disabled"}>${mxL("Make the new version")}${n ? ` (${n})` : ""}</button></div>`;
 }
 
+function mxSoundRow(role) {   // 22 Dec: this part's tone / touch / note length in THIS beat
+  const cur = (MX.ed.sound || {})[role] || {};
+  const sel = (k, lab, opts) => `<label class="mx-snd-f"><span>${mxL(lab)}</span><select class="mx-sel" data-mxsnd="${role}|${k}">
+    <option value="">${mxL("As made")}</option>${opts.map(([v, l]) => `<option value="${v}" ${cur[k] === v ? "selected" : ""}>${mxL(l)}</option>`).join("")}</select></label>`;
+  return `<div class="mx-snd">${sel("tone", "Tone", MX_SND_TONE)}${sel("touch", "Touch", MX_SND_TOUCH)}${sel("notes", "Note length", MX_SND_NOTES)}</div>`;
+}
+
 // ---------------------------------------------------------------- the per-beat changes
 function mxChanges() {
   const I = MX.info, E = MX.ed, out = {}, lab = [];
@@ -329,6 +347,9 @@ function mxChanges() {
   const ex = {};
   Object.entries(E.extras || {}).forEach(([k, v]) => { if (v) { ex[k] = v; lab.push(`${(MX_EXTRA_EDIT.find(x => x[0] === k) || [k, k])[1].toLowerCase()} ${v}`); } });
   if (Object.keys(ex).length) out.extras = ex;
+  const snd = {};
+  Object.entries(E.sound || {}).forEach(([p, c]) => { const c2 = Object.fromEntries(Object.entries(c || {}).filter(([, v]) => v)); if (Object.keys(c2).length) { snd[p] = c2; lab.push(`${mxPart(p)}: ${Object.values(c2).join(", ")}`); } });
+  if (Object.keys(snd).length) out.sound = snd;
   if (E.reroll.length) { out.reroll = E.reroll; lab.push("new " + E.reroll.map(r => r === "drums" ? "drums" : mxPart(r)).join(", ")); }
   return {n: lab.length, changes: out, label: lab.join(", ")};
 }
@@ -469,15 +490,24 @@ function mxWire(el) {
     if (window.pvPlay) pvPlay("extra", `${k}-${lv === "off" ? "normal" : lv}`, g);
   });
   on("[data-mxplay]", "click", e => { const [k, n] = e.currentTarget.dataset.mxplay.split("|"); if (n && window.pvPlay) pvPlay(k, n, (MX.info && MX.info.genre) || ""); });
+  on("[data-mxsnd]", "change", e => { const [r, k] = e.currentTarget.dataset.mxsnd.split("|"); MX.ed.sound = MX.ed.sound || {}; MX.ed.sound[r] = {...(MX.ed.sound[r] || {}), [k]: e.currentTarget.value}; mxDraw(); });
+  on("[data-mxshuf]", "click", e => {   // a different sound from the genre's own, for this part only
+    const r = e.currentTarget.dataset.mxshuf, I = MX.info, have = new Set(mxChoices(r).map(c => c.id));
+    const cur = MX.ed.inst[r] || (I.parts.find(x => x.part === r) || {}).inst;
+    const used = new Set(I.parts.map(x => MX.ed.inst[x.part] || x.inst));
+    const pool = ((I.own || {})[r] || []).filter(x => have.has(x) && x !== cur && !used.has(x));
+    const pool2 = pool.length ? pool : ((I.own || {})[r] || []).filter(x => have.has(x) && x !== cur);
+    if (pool2.length) { MX.ed.inst[r] = pool2[Math.floor(Math.random() * pool2.length)]; mxDraw(); }
+  });
   on("[data-mxre]", "click", e => { const r = e.currentTarget.dataset.mxre, s = new Set(MX.ed.reroll); s.has(r) ? s.delete(r) : s.add(r); MX.ed.reroll = [...s]; mxDraw(); });
-  on("[data-mxundo]", "click", () => { MX.ed = {volume: {}, mute: null, inst: {}, kit: "", "808": "", reroll: [], drums: {}, extras: {}}; mxDraw(); });
+  on("[data-mxundo]", "click", () => { MX.ed = {volume: {}, mute: null, inst: {}, kit: "", "808": "", reroll: [], drums: {}, extras: {}, sound: {}}; mxDraw(); });
   on("[data-mxapply]", "click", async () => {
     const c = mxChanges(); if (!c.n) return;
     const text = "mixer edit " + JSON.stringify({beat: MX.beat, changes: c.changes, label: `${MX.beat.replace(/\.mp3$/, "")} - ${c.label}`});
     const r = await api("/api/run", {text, queue: true});
     if (r.ok) {
       toast(r.queued ? mxL("Queued - the new version will appear in your library") : mxL("Making the new version - it will appear in your library"), 4200);
-      MX.ed = {volume: {}, mute: null, inst: {}, kit: "", "808": "", reroll: [], drums: {}, extras: {}};
+      MX.ed = {volume: {}, mute: null, inst: {}, kit: "", "808": "", reroll: [], drums: {}, extras: {}, sound: {}};
       if (typeof show === "function") show("create");
     } else toast(mxL("Couldn't start") + (r.why ? ": " + r.why : ""));
   });

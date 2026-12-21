@@ -906,6 +906,28 @@ FEEL_OPTS = {
     "cowbell": ("off", "less", "normal", "more"),
     "groove": ("off", "less", "normal", "more"),
 }
+# 22 Dec (the Mixer's sound controls): each melodic instrument's own tone, touch and note length, on top of the above.
+# Default = the studio's own choice for every beat (it varies them).
+SOUND_PARTS = ("chords", "lead", "counter", "pad")
+SOUND_TONE = {"dark": "dark", "warm": "warm", "soft": "soft", "bright": "open"}
+SOUND_TOUCH = {"punchy": 0.0, "normal": 0.004, "soft": 0.018}
+SOUND_NOTES = {"short": 0.72, "normal": 1.0, "long": 1.35}
+for _p in SOUND_PARTS:
+    FEEL_OPTS["tone_" + _p] = tuple(SOUND_TONE)
+    FEEL_OPTS["touch_" + _p] = tuple(SOUND_TOUCH)
+    FEEL_OPTS["notes_" + _p] = tuple(SOUND_NOTES)
+
+
+def apply_part_sound(design: dict, part: str, tone=None, touch=None, notes=None):
+    """Puts one part's tone / touch / note length into a beat's design (used for his Mixer settings and per-beat edits)."""
+    if tone in SOUND_TONE:
+        design.setdefault("tone", {})[part] = SOUND_TONE[tone]
+    if touch in SOUND_TOUCH or notes in SOUND_NOTES:
+        sh = design.setdefault("shape", {}).setdefault(part, {"att": 0.0, "len": 1.0})
+        if touch in SOUND_TOUCH:
+            sh["att"] = SOUND_TOUCH[touch]
+        if notes in SOUND_NOTES:
+            sh["len"] = SOUND_NOTES[notes]
 
 # 20 Dec (MooNxShaDoOW: "add a 'Vocal chops' row to the Mixer for every case like this ... default off too"): the
 # EXTRAS - small sounds the studio used to add on its own in some genres, each now his choice in 'Sound & feel'.
@@ -947,7 +969,8 @@ def feel_defaults(genre) -> dict:
             "tone": "varies", "space": "varies", "width": "varies", "punch": "normal",
             "drive": "dirty" if (D.get("bass") or {}).get("distort") or g == "trap" else "normal",
             "vinyl": "off" if tx <= 0 else ("light" if tx < 0.9 else "heavy"),
-            "drum_variety": "normal", **{k: extra_default(g, k) for k in EXTRAS}}
+            "drum_variety": "normal", **{k: extra_default(g, k) for k in EXTRAS},
+            **{k_ + "_" + p_: "varies" for p_ in SOUND_PARTS for k_ in ("tone", "touch", "notes")}}
 
 
 def prefs_file() -> str:
@@ -1733,6 +1756,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                              for p_ in ("chords", "lead", "counter", "pad", "double", "arp")}
     if F_.get("tone"):                                                        # his colour for every part
         S.design["tone"] = {p_: {"dark": "dark", "warm": "warm", "bright": "open"}[F_["tone"]] for p_ in S.design.get("tone", {})}
+    for p_ in SOUND_PARTS:                                                    # his per-instrument sound (more specific wins)
+        if any(F_.get(k_ + "_" + p_) for k_ in ("tone", "touch", "notes")):
+            apply_part_sound(S.design, p_, F_.get("tone_" + p_), F_.get("touch_" + p_), F_.get("notes_" + p_))
     if F_.get("space"):
         S.design["space"] = {"dry": 0.6, "normal": 1.0, "big": 1.3}[F_["space"]]
     if F_.get("width"):
