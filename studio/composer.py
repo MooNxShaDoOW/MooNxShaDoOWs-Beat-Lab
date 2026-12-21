@@ -362,6 +362,10 @@ TRESILLO = [0, 9, 18, 24, 33, 42]                                            # 1
 SMOOTH_GENRES = ("r&b", "lo-fi")   # genres whose hooks arrive gently (no slam)
 
 
+GHOST_GENRES = ("boom bap", "hip hop", "lo-fi", "g-funk", "r&b")
+GHOST_STEPS = [9, 21, 33, 45]          # the 16th before beat 2 / the 'a' of 2 / before beat 4 / the 'a' of 4 (48 steps a bar)
+
+
 def drum_bar(style, rng, plan, bar_in_loop, phrase_pos, phrase_bars, section, density=2, genre=None, extras=None):
     """One 4/4 bar of hits [(part, step48, vel)] from the section's looped plan, following the genre's DNA
     (genre_dna.py): where the snare lands in bar 1 / bar 2 of the loop, the hat pattern, pickups and rolls.
@@ -2044,8 +2048,20 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                         S.notes["counter"].append((t0 + st * step_s, n_, du * step_s * 0.95, 0.42))
             # ---- drums (the section's loop)
             if L["drums"]:
-                for part, s48, vv in drum_bar(P["drums"], (random.Random(((seed or 0) * 131 + in_sec) & 0xFFFFFFFF) if kind == "hook" else rng), dplan, in_sec, phrase_pos, phrase_bars, ("hook1" if kind == "hook" else f"{kind}{n_rep}"), L["drums"], genre=g, extras=XL_):
+                bar_h_ = drum_bar(P["drums"], (random.Random(((seed or 0) * 131 + in_sec) & 0xFFFFFFFF) if kind == "hook" else rng), dplan, in_sec, phrase_pos, phrase_bars, ("hook1" if kind == "hook" else f"{kind}{n_rep}"), L["drums"], genre=g, extras=XL_)
+                rh_ = random.Random(((seed or 0) * 7349 + ((100000 + in_sec) if kind == "hook" else b) * 31 + 5) & 0xFFFFFFFF) if wide_ else None   # (own dice; every hook the same)
+                if rh_ is not None and g in GHOST_GENRES and L["drums"] == 2 and F_.get("drums") != "strict" and rh_.random() < 0.55:
+                    # 22 Dec (composer quality): a drummer's ghost notes - a very soft snare on a 16th just before a
+                    # backbeat or at the end of the bar (boom bap, hip hop, lo-fi, g-funk, r&b)
+                    taken_ = {s_ for p_, s_, _ in bar_h_ if p_ in ("snare", "clap")}
+                    for gs_ in rh_.sample(GHOST_STEPS, rh_.choice((1, 1, 2))):
+                        if all(abs(gs_ - t_) > 2 for t_ in taken_):
+                            bar_h_.append(("snare", gs_, rh_.uniform(0.16, 0.26)))
+                            S.ghosts = getattr(S, "ghosts", 0) + 1
+                for part, s48, vv in bar_h_:
                     tt = t0 + s48 * S.bar_s / 48 + ((sw_ * step_s * 0.5) if s48 % 6 == 3 else 0.0)
+                    if rh_ is not None and part in ("hat", "ohat", "rim", "perc"):   # a player's hands: hats a hair early / late
+                        tt += rh_.uniform(-0.004, 0.004)
                     S.drums.append((tt, part, vv * rng.uniform(0.93, 1.0)))
                 if in_sec == 0 and kind == "hook":
                     S.drums.append((t0, "crash", 0.45 if g in SMOOTH_GENRES else 0.8))   # smooth genres: a soft crash
@@ -2223,7 +2239,7 @@ def dna_review(S):
     D = getattr(S, "dna", None) or GD.dna(S.genre)
     out = []
     bar = S.bar_s
-    snares = [(t % (2 * bar)) / bar * 48 for t, p, _ in S.drums if p == "snare"]
+    snares = [(t % (2 * bar)) / bar * 48 for t, p, v in S.drums if p == "snare" and v >= 0.3]   # (ghost notes aren't the backbeat)
     hats = [(t % bar) / bar * 48 for t, p, _ in S.drums if p == "hat"]
     for c in D.get("checks", []):
         if c == "tresillo_hats":

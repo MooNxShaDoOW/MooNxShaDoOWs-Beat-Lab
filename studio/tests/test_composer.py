@@ -131,3 +131,27 @@ class PartSound(unittest.TestCase):
         be = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('ch.get("sound")', be)
         self.assertIn('"own": {r_:', be)
+
+
+class DrummerTouch(unittest.TestCase):
+    """22 Dec, composer quality: ghost snares in the genres that use them, hats a hair off the grid; old beats unchanged."""
+    AV = InstrumentVariety.AV
+    FH = InstrumentVariety.FH
+
+    def ghosts(self, S):
+        return [d for d in S.drums if d[1] == "snare" and d[2] < 0.3]
+
+    def test_ghosts_where_they_belong(self):
+        kw = dict(seed=12, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
+        g = lambda S: getattr(S, "ghosts", 0)
+        self.assertGreater(g(C.compose("boom bap", **kw)), 5)
+        self.assertEqual(g(C.compose("drill", **kw)), 0, "drill keeps its own drums")
+        self.assertEqual(g(C.compose("boom bap", variety=1, **kw)), 0, "old beats unchanged")
+        self.assertEqual(g(C.compose("boom bap", **dict(kw, prefs={"feel": {"drums": "strict"}}))), 0, "Drum moments: Strict = none")
+
+    def test_hooks_stay_identical(self):
+        S = C.compose("hip hop", seed=4, duration=180.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
+        hooks = [(a * S.bar_s, (a + n) * S.bar_s) for nm, a, n in S.sections if nm.startswith("hook")]
+        if len(hooks) >= 2:
+            pat = lambda a, e: sorted((round(t - a, 2), p) for t, p, v in S.drums if a <= t < e and p in ("snare", "kick"))
+            self.assertEqual(pat(*hooks[0])[:20], pat(*hooks[1])[:20])
