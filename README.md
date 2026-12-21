@@ -36,6 +36,11 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
   works, how every review is calculated, tips and tricks
 - 15 languages, its own app window, everything runs on your PC
 
+## What's new in v1.2.1 (December 21)
+- The hook highlight on a beat's card now lines up with the Hook bars under it: the wave used to be drawn as if every
+  beat were 3:30 long and every hook 27 s, so on shorter beats the coloured hook parts started too early and were too
+  short. Both now use the beat's real length and each hook's real start and end.
+
 ## What's new in v1.2 (December 21)
 - **A beat that follows a song always follows it**: if the song can't be downloaded or measured, nothing is made and
   you're told why - the team never makes a generic genre beat in its place.
@@ -103,7 +108,7 @@ Honest downsides: it needs an NVIDIA graphics card (6 GB recommended), about 25 
 (about 12 GB of downloads), and it makes instrumentals - it doesn't sing.
 
 ## Install
-1. Download **[MooNxShaDoOWs-Beat-Lab-v1.2.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
+1. Download **[MooNxShaDoOWs-Beat-Lab-v1.2.1.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
    e.g. `D:\MooNxShaDoOWs-Beat-Lab`. (Extract the zip first - Setup can't run from inside it.)
    Windows may show **"Windows protected your PC"** the first time (Setup isn't signed with a paid certificate):
    click **More info** -> **Run anyway**.
