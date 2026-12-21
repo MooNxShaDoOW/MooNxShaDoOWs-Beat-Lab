@@ -104,6 +104,10 @@ SPECS = {
     "guitar_acoustic": (["_packs/Karoryfer_Shinyguitar/*/Samples/acoustic"], "decay", 0.15, None, 0),
     "guitar_hollow":  (["_packs/Karoryfer_Black_And_Green_Guitars/*/green/ord", "_packs/Karoryfer_Black_And_Green_Guitars/Samples/green/ord"],
                        "decay", 0.15, None, 0),
+    # 22 Dec: the same hollow-body guitar's HAMMER-ONS (the note sounded by the fretting finger, no pick) - the Session
+    # Player's slurs; an articulation of guitar_hollow, never offered as an instrument of its own
+    "guitar_hollow_hammer": (["_packs/Karoryfer_Black_And_Green_Guitars/*/green/hammer", "_packs/Karoryfer_Black_And_Green_Guitars/Samples/green/hammer"],
+                       "decay", 0.15, None, 0),
     "guitar_rock":    (["_packs/Karoryfer_Emilyguitar/*/notes"], "decay", 0.12, None, 0),
     "bass_guitar":    (["_packs/Karoryfer_Fashionbass/*/notes"], "decay", 0.08, None, 0),
     "bass_pick":      (["_packs/Karoryfer_Black_And_Blue_Basses/*/babyblue/reg", "_packs/Karoryfer_Black_And_Blue_Basses/Samples/babyblue/reg"],
@@ -702,8 +706,11 @@ def get(name, samples_dir, ffmpeg="ffmpeg"):
     return _POOL[key]
 
 
+ARTICULATIONS = ("guitar_hollow_hammer",)   # playing techniques of another instrument - not pickable on their own
+
+
 def available(samples_dir, ffmpeg="ffmpeg"):
-    return [n for n in SPECS if not n.startswith("my_") and get(n, samples_dir, ffmpeg) is not None] + list(SYNTHS) \
+    return [n for n in SPECS if not n.startswith("my_") and n not in ARTICULATIONS and get(n, samples_dir, ffmpeg) is not None] + list(SYNTHS) \
         + (["wah_guitar"] if get("guitar", samples_dir, ffmpeg) is not None else []) + list(mine(samples_dir))
 
 

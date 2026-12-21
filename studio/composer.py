@@ -185,6 +185,7 @@ def genre_own(genre: str) -> list:
         out += [inv[n] for n in gi_.GENRE_INSTRUMENTS.get(g, []) if n in inv and inv[n] not in out]
     except Exception:
         pass
+    out += [REAL_FOR[x] for x in list(out) if x in REAL_FOR and REAL_FOR[x] not in out]   # the recorded stand-in (22 Dec)
     return [x for x in out if x not in BASS_SOUNDS]
 
 
@@ -1767,6 +1768,16 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         S.inst.update(roles_)
         S.extras = [v for k, v in S.inst.items() if k in ("counter", "pad", "double", "arp") and v and v not in named_]
         S.feat_chords = rng_x.choice(("broken", "pulse", "broken", "stabs"))   # a moving part, not one soft strike per bar
+    if variety >= 3 and not plan:
+        # 22 Dec (MooNxShaDoOW: "use cleaner guitar samples"): the nylon guitar is a maths model - no pick, no wood, dull
+        # (nothing above 4 kHz). The studio's own pick becomes the RECORDED acoustic guitar (4 strengths x 4 takes);
+        # the model still plays when he names it or turns it up in the Mixer
+        his2_ = {x for r_ in INST_ROLES for x, w in ((PF.get("inst") or {}).get(r_) or {}).items() if _wnum(w) > 1}
+        for r_ in ("chords", "lead", "counter", "pad", "double", "arp"):
+            for model_, real_ in REAL_FOR.items():
+                if S.inst.get(r_) == model_ and model_ not in asked and model_ not in his2_ and real_ in avail \
+                        and real_ not in S.inst.values():
+                    S.inst[r_] = real_
     S.design = design_beat(S, rng, recent_) if not plan else design_beat(S, random.Random(seed or 0), [])
     if variety >= 3 and not plan and _held(S.inst.get("chords")) and S.design.get("chords") in ("stabs", "pulse"):
         # bowed strings, choirs, organs and pads are HELD by the people who play them - chopped into 0.26 s stabs they
@@ -2163,7 +2174,29 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     if variety >= 3 and not plan:
         humanize(S, seed)
     S.checks = producer_review(S)
+    if getattr(S, "human", False):                                            # the Session Player's notes for the team report
+        S.checks.append((True, session_player_note(S)))
     return S
+
+
+def session_player_note(S) -> str:
+    """One line for the team report: how the Session Player played this beat."""
+    bits = []
+    ch_ = S.inst.get("chords")
+    if ch_ in GUITARS:
+        bits.append(f"strummed the {NAMES_EN.get(ch_, ch_)} chords (down / up)")
+    elif _held(ch_):
+        bits.append(f"held the {NAMES_EN.get(ch_, ch_)} chords ({S.design.get('chords')})")
+    else:
+        bits.append(f"rolled the {NAMES_EN.get(ch_, ch_)} chords by hand")
+    for p_ in ("lead", "counter", "arp"):
+        x_ = S.inst.get(p_)
+        pl_ = (getattr(S, "player", None) or {}).get(p_)
+        if pl_:
+            bits.append(f"{p_}: fretted {NAMES_EN.get(x_, x_)}, {pl_['slurs']} hammer-ons / pull-offs, vibrato on {pl_['vibrato']} long notes")
+        elif _held(x_) and S.notes.get(p_):
+            bits.append(f"{p_}: {NAMES_EN.get(x_, x_)} legato, swelling in")
+    return "Session Player: " + "; ".join(bits) + "; timing and touch by hand, no two notes alike"
 
 
 def _held(x) -> bool:
@@ -2174,6 +2207,7 @@ def _held(x) -> bool:
         return x in PAD_SOUNDS
 
 
+REAL_FOR = {"nylon_guitar": "guitar_acoustic"}   # a modelled sound -> the recorded one the studio picks instead
 GUITARS = ("guitar", "nylon_guitar", "guitar_acoustic", "guitar_hollow", "guitar_rock", "banjo", "balalaika", "oud")
 
 
@@ -2185,6 +2219,57 @@ def _chord_groups(notes) -> dict:
             t0_ = n[0]
         groups.setdefault(t0_, []).append(n)
     return groups
+
+
+def guitar_lines(S, rh):
+    """The Session Player's guitar (MooNxShaDoOW 22 Dec: "guitar melodies picked like a guitarist would"). For a guitar
+    on the lead / counter / arp:
+      - a single-note line is FRETTED: the finger lifts when the next note comes, so notes don't pile up and blur
+        (the arp is fingerpicked: its notes ring on)
+      - quick steps of 1-3 semitones are SLURS - hammer-ons up, pull-offs down - sounded by the fretting hand, no new
+        pick (on the hollow-body: its real hammer-on recordings); never more than two in a row, then he picks again
+      - picked notes in a run alternate down / up strokes (the up-stroke a little lighter)
+      - a long note gets light finger vibrato once it has rung a moment
+    S.art[part] = {onset (3 dp): {"h": slur, "cut": seconds, "vib": True}} - read by render(); the notes stay 4-tuples."""
+    S.art = dict(getattr(S, "art", None) or {})
+    beat = S.bar_s / 4
+    for part in ("lead", "counter", "arp"):
+        inst, notes = S.inst.get(part), S.notes.get(part) or []
+        if inst not in GUITARS or not notes:
+            continue
+        ns = sorted(notes, key=lambda n: n[0])
+        art, out, slurs, down = {}, [], 0, True
+        for i, n in enumerate(ns):
+            t, m, d, v = n[0], n[1], n[2], n[3]
+            prev = ns[i - 1] if i else None
+            nxt = ns[i + 1] if i + 1 < len(ns) else None
+            a = {}
+            gap_in = t - prev[0] if prev else 9.0
+            if prev and 0.03 < gap_in <= beat / 2 + 0.02 and 1 <= abs(m - prev[1]) <= 3 and slurs < 2 and part != "arp":
+                a["h"] = True
+                slurs += 1
+                v *= 0.82                                                     # a slur is softer than a pick
+            else:
+                slurs = 0
+                if gap_in <= beat / 2 + 0.02:                                 # inside a run: alternate picking
+                    down = not down
+                else:
+                    down = True
+                v *= 1.0 if down else 0.9
+            if part != "arp" and nxt is not None and nxt[0] - t < d + 0.6:
+                a["cut"] = max(0.06, nxt[0] - t)                              # the finger lifts as the next note comes
+            ring = (nxt[0] - t) if (nxt is not None and part != "arp") else d
+            end_ = nxt is None or nxt[0] - (t + d) > beat                     # the last note of a phrase
+            if ring >= max(0.6, beat) and d >= 0.35 and (end_ or rh.random() < 0.35):   # not every long note: the ones he leans on
+                a["vib"] = True
+            if a:
+                art[round(t, 3)] = a
+            out.append((t, m, d, min(1.0, v)) + tuple(n[4:]))
+        S.notes[part] = out
+        S.art[part] = art
+        S.player = dict(getattr(S, "player", None) or {})
+        S.player[part] = {"slurs": sum(1 for a in art.values() if a.get("h")), "vibrato": sum(1 for a in art.values() if a.get("vib")),
+                          "notes": len(out)}
 
 
 def humanize(S, seed):
@@ -2252,6 +2337,7 @@ def humanize(S, seed):
                 new.append((max(0.0, t + dt), n[1], n[2], min(1.0, v)) + tuple(n[4:]))
             out = new
         S.notes[part] = sorted(out, key=lambda n: n[0])
+    guitar_lines(S, rh)
     if any(_held(S.inst.get(p_)) for p_ in ("lead", "counter", "arp")):
         S.design = dict(getattr(S, "design", None) or {})
         sh_ = {k_: dict(v_) for k_, v_ in (S.design.get("shape") or {}).items()}
@@ -2822,6 +2908,30 @@ def own_drum_choice(S, samples_dir) -> dict:
     return out
 
 
+def _articulate(y, a, real_hammer=False):
+    """The Session Player's touch on one rendered note: a slur without a real hammer recording loses the pick's click
+    (12 ms swell from 25%), the fretting finger lifting ends the note (35 ms), finger vibrato on long notes."""
+    y = y.copy()
+    if a.get("h") and not real_hammer:
+        k = min(len(y), int(0.012 * SR))
+        y[:k] *= np.linspace(0.25, 1.0, k, dtype=np.float32)[:, None]
+    if a.get("vib"):
+        n = len(y)
+        t = np.arange(n) / SR
+        dep = 0.12 * np.clip((t - 0.22) / 0.25, 0.0, 1.0)                   # +-0.12 semitone, coming in after ~0.2 s
+        rate = 2 ** (dep * np.sin(2 * np.pi * 5.2 * t) / 12.0)
+        pos = np.cumsum(rate) - rate[0]
+        pos = np.minimum(pos, n - 1)
+        y = np.stack([np.interp(pos, np.arange(n), y[:, c]) for c in range(y.shape[1])], 1).astype(np.float32)
+    if a.get("cut"):
+        end = int((a["cut"] + 0.035) * SR)
+        if end < len(y):
+            f = int(0.035 * SR)
+            y = y[:end]
+            y[-f:] *= np.linspace(1.0, 0.0, f, dtype=np.float32)[:, None]
+    return y
+
+
 def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
     """-> dict(mix, drums, bass, melody) float32 stereo arrays, plus what was used."""
     rng = random.Random(S.seed or 1)
@@ -2853,14 +2963,22 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
             continue
         used[part] = name
         lo, hi = inst.range()
+        art_ = (getattr(S, "art", None) or {}).get(part) or {}
+        ham_ = INS.get(name + "_hammer", samples_dir, ffmpeg) if art_ and (name + "_hammer") in INS.SPECS else None
         for t, m, d, v in notes:
+            a_ = art_.get(round(t, 3)) if art_ else None
             while m < lo - 7:
                 m += 12
             while m > hi + 7:
                 m -= 12
             m_ = m + (de_["oct"].get(part, 0) if part in ("lead", "counter") and lo <= m + de_["oct"].get(part, 0) <= hi else 0)
             sh_ = (de_.get("shape") or {}).get(part)
-            y = inst.render(m_, v, d * sh_["len"] if sh_ else d, rng)
+            if a_ and a_.get("h") and ham_ is not None:                     # the real hammer-on recording
+                y = ham_.render(m_, v, d * sh_["len"] if sh_ else d, rng)
+            else:
+                y = inst.render(m_, v, d * sh_["len"] if sh_ else d, rng)
+            if a_ and y is not None:
+                y = _articulate(y, a_, ham_ is not None)
             if sh_ and y is not None and sh_["att"] > 0:                      # a softer start for this part (this beat)
                 a_ = min(len(y), int(sh_["att"] * SR))
                 if a_ > 1:

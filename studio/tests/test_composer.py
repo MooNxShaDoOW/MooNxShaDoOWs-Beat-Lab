@@ -221,3 +221,50 @@ class PlayedLikeAHuman(unittest.TestCase):
 
 def old_fh():
     return {"all1": [], "g3": [], "seen": []}
+
+
+class SessionPlayerGuitar(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "guitar melodies picked like a guitarist would and use cleaner guitar samples")."""
+    AV = InstrumentVariety.AV
+    FH = {"all1": [], "g3": [], "seen": []}
+
+    def guitar_beat(self, inst="guitar_hollow", seed=4):
+        return C.compose("r&b", seed=seed, words=f"r&b beat with {I.SPECS and inst.replace('_', ' ')}", duration=120.0,
+                         available=self.AV, prefs={"inst": {"lead": {inst: 100}}}, recent=[], form_hist=self.FH, variety=3)
+
+    def test_lines_are_fretted_slurred_and_picked(self):
+        S = self.guitar_beat()
+        self.assertEqual(S.inst["lead"], "guitar_hollow")
+        art = S.art.get("lead") or {}
+        ns = sorted(S.notes["lead"])
+        self.assertTrue(art, "no articulation on a guitar lead")
+        cuts = [a["cut"] for a in art.values() if "cut" in a]
+        self.assertTrue(cuts and all(c >= 0.06 for c in cuts))
+        # never more than two slurs in a row
+        run = best = 0
+        for n in ns:
+            run = run + 1 if (art.get(round(n[0], 3)) or {}).get("h") else 0
+            best = max(best, run)
+        self.assertLessEqual(best, 2)
+        self.assertTrue(any("Session Player" in c[1] for c in S.checks))
+
+    def test_articulate_shapes_the_note(self):
+        import numpy as np
+        y = np.ones((C.SR, 2), np.float32)
+        z = C._articulate(y, {"h": True, "cut": 0.2})
+        self.assertLess(z[0, 0], 0.3)
+        self.assertEqual(len(z), int(0.235 * C.SR))
+        self.assertAlmostEqual(float(z[-1, 0]), 0.0, places=3)
+        v = C._articulate(np.sin(np.arange(C.SR) * 0.05)[:, None].repeat(2, 1).astype(np.float32), {"vib": True})
+        self.assertTrue(np.isfinite(v).all() and len(v) == C.SR)
+
+    def test_the_studio_picks_the_recorded_guitar(self):
+        for sd in range(40):
+            S = C.compose("r&b", seed=sd, duration=90.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=3)
+            self.assertNotIn("nylon_guitar", S.inst.values())
+        S = C.compose("r&b", seed=1, words="r&b beat with nylon guitar", duration=90.0, available=self.AV, prefs={}, recent=[],
+                      form_hist=self.FH, variety=3)
+        self.assertIn("nylon_guitar", S.inst.values())      # named: his choice plays
+
+    def test_the_hammer_is_not_an_instrument(self):
+        self.assertIn("guitar_hollow_hammer", I.ARTICULATIONS)
