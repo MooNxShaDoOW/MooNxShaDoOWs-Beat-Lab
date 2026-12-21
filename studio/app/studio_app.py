@@ -633,7 +633,7 @@ def _list_beats(limit=300) -> list:
             continue
         rp = _report_for(n)
         it = {"name": n, "mtime": st.st_mtime, "size": st.st_size, "report": rp, "word": _word_for(n),
-              "when": time.strftime("%b %d, %I:%M %p", time.localtime(st.st_mtime)), "mine": mine.get(n), "album": albums.get(n) or "",
+              "when": time.strftime("%b %d, %I:%M %p", time.localtime(st.st_mtime)), "ts": int(st.st_mtime), "mine": mine.get(n), "album": albums.get(n) or "",
               "request": asked.get(n, "")}
         it["mixer"] = os.path.isfile(os.path.join(_paths().LOG_DIR, "projects", os.path.splitext(n)[0] + ".pkl"))   # the Mixer can re-play it
         m = re.match(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)(?:_Hook1@(\d+)s)?(?:_Hook2@(\d+)s)?(?:_NoHook)?(?:_mix\w*)?(?:\.mp3)?$", n) \

@@ -320,19 +320,19 @@ function tile(b) {
   return `<div class="tile glass" data-play="${esc(b.name)}" title="${esc(b.name)}">
     <div class="g">${esc(b.genre || b.kind)}${b.bpm ? ` · ${b.bpm} BPM` : ""}</div><div class="n">${esc(nice)}</div>
     ${b.h1 != null ? `<div class="hk-line">${t("Hooks")} ${(b.hk && b.hk.length ? b.hk.map(h => h[0]) : [b.h1, b.h2].filter(h => h != null)).map(mmss).join(" · ")}</div>` : ""}
-    <div class="m">${b.hoq != null ? `<span class="pill ${gradeCls(b.hoq)}">HoQ ${b.hoq}</span>` : ""}${b.mine != null ? `<span class="pill you">You ${b.mine}</span>` : ""}<span>${esc(b.when)}</span></div>
+    <div class="m">${b.hoq != null ? `<span class="pill ${gradeCls(b.hoq)}">HoQ ${b.hoq}</span>` : ""}${b.mine != null ? `<span class="pill you">You ${b.mine}</span>` : ""}<span>${esc(when(b))}</span></div>
     <div class="tile-play">${IC.play}</div></div>`;
 }
 function drawRecent() { const g = $("#recent"); g.innerHTML = BEATS.slice(0, 6).map(tile).join("") || `<div class="empty glass">No beats yet - make your first one above.</div>`; wire(g); }
 function row(b) {
   return `<div class="row-item glass">
     <button class="icon-btn play" data-play="${esc(b.name)}" title="Play">${IC.play}</button>
-    <div><div class="t" title="${esc(b.name)}">${esc(niceName(b))}${b.bpm ? `<small>${esc(b.name.replace(/\.mp3$/, ""))}</small>` : ""}</div><div class="s">${b.album ? `<span class="pill alb">${esc(b.album)}</span> · ` : ""}${esc(b.when)}${b.bpm ? ` · ${b.bpm} BPM · ${esc(b.key)}` : ""}</div></div>
+    <div><div class="t" title="${esc(b.name)}">${esc(niceName(b))}${b.bpm ? `<small>${esc(b.name.replace(/\.mp3$/, ""))}</small>` : ""}</div><div class="s">${b.album ? `<span class="pill alb">${esc(b.album)}</span> · ` : ""}${esc(when(b))}${b.bpm ? ` · ${b.bpm} BPM · ${esc(b.key)}` : ""}</div></div>
     <div class="scores">
       <div class="st hoq ${b.hoq != null ? gradeCls(b.hoq) : ""}" title="${t("Head of Quality")}"><b>${b.hoq != null ? b.hoq : "–"}</b><i>HoQ</i></div>
       <div class="st you${b.mine != null ? " on" : ""}" title="${t("Your score")} - click to rate" data-rateopen="1"><b>${b.mine != null ? b.mine : "–"}</b><i>${t("You")}</i></div>
       <div class="st" title="${t("Team")}"><b>${b.team != null ? b.team : "–"}</b><i>${t("Team")}</i></div></div>
-    <div class="fx">${esc(b.fix ? "Fix: " + b.fix : (b.shape || ""))}</div>
+    <div class="fx">${esc(b.fix ? t("Fix:") + " " + b.fix : (b.shape ? t(b.shape.split(" -> ")[0]) : ""))}</div>
     <div class="acts"><button class="icon-btn" title="Change this beat" data-mod="${esc(b.name)}">${IC.wand}</button><button class="icon-btn" title="Show in folder" data-reveal="${esc(b.name)}">${IC.folder}</button><button class="icon-btn" title="Album" data-album="${esc(b.name)}">${IC.album}</button>${b.report ? `<button class="icon-btn" title="Read the report" data-read="${esc(b.name)}">${IC.eye}</button>` : ""}${b.word ? `<button class="icon-btn" title="Word report" data-open="${esc(b.word)}">${IC.word}</button>` : ""}${rateBox(b.name, b.mine)}</div></div>`;
 }
 const PAGE = 60; let shown = PAGE, alb = "all", LAST = [];
@@ -391,7 +391,7 @@ function whichBeat(label, q, lastName, onSent) {
   if (!last || BEATS.length < 2) return run(q, "next").then(ok => { if (ok !== false && onSent) onSent(); return ok; });   // nothing to choose from: the last beat
   const go = b => { runMod(label, q, b); if (onSent) onSent(); };   // picked = sent (the Create page then starts fresh); closed = nothing lost
   $("#modal-body").innerHTML = `<h2>${esc(t(label))}</h2><p class="sub">${t("Which beat?")}</p>
-    <button class="pick-last" id="pk-last">${IC.play}<span><b>${t("Your last beat")}</b><small>${esc(niceName(last, last.name))} · ${esc(last.when || "")}</small></span></button>
+    <button class="pick-last" id="pk-last">${IC.play}<span><b>${t("Your last beat")}</b><small>${esc(niceName(last, last.name))} · ${esc(when(last))}</small></span></button>
     <div class="pick-or">${t("or pick one from your library")}</div>
     <input id="pk-q" class="pick-q" placeholder="Search beats…" spellcheck="false">
     <div class="pick-list" id="pk-list"></div>`;
@@ -400,7 +400,7 @@ function whichBeat(label, q, lastName, onSent) {
   const draw = () => {
     const w = $("#pk-q").value.trim().toLowerCase();
     const list = BEATS.filter(b => b.name !== lastName && (!w || (b.name + " " + (b.genre || "") + " " + (b.album || "")).toLowerCase().includes(w))).slice(0, 60);
-    $("#pk-list").innerHTML = list.map(b => `<button class="pick-row" data-pk="${esc(b.name)}"><span><b>${esc(niceName(b, b.name))}</b><small>${esc(b.name.replace(/\.mp3$/i, ""))}</small></span><i>${esc(b.when || "")}</i><em class="${b.hoq != null ? gradeCls(b.hoq) : ""}">${b.hoq != null ? "HoQ " + b.hoq : ""}</em></button>`).join("")
+    $("#pk-list").innerHTML = list.map(b => `<button class="pick-row" data-pk="${esc(b.name)}"><span><b>${esc(niceName(b, b.name))}</b><small>${esc(b.name.replace(/\.mp3$/i, ""))}</small></span><i>${esc(when(b))}</i><em class="${b.hoq != null ? gradeCls(b.hoq) : ""}">${b.hoq != null ? "HoQ " + b.hoq : ""}</em></button>`).join("")
       || `<div class="sub">${t("No beats match")}</div>`;
     $$("#pk-list [data-pk]").forEach(x => x.onclick = () => go(BEATS.find(b => b.name === x.dataset.pk)));
   };
@@ -443,18 +443,26 @@ $("#lib-album-bulk").onclick = () => { if (!LAST.length) return toast("No beats 
 $("#open-folder").onclick = () => api("/api/open", {what: "beats"});
 $("#lib-view").innerHTML = `<button data-v="list" title="List view">${IC.list}</button><button data-v="grid" title="Grid view">${IC.grid}</button>`;
 $$("#lib-view button").forEach(b => b.onclick = () => { SET.libview = b.dataset.v; api("/api/settings", {libview: b.dataset.v}); drawLib(); });
+// 22 Dec: dates in the app's language ("Dec 21, 06:36 AM" stayed English in every language)
+const DATE_LOC = {en: "en-US", ar: "ar-SA-u-ca-gregory-nu-latn", zh: "zh-CN", hi: "hi-IN", es: "es-MX", fr: "fr-FR", bn: "bn-IN",
+  pt: "pt-BR", ru: "ru-RU", ur: "ur-PK-u-nu-latn", tr: "tr-TR", id: "id-ID", ja: "ja-JP", ko: "ko-KR", de: "de-DE"};
+function when(b) {
+  if (!b || !b.ts) return (b && b.when) || "";
+  try { return new Date(b.ts * 1000).toLocaleString(DATE_LOC[LANG_NOW] || "en-US", {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}); }
+  catch (e) { return b.when || ""; }
+}
 function drawRatings() {
   const un = BEATS.filter(b => b.mine == null && b.report).slice(0, 20);
-  const el = $("#unrated"); el.innerHTML = un.map(row).join("") || `<div class="empty glass">Everything is rated. Nice.</div>`; wire(el);
+  const el = $("#unrated"); el.innerHTML = un.map(row).join("") || `<div class="empty glass">${t("Everything is rated. Nice.")}</div>`; wire(el);
   const rated = BEATS.filter(b => b.mine != null), pct = BEATS.length ? Math.round(rated.length / BEATS.length * 100) : 0;
-  $("#cal-box").innerHTML = `<div class="cal"><div class="cal-ring" style="--v:${pct}"><b>${rated.length}</b><small>rated</small></div>
-    <div><b>${rated.length} of the ${BEATS.length} beats</b> here carry your score.<div class="sub">Rate as you listen - the team's weights update with every score. It gets steady at about 30.</div></div></div>`;
+  $("#cal-box").innerHTML = `<div class="cal"><div class="cal-ring" style="--v:${pct}"><b>${rated.length}</b><small>${t("rated")}</small></div>
+    <div><b>${t("{0} of the {1} beats", rated.length, BEATS.length)}</b> ${t("here carry your score.")}<div class="sub">${t("Rate as you listen - the team's weights update with every score. It gets steady at about 30.")}</div></div></div>`;
 }
 
 // ---------------------------------------------------------------- insights
 async function loadInsights() {
   const s = await api("/api/stats");
-  $("#ins-sum").textContent = s.total != null ? `${s.total} beats · ${s.rated} rated by you` : "";
+  $("#ins-sum").textContent = s.total != null ? t("{0} beats · {1} rated by you", s.total, s.rated) : "";
   $("#ins-genres").innerHTML = (s.genres || []).map(g => `<div class="hb"><span>${esc(g.genre)} <small class="sub">×${g.n}</small></span>
       <div class="tr"><i style="width:${(g.hoq || 0) * 10}%"></i>${g.mine != null ? `<i class="you" style="width:${g.mine * 10}%"></i>` : ""}</div><b>${g.hoq ?? "-"}</b></div>`).join("")
     + `<div class="legend"><span><i style="background:linear-gradient(90deg,var(--a1),var(--a2))"></i>Head of Quality</span><span><i style="background:var(--good)"></i>you</span></div>`;
