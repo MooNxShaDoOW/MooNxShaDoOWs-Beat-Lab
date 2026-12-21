@@ -370,6 +370,9 @@ def parse_result(text: str) -> dict:
             cur["length"] = s[7:].strip()
         elif re.match(r"hook \d:", s):
             cur.setdefault("hooks", []).append(s.split(":", 1)[1].strip().split(" ")[0])
+        elif s.startswith("hook_sections:"):   # 21 Dec: each hook's real start and end, so the card draws it where it is
+            sec_ = lambda x: int(x.split(":")[0]) * 60 + int(x.split(":")[1])
+            cur["hook_secs"] = [[sec_(a), sec_(b)] for a, b in re.findall(r"(\d+:\d\d)-(\d+:\d\d)", s)]
         elif s.startswith("verdict:"):
             cur["verdict"] = s[8:].strip()
         elif s.startswith("team rating:"):

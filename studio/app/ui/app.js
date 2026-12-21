@@ -174,12 +174,19 @@ const IC = {
   folder: '<svg viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.2h9A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
   grid: '<svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>'};
+// 21 Dec (MooNxShaDoOW: on a 2:30 beat the coloured hook parts of the card's wave started earlier and were shorter than the
+// Hook bars under it): both now use the beat's real length and each hook's real start and end ([start, end] pairs from
+// the report; a lone start still means ~27 s)
+function hookPairs(hks) {
+  return (hks || []).map(h => Array.isArray(h) ? [+h[0], +h[1]] : [+h, +h + 27])
+    .filter(([a, b]) => !isNaN(a) && !isNaN(b) && b > a);
+}
 function timeline(hks, len = 210) {   // every hook the studio found (a remix keeps all of the song's choruses: 3 or more)
-  hks = (hks || []).filter(x => x != null && !isNaN(x));
-  if (!hks.length) return "";
-  const pc = x => Math.min(100, x / len * 100), hl = 27;
-  return `<div class="timeline">${hks.map((h, i) =>
-    `<div class="hk" style="left:${pc(h)}%;width:${pc(hl)}%"></div><div class="lbl" style="left:${pc(h)}%">Hook ${i + 1} · ${mmss(h)}</div>`).join("")}</div>`;
+  const hp = hookPairs(hks);
+  if (!hp.length) return "";
+  const pc = x => Math.max(0, Math.min(100, x / len * 100));
+  return `<div class="timeline">${hp.map(([a, b], i) =>
+    `<div class="hk" style="left:${pc(a)}%;width:${Math.max(0, Math.min(pc(b), 100) - pc(a))}%"></div><div class="lbl" style="left:${pc(a)}%">Hook ${i + 1} · ${mmss(a)}</div>`).join("")}</div>`;
 }
 function renderResult(card) {
   const box = $("#results");
@@ -189,14 +196,15 @@ function renderResult(card) {
   }
   const warn = (card.warn || []).length ? `<div class="glass msg err">${esc(card.warn.join("\n"))}</div>` : "";   // 21 Dec: warnings on screen
   box.innerHTML = warn + card.takes.map((t, i) => {
-    const name = fileName(t.file), g = t.hoq, hooks = (t.hooks || []).map(toSec), len = toSec(t.length) || 210;
+    const name = fileName(t.file), g = t.hoq, len = toSec(t.length) || 210, lib = BEATS.find(x => x.name === name);
+    const hooks = hookPairs(t.hook_secs && t.hook_secs.length ? t.hook_secs : (lib && lib.hk && lib.hk.length ? lib.hk : (t.hooks || []).map(toSec)));
     return `<div class="card glass" style="animation-delay:${i * 80}ms">
       <div class="ring" style="--v:${(g || 0) * 10};--c:${gradeCol(g)}"><div><div><b>${g ?? "-"}</b><small>HEAD OF QUALITY</small></div></div></div>
       <div class="c-main">
         <div class="c-title">${esc(name || "result")}</div>
         <div class="c-fix">${esc(t.fix ? "Biggest fix: " + t.fix : (t.hoq_line || ""))}</div>
         <div class="c-meta">${t.length ? `<span>Length <b>${esc(t.length)}</b></span>` : ""}${t.team ? `<span>Team <b>${esc(t.team.split(" - ")[0])}</b></span>` : ""}${t.verdict ? `<span>Verdict <b>${esc(t.verdict)}</b></span>` : ""}${t.similarity ? `<span>${esc(t.similarity)}</span>` : ""}</div>
-        ${name ? `<div class="c-wave" data-wave="${esc(name)}" data-hooks="${hooks.join(",")}" title="Click to play from here"><canvas></canvas></div>` : ""}
+        ${name ? `<div class="c-wave" data-wave="${esc(name)}" data-hooks="${hooks.map(h => h.join("-")).join(",")}" data-len="${len}" title="Click to play from here"><canvas></canvas></div>` : ""}
         ${timeline(hooks, len)}
       </div>
       <div class="c-act">
@@ -276,7 +284,7 @@ function drawWave(cv, pk, prog = 0, hooks = [], dur = 210) {
   const g = c.createLinearGradient(0, 0, W, 0); g.addColorStop(0, cssv("--a1")); g.addColorStop(1, cssv("--a2"));
   // 19 Dec: the hooks are the sound wave itself in the theme's accent - the whole hook section, start to end (a hook is
   // [start, end] from the report, or a start with ~27 s); played = the full accent gradient, the rest of the song grey
-  const hk = hooks.map(h => Array.isArray(h) ? h : [h, +h + 27]).filter(([a, b]) => a != null && a !== "" && !isNaN(a) && !isNaN(b));
+  const hk = hookPairs(hooks);
   const acc = cssv("--a2") || "#8a5cff";
   for (let i = 0; i < n; i++) {
     const h = Math.max(1.5 * dpr, pk[i] * H * .92), x = i * bw, t_ = (i + 0.5) / n * dur;
@@ -291,7 +299,8 @@ function drawWave(cv, pk, prog = 0, hooks = [], dur = 210) {
 async function drawCardWave(el) {
   const pk = await getPeaks(el.dataset.wave);
   if (!pk.length) { el.remove(); return; }
-  drawWave(el.querySelector("canvas"), pk, 0, (el.dataset.hooks || "").split(",").filter(Boolean).map(Number));
+  const hs = (el.dataset.hooks || "").split(",").filter(Boolean).map(x => x.split("-").map(Number));
+  drawWave(el.querySelector("canvas"), pk, 0, hs.map(h => h.length > 1 ? h : h[0]), +el.dataset.len || 210);
   el.onclick = e => { const r = el.getBoundingClientRect(); play(el.dataset.wave, (e.clientX - r.left) / r.width); };
 }
 
@@ -475,8 +484,8 @@ async function play(name, at) {
 }
 // 19 Dec: every hook of the beat (2, 3 or more - from its report; the file name only carries the first two)
 function hookList(b) {
-  if (b && b.hk && b.hk.length) return b.hk.map(h => [+h[0], +h[1]]);
-  return [b && b.h1, b && b.h2].filter(h => h != null).map(h => [+h, +h + 27]);
+  if (b && b.hk && b.hk.length) return hookPairs(b.hk);
+  return hookPairs([b && b.h1, b && b.h2].filter(h => h != null));
 }
 function drawHookBoxes() {
   const box = $("#p-hooks"); if (!box || !CUR) return;

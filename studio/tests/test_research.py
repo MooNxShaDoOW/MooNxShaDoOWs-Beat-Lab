@@ -196,3 +196,28 @@ class ResearcherInTheWordReport(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HookHighlightOnTheCard(unittest.TestCase):
+    """21 Dec (MooNxShaDoOW's Phonk_144BPM_G#m card, 2:30, hooks at 0:40 / 1:20 / 2:00): the coloured hook parts of the
+    wave started earlier and were shorter than the Hook bars - the wave was drawn as if every beat were 3:30 long, and
+    both guessed 27 s per hook."""
+
+    def test_card_gets_real_hook_sections(self):
+        import importlib
+        sys_path = os.path.join(_setup.STUDIO, "app")
+        import sys
+        if sys_path not in sys.path:
+            sys.path.insert(0, sys_path)
+        sa = importlib.import_module("studio_app")
+        r = sa.parse_result("SUCCESS\nfile: D:\\beats\\Phonk_144BPM_G#m_Hook1@40s_Hook2@80s.mp3\nlength: 2:30\nhook 1: 0:40 (start singing the hook here)\n"
+                            "hook 2: 1:20\nhook 3: 2:00\nhook_sections: 0:40-0:53 and 1:20-1:33 and 2:00-2:13\n")
+        self.assertEqual(r["takes"][0]["hook_secs"], [[40, 53], [80, 93], [120, 133]])
+
+    def test_wave_and_bars_use_the_same_numbers(self):
+        with open(os.path.join(_setup.STUDIO, "app", "ui", "app.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        self.assertIn('data-len="${len}"', js, "the card's wave knows the beat's real length")
+        self.assertIn("+el.dataset.len || 210", js)
+        self.assertIn("t.hook_secs", js, "the card uses each hook's real start and end")
+        self.assertNotIn("hl = 27", js)
