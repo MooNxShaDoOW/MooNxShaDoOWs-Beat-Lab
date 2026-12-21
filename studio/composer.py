@@ -125,6 +125,9 @@ WORDS = {"piano": "piano", "grand": "grand_piano", "keys": "epiano", "rhodes": "
          "saxello": "saxello", "balafon": "balafon", "psaltery": "psaltery"}
 
 
+# 22 Dec: sounds that ring like struck metal (the FM bell: over half its sound is clanging overtones; tubular bells and
+# hand chimes are real metal) - kept for anyone who picks them, never picked by the studio on its own
+METAL_SOUNDS = ("bell", "tubular_bells", "hand_chimes")
 FALL_ROLES = {"counter": ["bell", "strings_pizz", "glock", "pluck", "choir", "flute"],   # a role whose genre sounds are used up
               "pad": ["synth_pad", "choir", "strings", "organ_soft", "supersaw_pad"],
               "double": ["strings", "choir", "organ_soft", "synth_pad", "epiano_soft"],
@@ -1581,6 +1584,12 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     # whole words only: 'cowbell' is not a 'bell', 'vocal fragments' in a genre description is not a choir lead
     asked = _asked(words, avail)
     not_ = set(D.get("not_inst") or ()) - set(asked)                          # off-identity sounds (unless he named them)
+    if variety >= 2 and not plan:
+        # MooNxShaDoOW 22 Dec: "instruments that sound like metal getting hit and metal plates clashing ... I want melodies":
+        # the clangy ones are never the studio's own pick - only when he names them or turns them up in the Mixer
+        his_ = {x for r_ in ("chords", "lead", "counter", "pad", "double", "arp") for x, w in ((PF.get("inst") or {}).get(r_) or {}).items()
+                if _wnum(w) > 1}
+        not_ |= set(METAL_SOUNDS) - set(asked) - his_
     last_i = ((recent_[0].get("inst") or {}) if recent_ else {})                # the genre's last beat: its sounds step aside
     tired_ = {v for k, v in last_i.items() if k in ("chords", "lead", "pad", "double")} - set(asked)
     W_ = PF.get("inst") or {}
