@@ -207,6 +207,22 @@ def _web_genres(title: str, url: str = "") -> tuple:
                         break
         except Exception:
             pass
+    # 1c) fail-safe #3: Deezer's catalogue (free, no account) - its album genres ('Rap/Hip Hop', 'R&B')
+    if not found and artist and track:
+        try:
+            q = _uparse.quote(f'artist:"{esc(artist)}" track:"{esc(track)}"')
+            res = _web_json(f"https://api.deezer.com/search?q={q}&limit=3")
+            alb = next((r.get("album", {}).get("id") for r in res.get("data") or [] if r.get("album", {}).get("id")), None)
+            if alb:
+                a = _web_json(f"https://api.deezer.com/album/{alb}")
+                for gg in (a.get("genres") or {}).get("data") or []:
+                    for g in _genres_in_text(str(gg.get("name", ""))):
+                        if g not in found:
+                            found.append(g)
+                if found:
+                    how.append("Deezer")
+        except Exception:
+            pass
     # 2) YouTube's own words (titles/tags like "rage type beat" - weaker, tags are often spammy)
     yt = [g for g in _genres_in_text(yt_text) if g not in found]
     if yt:
@@ -247,7 +263,7 @@ def _detect_genre(title: str, audio_path: str, url: str = "") -> tuple:
             _warn(f"genre detection skipped ({str(e)[-80:]})")
     if web:
         ranks = {k: i for i, (k, _) in enumerate(heard)}
-        strong = "MusicBrainz" in web_src or "Apple Music" in web_src   # people / labels name these, not a guess
+        strong = any(s_ in web_src for s_ in ("MusicBrainz", "Apple Music", "Deezer"))   # people / labels name these, not a guess
         if heard:
             agreed = [g for g in web if ranks.get(g, 99) < 10]
             if agreed:

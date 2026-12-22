@@ -616,10 +616,16 @@ def generate_Instrumental_Track(
                 if _STAGE.get("pre_marks"):
                     _STAGE["pre_marks"].append(("song's genre", time.time()))
                 comp_g = _comp.genre_of(str(det_))
+                _STAGE["song_genre"] = {"genre": comp_g, "how": str(_ln).strip()}
+                if comp_g and re.search(r"AI listened|closest library genre", str(_ln)):                  # 22 Dec fail-safe: a guess by ear says so
+                    _warn(f"The song's genre couldn't be confirmed online (MusicBrainz, Apple Music and Deezer had no answer) - "
+                          f"it was picked by ear: {comp_g}. Wrong? Ask again with the genre in it, e.g. 'a trap beat like <link>'.")
             except Exception as e:
                 _warn(f"genre of the song not found ({str(e)[-60:]})")
         if not comp_g and not multi_c:
             comp_g = "hip hop"
+            if reference_audio_path:
+                _warn("The song's genre couldn't be found - made it as hip hop. Ask again with the genre in it to change it.")
         if _comp is not None:
             bpm_c = float(bpm) if bpm not in (None, "") else None
             key_c = str(musical_key or "").strip()
