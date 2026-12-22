@@ -410,6 +410,7 @@ class SessionPlayerV4(unittest.TestCase):
                 n_mod[v] += sum(1 for r in ("chords", "lead", "counter", "pad") if S.inst.get(r) in C.MODELLED_ACOUSTIC)
         self.assertLessEqual(n_mod[4], n_mod[3])
 
+    @unittest.skipUnless(__import__("shutil").which("ffmpeg"), "needs ffmpeg to read the test notes (not on the GitHub runner)")
     def test_piano_release_sound(self):
         import numpy as np, tempfile, wave
         tmp = tempfile.mkdtemp()
@@ -544,6 +545,7 @@ class RealerInstrumentsV6(unittest.TestCase):
             self.assertIn(x, I.ARTICULATIONS)              # never offered as an instrument of its own
         self.assertIn("piano_knight", I.RELEASES)
 
+    @unittest.skipUnless(__import__("shutil").which("ffmpeg"), "needs ffmpeg to read the test notes (not on the GitHub runner)")
     def test_upgrade_used_only_by_new_beats(self):
         import numpy as np, tempfile, wave, collections
         tmp = tempfile.mkdtemp()
