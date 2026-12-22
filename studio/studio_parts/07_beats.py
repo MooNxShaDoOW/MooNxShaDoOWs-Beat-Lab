@@ -354,10 +354,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         tone = None
         try:
             # his own volumes (the Mixer) are final: the automatic tone fix would pull them back toward the genre
-            v8_ = bool(getattr(S, "v8", False))                              # 22 Dec: new beats get their air back
-            tone = None if getattr(S, "mix_used", None) else _tone_fix(raw, apply=False, ref=rp, strong=v8_)   # per instrument (no mix EQ)
-            if v8_:
-                _ADAPT["melody_high_frac"] = 0.5   # the hats and cymbals carry most of it; the instruments half (no harshness)
+            tone = None if getattr(S, "mix_used", None) else _tone_fix(raw, apply=False, ref=rp)   # per instrument (no mix EQ)
         except Exception:
             tone = None
         tag_note = ""

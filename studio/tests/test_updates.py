@@ -207,19 +207,3 @@ class SpeedSameSound(unittest.TestCase):
         src = open(os.path.join(os.path.dirname(HERE), "studio_parts", "06_mastering.py"), encoding="utf-8").read()
         self.assertIn("asplit=2[o][m];[m]ebur128=peak=true", src)
         self.assertIn("got, tp = _limit(gain)", src)
-
-
-class AirBackV8(unittest.TestCase):
-    """22 Dec: beats measured 0.5-1.6% highs vs ~5% in the references; the old cap (+2.4 dB) never got there."""
-    def test_strong_tone_reaches_the_reference(self):
-        src = open(os.path.join(os.path.dirname(HERE), "studio_parts", "04_session_and_tone.py"), encoding="utf-8").read()
-        ns = {"np": __import__("numpy"), "RELEASE_RANGE": {"bass_max": 0.75, "high_min": 0.025}, "TONE_TARGET": {"bass": 0.6}}
-        start = src.index("def _tone_targets")
-        exec(src[start:src.index("\ndef _tone_fix")], ns)
-        ref = {"bass": 0.59, "high": 0.05}
-        old = ns["_tone_targets"](0.63, 0.0087, ref)[1]
-        new = ns["_tone_targets"](0.63, 0.0087, ref, strong=True)[1]
-        self.assertLessEqual(old, 2.5)
-        self.assertGreater(new, 6.0)
-        self.assertLessEqual(new, 8.0)
-        self.assertEqual(ns["_tone_targets"](0.6, 0.04, ref, strong=True)[1], 0.0)   # already bright: untouched

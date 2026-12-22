@@ -980,10 +980,9 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
             t_high = (tone[1] if tone else 0.0) + _ADAPT.get("high_db", 0.0)
             if abs(t_low) >= 0.5 or abs(t_high) >= 0.5:
                 try:   # with the smear cleaned, the melody needs only half the treble cut (keeps its air)
-                    mh_ = t_high * 0.5 if smear else (t_high * float(_ADAPT["melody_high_frac"]) if _ADAPT.get("melody_high_frac") else None)
-                    _apply_stem_tone(drums_w, bass_w, other_w, t_low, t_high, melody_high=mh_)
+                    _apply_stem_tone(drums_w, bass_w, other_w, t_low, t_high, melody_high=t_high * 0.5 if smear else None)
                     _FIXES_PRE.append(f"tone per instrument: bass lows {t_low:+.1f} dB; melody highs "
-                                      f"{(t_high if mh_ is None else mh_):+.1f} dB; drum highs {t_high:+.1f} dB (no EQ on the mix)")
+                                      f"{(t_high * 0.5 if smear else t_high):+.1f} dB; drum highs {t_high:+.1f} dB (no EQ on the mix)")
                 except Exception as e:
                     _warn(f"tone fix skipped ({str(e)[-80:]})")
             try:   # the release mid-range match: on the MELODY only (drums and bass keep their own sound)

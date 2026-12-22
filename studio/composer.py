@@ -1505,7 +1505,7 @@ def _follow_form(layout, song_bpm, fb, duration):
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 8):
+            hooks_pick: int = None, variety: int = 7):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2382,7 +2382,6 @@ def humanize(S, seed):
     S.v5 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 5
     S.v6 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 6
     S.v7 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 7   # the rebuilt modelled instruments
-    S.v8 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 8   # the master gives the highs back (07_beats)
     if S.v6:                                                                  # the mood he asked for shapes how it's played
         F, S.moods = SP.with_mood(F, getattr(S, "words", "") or "")
     hum_ = (getattr(S, "feel", None) or {}).get("player") if S.v4 else None      # his Mixer: Human feel
