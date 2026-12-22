@@ -1513,7 +1513,7 @@ def _follow_form(layout, song_bpm, fb, duration):
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 9):
+            hooks_pick: int = None, variety: int = 10):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -1576,6 +1576,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             scale_name = F_["scale"]
         minor = scale_name not in ("major", "mixolydian")
     FW_ = follow if (follow and not plan) else {}
+    follow_lift_ = bool(FW_.get("layout")) and variety >= 10
     if FW_.get("prog"):   # the song's chords were read in its plain minor / major: played in the same scale
         scale_name = "minor" if minor else "major"
     S.scale_name, S.tonic = scale_name, tonic
@@ -1953,6 +1954,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             lay_ = D.get("layers") or {"hook": 5, "verse": 3}
             want_ = {"hook": lay_["hook"], "verse": lay_["verse"] - (1 if n_rep == 1 and phrase == 0 and n_phr > 1 else 0) + (1 if n_rep >= 2 and phrase >= 1 else 0),   # (a one-phrase verse: all of them)
                      "intro": 3, "bridge": 3, "outro": 3}[kind]
+            if follow_lift_ and kind == "verse":                              # 22 Dec (variety 10): a beat that follows a
+                want_ = max(2, want_ - 1)                                     # song's layout - verses one layer lighter so
+                                                                              # its hooks lift like a normal beat's (+0.4 dB)
             order_ = {"hook": ["chords", "lead", "pad", "double", "counter", "arp"],
                       "verse": ["chords", "double" if g != "drill" else "pad", "arp", "pad" if g != "drill" else "double", "lead", "counter"],
                       "intro": ["lead", "chords", "pad", "double"], "bridge": ["chords", "pad", "lead", "arp"],
@@ -1978,7 +1982,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                 L["lead"] = under_vox_
                 L["counter"] = False
             L["chords"] = True                                                # the harmony never stops
-            sec_vel = {"intro": 0.52, "verse": 0.55, "hook": 0.66, "bridge": 0.52, "outro": 0.5}[kind]   # MooNxShaDoOW 18 Dec: the hook jumped ~5 dB - now ~1.5 dB; the lift comes from the layers
+            sec_vel = {"intro": 0.52, "verse": 0.55, "hook": 0.66, "bridge": 0.52, "outro": 0.5}[kind]
+            if follow_lift_ and kind == "hook":
+                sec_vel = 0.70                                                # (and played a touch harder)   # MooNxShaDoOW 18 Dec: the hook jumped ~5 dB - now ~1.5 dB; the lift comes from the layers
             # ---- chords
             if new_chord and L["chords"]:
                 v = voice(pcs, prev_v, *P["chord_reg"])

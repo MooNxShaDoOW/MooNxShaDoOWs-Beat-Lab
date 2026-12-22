@@ -80,3 +80,14 @@ class Composer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FollowHooksLiftV10(unittest.TestCase):
+    """22 Dec: a beat following a song's layout keeps the song's hook places (his choice) and its hooks lift."""
+    def test_follow_hooks_pass_the_check(self):
+        import trackcheck as T
+        r = {"hooks": [8, 40], "duration": 144.0, "fade_db": 10, "steadiness": 0.5, "bpm": 120}
+        base = dict(r)
+        self.assertIn("WARN", [l for l, t in T._verdicts(base) if "hooks at" in t])
+        r["follow_hooks"] = True
+        self.assertIn("PASS", [l for l, t in T._verdicts(r) if "hooks at" in t])

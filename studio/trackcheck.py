@@ -758,7 +758,10 @@ def _verdicts(r):
     if r.get("hooks"):
         h1, h2 = r["hooks"]
         ok = h1 >= 30 and h2 - h1 >= 40 and h2 <= r["duration"] - 10
-        out.append(("PASS" if ok else "WARN", f"hooks at {h1}s and {h2}s {'follow the 30s / +40s rule' if ok else 'break the 30s / +40s rule'}"))
+        if r.get("follow_hooks"):   # 22 Dec (MooNxShaDoOW): 'follow it closely' keeps the linked song's own hook places
+            out.append(("PASS", f"hooks at {h1}s and {h2}s - where the linked song has them (Follow it closely)"))
+        else:
+            out.append(("PASS" if ok else "WARN", f"hooks at {h1}s and {h2}s {'follow the 30s / +40s rule' if ok else 'break the 30s / +40s rule'}"))
         for i, (h, (start, rise)) in enumerate(zip((h1, h2), r.get("hook_starts") or []), 1):
             if rise > 0.12 and abs(start - h) > 3:
                 out.append(("WARN", f"hook {i} is marked at {h}s but the section really starts at ~{start:.0f}s - a singer coming in at {h}s would be late"))

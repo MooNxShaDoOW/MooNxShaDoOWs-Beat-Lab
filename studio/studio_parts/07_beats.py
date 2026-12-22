@@ -392,6 +392,8 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         except Exception:
             sd_ = ""
         chk = _check(final_mp3, sd_)
+        if follow and follow.get("layout"):                                   # his choice: the song's own hook places
+            chk["follow_hooks"] = True
         dna_ = [(o_, r_.replace("genre DNA - ", "")) for o_, r_ in getattr(S, "checks", []) if r_.startswith("genre DNA")]
         chk["dna"] = {"genre": g, "ok": sum(1 for o_, _ in dna_ if o_), "n": len(dna_),
                       "missing": [r_ for o_, r_ in dna_ if not o_], "passed": [r_ for o_, r_ in dna_ if o_]}
