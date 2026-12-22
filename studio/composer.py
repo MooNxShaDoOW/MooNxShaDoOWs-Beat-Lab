@@ -1955,8 +1955,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             want_ = {"hook": lay_["hook"], "verse": lay_["verse"] - (1 if n_rep == 1 and phrase == 0 and n_phr > 1 else 0) + (1 if n_rep >= 2 and phrase >= 1 else 0),   # (a one-phrase verse: all of them)
                      "intro": 3, "bridge": 3, "outro": 3}[kind]
             if follow_lift_ and kind == "verse":                              # 22 Dec (variety 10): a beat that follows a
-                want_ = max(2, want_ - 1)                                     # song's layout - verses one layer lighter so
-                                                                              # its hooks lift like a normal beat's (+0.4 dB)
+                want_ = max(3, want_ - 1)                                     # song's layout - verses one layer lighter so
+                                                                              # its hooks lift like a normal beat's (+0.4 dB);
+                                                                              # never under 3 (his 'rich' rule: 3 in a verse)
             order_ = {"hook": ["chords", "lead", "pad", "double", "counter", "arp"],
                       "verse": ["chords", "double" if g != "drill" else "pad", "arp", "pad" if g != "drill" else "double", "lead", "counter"],
                       "intro": ["lead", "chords", "pad", "double"], "bridge": ["chords", "pad", "lead", "arp"],
