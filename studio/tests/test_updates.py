@@ -123,3 +123,87 @@ class LikeASongIgnoresMixer(unittest.TestCase):
         self.assertIn('pf_ = {} if like else _comp.user_prefs(g)', src)
         self.assertIn('**({"prefs": {}} if like else {})', src)
         self.assertIn("like=like_", src)
+
+
+class SpeedPlan(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "make it fast ... depends on each user's PC ... some PCs already under heavy load")."""
+    def setUp(self):
+        import speed
+        self.sp = speed
+        self._mem, self._busy, self._cores, self._gt = speed._mem_gb, speed.cpu_busy, os.cpu_count, speed.gpu_temp
+        speed.gpu_temp = lambda: 55.0
+
+    def tearDown(self):
+        self.sp._mem_gb, self.sp.cpu_busy, self.sp.gpu_temp = self._mem, self._busy, self._gt
+        os.cpu_count = self._cores
+
+    def fake(self, cores, free, busy):
+        os.cpu_count = lambda: cores
+        self.sp._mem_gb = lambda: (32.0, free)
+        self.sp.cpu_busy = lambda s=0.4: busy
+
+    def test_strong_idle_pc_runs_side_by_side(self):
+        self.fake(24, 20.0, 0.1)
+        p = self.sp.plan("balanced")
+        self.assertEqual((p["workers"], p["prefetch"], p["why"]), (2, True, ""))
+
+    def test_busy_pc_backs_off(self):
+        self.fake(24, 20.0, 0.85)
+        p = self.sp.plan("best")
+        self.assertEqual((p["workers"], p["prefetch"]), (1, False))
+        self.assertIn("busy", p["why"])
+
+    def test_small_or_low_memory_pc_stays_one_at_a_time(self):
+        self.fake(4, 20.0, 0.1)
+        self.assertEqual(self.sp.plan("balanced")["workers"], 1)
+        self.fake(16, 2.0, 0.1)
+        self.assertEqual(self.sp.plan("balanced")["workers"], 1)
+
+    def test_hot_gpu_backs_off_and_cools(self):
+        self.fake(24, 20.0, 0.1)
+        self.sp.gpu_temp = lambda: 84.0
+        p = self.sp.plan("best")
+        self.assertEqual((p["workers"], p["prefetch"]), (1, False))
+        self.assertIn("hot", p["why"])
+        temps = iter([84.0, 79.0, 74.0])
+        self.sp.gpu_temp = lambda: next(temps)
+        slept = []
+        old_sleep = self.sp.time.sleep
+        self.sp.time.sleep = lambda s: slept.append(s)
+        try:
+            self.sp.cool_down(45.0)
+        finally:
+            self.sp.time.sleep = old_sleep
+        self.assertEqual(len(slept), 2)                      # waited until under 75 C
+
+    def test_light_never_doubles_up(self):
+        self.fake(32, 60.0, 0.0)
+        p = self.sp.plan("light")
+        self.assertEqual((p["workers"], p["prefetch"], p["why"]), (1, False, ""))
+
+    def test_real_counters_read(self):
+        self.sp._mem_gb, self.sp.cpu_busy = self._mem, self._busy
+        p = self.sp.plan("balanced")                       # on this machine: never raises, sane numbers
+        self.assertIn(p["workers"], (1, 2))
+
+
+class SpeedSameSound(unittest.TestCase):
+    def test_resample_cache_gives_identical_notes(self):
+        import numpy as np, instruments as I
+        inst = I.Instrument.__new__(I.Instrument)
+        inst.name, inst.kind, inst.release, inst.gain_db = "t", "decay", 0.2, 0.0
+        x = (np.random.RandomState(1).randn(44100 * 2, 2) * 0.1).astype(np.float32)
+        inst.zones = [{"file": "f.wav", "midi": 60, "dyn": 0.6}]
+        inst._load = lambda p: x
+        import random
+        a = inst.render(62.0, 0.7, 0.5, random.Random(1))
+        b = inst.render(62.0, 0.7, 0.5, random.Random(1))        # second time: from the cache
+        self.assertTrue(np.array_equal(a, b))
+        I._RS_CACHE.clear()
+        c = inst.render(62.0, 0.7, 0.5, random.Random(1))
+        self.assertTrue(np.array_equal(a, c))
+
+    def test_mastering_reads_level_in_the_same_pass(self):
+        src = open(os.path.join(os.path.dirname(HERE), "studio_parts", "06_mastering.py"), encoding="utf-8").read()
+        self.assertIn("asplit=2[o][m];[m]ebur128=peak=true", src)
+        self.assertIn("got, tp = _limit(gain)", src)

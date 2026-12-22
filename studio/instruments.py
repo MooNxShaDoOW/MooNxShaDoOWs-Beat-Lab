@@ -337,8 +337,8 @@ class Instrument:
         if self.name not in RELEASES or not self.zones:
             return None
         if not hasattr(self, "_rel"):
-            self._rel = []
-            try:
+            rel_ = []                                                   # built aside, then set in one step: two beats
+            try:                                                        # played side by side never see half a list
                 off = 0
                 z0 = self.zones[0]
                 pm, _ = parse_note(z0["file"])
@@ -348,9 +348,10 @@ class Instrument:
                         if p.lower().endswith((".wav", ".flac")):
                             m_, _ = parse_note(p)
                             if m_ is not None:
-                                self._rel.append({"file": p, "midi": m_ + off})
+                                rel_.append({"file": p, "midi": m_ + off})
             except Exception:
-                self._rel = []
+                rel_ = []
+            self._rel = rel_
         if not self._rel:
             return None
         dmin = min(abs(z["midi"] - midi) for z in self._rel)
@@ -412,8 +413,13 @@ class Instrument:
         if n_src < 64:
             return None
         if abs(ratio - 1.0) > 1e-4:
-            pos = np.arange(0, n_src, ratio)
-            y = np.stack([np.interp(pos, np.arange(len(x)), x[:, c]) for c in (0, 1)], 1)
+            ck_ = (z["file"], ratio, n_src)                             # 22 Dec (speed): the same note at the same length is
+            y = _RS_CACHE.get(ck_)                                      # resampled once per session, then copied
+            if y is None:
+                pos = np.arange(0, n_src, ratio)
+                y = np.stack([np.interp(pos, np.arange(len(x)), x[:, c]) for c in (0, 1)], 1)
+                _rs_put(ck_, y)
+            y = y.copy()
         else:
             y = x[:n_src].copy()
         hold = min(len(y), int(seconds * SR))
@@ -428,6 +434,23 @@ class Instrument:
         y[:f] *= np.linspace(0, 1, f)[:, None]
         g = (0.25 + 0.75 * vel) ** 1.6 * 10 ** (self.gain_db / 20.0)
         return (y * g).astype(np.float32)
+
+
+import threading as _th
+_RS_CACHE = {}                 # (file, pitch ratio, length) -> resampled note (exactly what np.interp gives - same sound)
+_RS_LOCK = _th.Lock()
+_RS_MAX_BYTES = 300 * 2 ** 20  # at most ~300 MB; the oldest notes leave first
+_RS_BYTES = [0]
+
+
+def _rs_put(key, y):
+    with _RS_LOCK:
+        if key in _RS_CACHE or y.nbytes > _RS_MAX_BYTES // 8:
+            return
+        _RS_CACHE[key] = y
+        _RS_BYTES[0] += y.nbytes
+        while _RS_BYTES[0] > _RS_MAX_BYTES and _RS_CACHE:
+            _RS_BYTES[0] -= _RS_CACHE.pop(next(iter(_RS_CACHE))).nbytes
 
 
 _SYN_CACHE = {}   # (synth, note, length, velocity, the note it slides from) -> audio; 18 Dec: hooks repeat exactly
@@ -455,9 +478,10 @@ class _Synth:
             return hit.copy()
         y = self._render(midi, vel, seconds, random.Random(hash(key) & 0xFFFFFFFF))   # its own dice: cached = fresh
         if y is not None:
-            if len(_SYN_CACHE) >= 160:
-                _SYN_CACHE.pop(next(iter(_SYN_CACHE)))                  # oldest out - memory stays small
-            _SYN_CACHE[key] = y
+            with _RS_LOCK:                                              # (renders may run side by side)
+                if len(_SYN_CACHE) >= 160:
+                    _SYN_CACHE.pop(next(iter(_SYN_CACHE)))              # oldest out - memory stays small
+                _SYN_CACHE[key] = y
             return y.copy()
         return y
 

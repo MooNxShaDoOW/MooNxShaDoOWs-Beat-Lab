@@ -147,16 +147,23 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
                            "alimiter=limit=0.84:level=false:attack=3:release=60", "aresample=44100"]
         if comp_:   # composed beats have clipped drums (dense highs): catch what the down-sampling brings back
             chain += [f"alimiter=limit={ceil_[0]:.3f}:level=false:attack=1:release=40"]
-        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", mix_wav, "-af", ",".join(chain), "-c:a", "pcm_f32le", final_wav],
-                       check=True, capture_output=True)
+        # 22 Dec (speed): the loudness + true-peak reading is taken in the SAME ffmpeg run, on exactly the samples written
+        # (32-bit float both ways) - one decode and one process less per round; the result is identical
+        fc_ = "[0:a]" + ",".join(chain) + ",aformat=sample_fmts=flt,asplit=2[o][m];[m]ebur128=peak=true:framelog=quiet,anullsink"
+        err_ = subprocess.run([FFMPEG, "-y", "-hide_banner", "-nostats", "-i", mix_wav, "-filter_complex", fc_, "-map", "[o]",
+                               "-c:a", "pcm_f32le", final_wav], check=True, capture_output=True, text=True, errors="ignore").stderr
+        lu_ = re.findall(r"I:\s+(-?[\d.]+) LUFS", err_)
+        pk_ = re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", err_)
+        if not lu_:                                                   # an ffmpeg that prints nothing: measure the file
+            return _lufs_tp(final_wav)
+        return float(lu_[-1]), (None if not pk_ or pk_[-1] == "-inf" else float(pk_[-1]))
     # SPEED (12/16): every adjustment round is judged on the float WAV with ONE quick loudness + true-peak pass; the MP3
     # is encoded once at the end (before: an MP3 encode + decode + a full click scan in every round)
     # composed: aim the peaks under the safe-level limit right here (19 Dec: the safe check turned a -13 master down
     # to -14.8 afterwards - the limiter keeps the loudness, a plain turn-down loses it)
     tp_lim = (SAFE_TP_MAX - 0.6) if comp_ else -1.0
     for attempt in range(6 if comp_ else 3):
-        _limit(gain)
-        got, tp = _lufs_tp(final_wav)
+        got, tp = _limit(gain)
         if comp_ and tp is not None and tp > tp_lim and ceil_[0] > 0.45:
             # composed: lowering the GAIN only made it quieter (the limiter's output peaks stayed the same) - lower the
             # final ceiling instead, the loudness stays
@@ -175,16 +182,14 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
     # ceiling settles so the true peak stays under SAFE_TP_MAX - kept only when it is louder AND safe; at most +4 dB.
     if comp_:
         floor_, tp_ok = -13.4, tp_lim
-        g0, c0 = gain, ceil_[0]
-        got, tp = _lufs_tp(final_wav)
+        g0, c0 = gain, ceil_[0]                                       # (got, tp: the last round's own reading - same file)
         for _ in range(4):
             if got is None or tp is None or got >= floor_ - 0.2 or gain - g0 >= 4.0:
                 break
             g_try, c_keep = gain + min(1.5, floor_ - got, 4.0 - (gain - g0)), ceil_[0]
             got2 = tp2 = None
             for _k in range(3):
-                _limit(g_try)
-                got2, tp2 = _lufs_tp(final_wav)
+                got2, tp2 = _limit(g_try)
                 if tp2 is None or tp2 <= tp_ok or ceil_[0] <= 0.45:
                     break
                 ceil_[0] = max(0.45, ceil_[0] * 10 ** (-(tp2 - tp_ok + 0.15) / 20))

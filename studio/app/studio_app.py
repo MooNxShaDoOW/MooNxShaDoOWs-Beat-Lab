@@ -44,6 +44,9 @@ DEFAULTS = {"profile": "balanced", "lang": "en", "accent": "violet", "chime": "o
             "stems": "off"}
 LANG_CODES = ["en", "ar", "zh", "hi", "es", "fr", "bn", "pt", "ru", "ur", "tr", "id", "ja", "ko", "de"]
 PROFILES = {   # mid-range PCs first
+    # 22 Dec (MooNxShaDoOW: "it depends on each user's PC ... some PCs are already under heavy load"): Light = half the
+    # cores, one thing at a time. Every profile also asks speed.py before each beat and backs off when the PC is busy.
+    "light":    {"auditions": 1, "threads_frac": 0.5, "priority": "below_normal", "label": "Light (older or busy PC)"},
     # all cores in both: idle cores only waste time. "below normal" priority is what keeps the PC smooth - Windows serves
     # whatever you're doing first, and the studio gets everything that's left (Bionic ran it like this, full speed)
     "balanced": {"auditions": 1, "threads_frac": 1.0, "priority": "below_normal", "label": "Balanced (mid-range PC)"},
@@ -240,7 +243,11 @@ def _apply_profile():
     S = STATE["S"]
     if S is not None:
         S.COMPOSE_AUDITIONS = PROFILES.get(SETTINGS["profile"], PROFILES["balanced"])["auditions"]
-        S.KEEP_STEMS = SETTINGS.get("stems") == "on"   # Settings -> Beats folder: drums / bass / melody MP3s per new beat
+        S.KEEP_STEMS = SETTINGS.get("stems") == "on"
+    try:   # how much may run side by side (speed.py reads it before every beat)
+        _paths().CFG["speed_profile"] = SETTINGS.get("profile") or "balanced"
+    except Exception:
+        pass   # Settings -> Beats folder: drums / bass / melody MP3s per new beat
     try:   # the engine tags each new beat with these (studio_mcp._beat_tags reads studio_paths.CFG)
         P = _paths()
         P.CFG["artist"] = nickname()

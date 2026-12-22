@@ -130,6 +130,57 @@ def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm
     return st
 
 
+_PREFETCH = {}   # 22 Dec (speed): the next beat of a several-genre request, composed + played early (key -> Future)
+
+
+def _prefetch_key(g, words, bpm_val, key_val, vb, dur, like):
+    return (str(_comp.genre_of(g) or g), str(words), str(bpm_val), str(key_val), str(vb), round(float(dur), 1), bool(like))
+
+
+def _speed_plan_cached() -> dict:
+    """The plan this beat was started with (no new measuring)."""
+    return dict((_STAGE.get("speed") or {}))
+
+
+def _speed_plan() -> dict:
+    """How much may run side by side on this PC right now (speed.py); 'light' / 'balanced' / 'best' from Settings."""
+    try:
+        import speed as _spd
+        return _spd.plan(str((_sp.CFG or {}).get("speed_profile") or "balanced"))
+    except Exception:
+        return {"workers": 1, "prefetch": False, "why": ""}
+
+
+def _prefetch_beat(g, words, bpm_val, key_val, vb, dur, follow=None, like=False) -> None:
+    """Start composing + playing the NEXT beat in the background while this one is mastered and listened to (mastering
+    mostly waits on ffmpeg and the GPU, so the CPU is free). Only when the PC has room right now; same beat either way:
+    the same steps in the same order, just earlier."""
+    try:
+        import speed as _spd
+        if not _spd.still_room():
+            return
+    except Exception:
+        return
+    from concurrent.futures import ThreadPoolExecutor
+    lib = _slib()
+    samples = os.path.join(STUDIO_DIR, "samples")
+    gg = _comp.genre_of(g) or "trap"
+    pf_ = {} if like else _comp.user_prefs(gg)
+    var = dict(lib.next_variant(gg, pf_), genre=gg) if lib is not None else {}
+    hooks_pick = random.choice((2, 3))
+    seed_ = random.randint(1, 2147483647)
+    avail = _ins.available(samples, FFMPEG)
+
+    def _job():
+        S = _comp.compose(gg, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=follow, hooks_pick=hooks_pick,
+                          **({"prefs": {}} if like else {}))
+        return {"S": S, "seed": seed_, "var": var, "hooks_pick": hooks_pick,
+                "out": _comp.render(S, samples, lib, var, FFMPEG)}
+    ex_ = ThreadPoolExecutor(max_workers=1)
+    _PREFETCH[_prefetch_key(gg, words, bpm_val, key_val, vb, dur, like)] = ex_.submit(_job)
+    ex_.shutdown(wait=False)
+
+
 def _composed_beat(*a, **kw) -> dict:
     """22 Dec (MooNxShaDoOW: "optimize it for faster workloads, same quality"): measure before changing anything. When
     <logs>/profile_on exists, each beat is timed function by function into <logs>/profile/ (off otherwise: no cost)."""
@@ -159,7 +210,8 @@ def _composed_beat(*a, **kw) -> dict:
 
 
 def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: float, n_aud: int = COMPOSE_AUDITIONS,
-                   ref_note: str = "", no_fx: bool = False, project: dict = None, follow: dict = None, like: bool = False) -> dict:
+                   ref_note: str = "", no_fx: bool = False, project: dict = None, follow: dict = None, like: bool = False,
+                   after_play=None) -> dict:
     """THE STUDIO COMPOSES AND PLAYS (no AI audio): the composer writes the beat, the real instruments play it, the
     signature kit + 808 variant drive it, then the studio's own mastering, check and critique finish it. ~1 minute."""
     import soundfile as _sf_
@@ -185,16 +237,41 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
     # 22 Dec (MooNxShaDoOW: "beat like a song should ignore the Mixer and try its best to match the requested song"):
     # a beat that follows a link is made with the genre's own defaults - his Mixer settings shape his own beats only
     pf_ = {} if like else _comp.user_prefs(g)
-    var = dict(project["var"]) if project else (dict(lib.next_variant(g, pf_), genre=g) if lib is not None else {})
+    # 22 Dec (speed): this beat may already have been composed and played while the previous one was mastered
+    early_ = None if project else _PREFETCH.pop(_prefetch_key(g, words, bpm_val, key_val, vb, dur, like), None)
+    if early_ is not None:
+        try:
+            early_ = early_.result()                                              # (waits if it's still playing)
+        except Exception as e:
+            early_ = None
+            _warn(f"the early start of this beat failed - made it the normal way ({str(e)[-60:]})")
+    if early_ is not None:
+        var = early_["var"]
+    else:
+        var = dict(project["var"]) if project else (dict(lib.next_variant(g, pf_), genre=g) if lib is not None else {})
     _SLIB["variant"] = var
+    try:                                                                  # 22 Dec: a hot graphics card cools first
+        import speed as _spd
+        waited_ = _spd.cool_down(45.0, stop=_stop_point)
+    except Exception:
+        waited_ = 0.0
+    sp_ = _speed_plan()
+    _STAGE["speed"] = {k_: sp_.get(k_) for k_ in ("workers", "prefetch", "cores", "ram_free_gb", "cpu_busy", "gpu_temp", "profile", "why")}
+    if waited_ >= 1.0:
+        _STAGE["speed"]["cooled_s"] = round(waited_)
+    if early_ is not None:
+        _STAGE["speed"]["started_early"] = True
     work = tempfile.mkdtemp(prefix="composed_")
     try:
         cands = []
-        hooks_pick = random.choice((2, 3))   # 20 Dec: 2 or 3 hooks decided once - every take shares it (the critic picks the
-        for i in range(max(1, int(n_aud))):  # better take, never the hook count)
+        hooks_pick = early_["hooks_pick"] if early_ is not None else random.choice((2, 3))   # 20 Dec: 2 or 3 hooks decided once -
+        takes_ = []                                                           # every take shares it (the critic picks the better
+        for i in range(max(1, int(n_aud))):                                   # take, never the hook count)
             _stop_point()
             if project:
                 S, seed_ = project["S"], project["S"].seed
+            elif i == 0 and early_ is not None:
+                S, seed_ = early_["S"], early_["seed"]
             else:
                 seed_ = random.randint(1, 2147483647)
                 S = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=follow, hooks_pick=hooks_pick,
@@ -202,8 +279,18 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             # MooNxShaDoOW 16 Dec: 'let the team pick which fits the work' - every audition plays a DIFFERENT kit + 808
             # from the genre's pool, and the critic keeps the combination that sounds best for THIS beat
             var_i = var if i == 0 or lib is None else dict(lib.next_variant(g, pf_), genre=g)
-            _stop_point()
-            out = _comp.render(S, samples, lib, var_i, FFMPEG)
+            takes_.append([S, seed_, var_i, early_["out"] if (i == 0 and early_ is not None) else None])
+        _stop_point()
+        todo_ = [t_ for t_ in takes_ if t_[3] is None]
+        if len(todo_) > 1 and sp_.get("workers", 1) > 1:                      # 22 Dec (speed): takes played side by side
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(len(todo_), int(sp_["workers"]))) as ex_:
+                for t_, o_ in zip(todo_, list(ex_.map(lambda t: _comp.render(t[0], samples, lib, t[2], FFMPEG), todo_))):
+                    t_[3] = o_
+        for i, (S, seed_, var_i, out) in enumerate(takes_):
+            if out is None:
+                _stop_point()
+                out = _comp.render(S, samples, lib, var_i, FFMPEG)
             _stop_point()
             raw = os.path.join(work, f"take{i + 1}_mix.wav")
             _sf_.write(raw, out["mix"], 44100, subtype="FLOAT")
@@ -230,14 +317,19 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         _tmark("compose + play")
         _stop_point()
         S, raw = best["S"], best["raw"]
-        F_ = getattr(S, "feel", None) or {}                                   # his 'Sound & feel': the master's part of it
-        _ADAPT["no_fx"] = bool(_ADAPT.get("no_fx")) or F_.get("dj") == "off"
-        _ADAPT["hat_rolls"] = F_.get("hat_rolls")
         try:
             if not project:
                 _comp.remember(S)   # the next beat avoids this one's shape, layout, tempo, key and chords
         except Exception:
             pass
+        if after_play is not None:                                            # the next beat may start playing now
+            try:
+                after_play()
+            except Exception as e:
+                _warn(f"next beat's early start skipped ({str(e)[-60:]})")
+        F_ = getattr(S, "feel", None) or {}                                   # his 'Sound & feel': the master's part of it
+        _ADAPT["no_fx"] = bool(_ADAPT.get("no_fx")) or F_.get("dj") == "off"
+        _ADAPT["hat_rolls"] = F_.get("hat_rolls")
         bpm_t = int(round(S.bpm))
         key_txt = f"{_comp.NAMES[S.tonic]} {'minor' if S.key.endswith('m') else 'major'}"
         h1, h2 = int(S.hook1), int(S.hook2)
@@ -574,14 +666,21 @@ def generate_Instrumental_Track(
             words_ = f"{tags_str} {' '.join(map(str, instruments)) if isinstance(instruments, list) else instruments}"
             outs = []
             plan_g = tg_comp[:3] if multi_c else [comp_g] * max(1, min(3, int(float(takes)) if str(takes).strip() else 1))
-            for g_t in plan_g:
+            _PREFETCH.clear()
+            for gi_, g_t in enumerate(plan_g):
                 _stop_point()
                 with GPU_LOCK:
                     like_ = bool(reference_audio_path)                       # a beat like a song: the song decides, not the Mixer
                     len_r_ = (song_len_ if like_ and song_len_ else None) or (None if like_ else (_comp.user_prefs(g_t).get("rules") or {}).get("length"))   # his song length (the Mixer)
                     res_ = _composed_beat(g_t, words_, bpm_c, key_c, vb_c, max(120.0, min(300.0 if like_ else 420.0, float(duration_sec) if str(duration_sec).strip() else float(len_r_ or MAX_DUR))),   # (the Mixer goes to 5:00)
                                           n_c, ref_note + ("\nyour Mixer settings were left out: this beat follows the song" if like_ else ""),
-                                          no_fx_, follow=follow_, like=like_)
+                                          no_fx_, follow=follow_, like=like_,
+                                          after_play=(None if gi_ + 1 >= len(plan_g)
+                                                      else (lambda g_n=plan_g[gi_ + 1], l_=like_: _speed_plan_cached().get("prefetch") and _prefetch_beat(
+                                                          g_n, words_, bpm_c, key_c, vb_c,
+                                                          max(120.0, min(300.0 if l_ else 420.0, float(duration_sec) if str(duration_sec).strip()
+                                                              else float((song_len_ if l_ and song_len_ else None) or (None if l_ else (_comp.user_prefs(g_n).get("rules") or {}).get("length")) or MAX_DUR))),
+                                                          follow_, l_))))
                 ev_ = res_["ev"]
                 outs.append((f"genre: {g_t}\n" if multi_c else "") + res_["text"] + f"\nverdict: {ev_['verdict']} {ev_.get('score10', '?')}/10\n" + _critique_line(ev_))
             head_ = (f"SUCCESS\nengine: the studio's composer + real instruments (no AI audio)\n"
