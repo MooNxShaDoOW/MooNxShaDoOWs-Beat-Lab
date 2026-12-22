@@ -105,3 +105,12 @@ class RapPad(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(tmp, "Lyrics", "Trap_140BPM.json")))
         finally:
             A._paths, A.STATE["S"] = old_p, old_s
+
+
+class BuilderClicks(unittest.TestCase):
+    """22 Dec: the Change panel's 'how much' chips reused data-bm - their click handler replaced the Mood chips' one,
+    so moods stopped registering. Every data-* attribute the Create panel wires is wired once."""
+    def test_each_click_attribute_wired_once(self):
+        js = open(os.path.join(os.path.dirname(HERE), "app", "ui", "builder.js"), encoding="utf-8").read()
+        wired = re.findall(r'querySelectorAll\("\[(data-[\w-]+)\]"\)', js)
+        self.assertEqual(sorted(set(x for x in wired if wired.count(x) > 1)), [])

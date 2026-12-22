@@ -179,12 +179,12 @@ def producer(genre) -> dict:
 #   att    a softer start (s)                  stac  synth leads / stabs shorter (< 1)
 #   colour {family: (hp, lp, drive)}           the producer's EQ for that mood (applied after the genre's)
 MOODS = {
-    "dark":       dict(vel=-0.03, late=2, colour={"keys": (0, 5200, 0.0), "mallets": (0, 6000, 0.0), "strings": (0, 6000, 0.0)}),
-    "sad":        dict(vel=-0.05, late=4, att=0.006, colour={"keys": (0, 6000, 0.0)}),
+    "dark":       dict(vel=-0.03, late=2, colour={"keys": (0, 6500, 0.0), "mallets": (0, 7500, 0.0), "strings": (0, 7500, 0.0)}),
+    "sad":        dict(vel=-0.05, late=4, att=0.006, colour={"keys": (0, 7000, 0.0)}),
     "emotional":  dict(vel=-0.04, late=3, att=0.005),
-    "chill":      dict(vel=-0.04, late=4, att=0.006, colour={"keys": (0, 6500, 0.0), "guitar": (0, 6500, 0.0)}),
+    "chill":      dict(vel=-0.04, late=4, att=0.006, colour={"keys": (0, 7500, 0.0), "guitar": (0, 7500, 0.0)}),
     "smooth":     dict(vel=-0.03, late=3, att=0.005),
-    "dreamy":     dict(vel=-0.05, late=4, att=0.010, colour={"mallets": (0, 7000, 0.0), "keys": (0, 6500, 0.0)}),
+    "dreamy":     dict(vel=-0.05, late=4, att=0.010, colour={"mallets": (0, 8000, 0.0), "keys": (0, 7500, 0.0)}),
     "ambient":    dict(vel=-0.06, late=3, att=0.012),
     "melodic":    dict(vel=0.0, late=0),
     "happy":      dict(vel=0.03, late=-1),
@@ -230,3 +230,31 @@ def mood_colour(moods, fam):
             lp = min(lp, c[1]) if lp and c[1] else (c[1] or lp)
             drive = max(drive, c[2])
     return (hp, lp, drive) if (hp or lp or drive) else None
+
+
+# 22 Dec, after his v5 beats (variety 6): the critic heard "parts don't belong together" in trap / pop / r&b and lighter
+# low ends in r&b and lo-fi. Two fixes for new beats: the supporting parts sit further back (placing them by how loud they
+# sound brought sparse arps and counters UP too far), and the low cut keeps the keys' body (it was taking 100-150 Hz -
+# the warmth of a Rhodes or a guitar - not only the mud). The genre colours were too dark as well (beats measured 1-2 %
+# highs against 4-5 % on the references): they now only round off the very top.
+_LEVELS6 = {"lead": 0.0, "chords": -3.0, "counter": -8.5, "double": -12.0, "arp": -11.0, "pad": -12.5}
+_LOWCUT6 = {"lead": 110.0, "chords": 75.0, "counter": 120.0, "double": 130.0, "arp": 140.0, "pad": 90.0}
+LOWCUT6_808 = {"chords": 95.0, "pad": 110.0}                     # with an 808 the keys leave a little more room
+COLOUR_LP6 = {"drill": 7500.0, "trap": 11000.0, "plugg": 9000.0, "phonk": 8000.0, "boom bap": 8000.0, "hip hop": 9500.0,
+              "lo-fi": 5800.0, "g-funk": 9500.0, "r&b": 9000.0, "rage": 13000.0, "pop": 12000.0}
+
+
+def producer6(genre, bass_is_808=False) -> dict:
+    g = PRODUCER.get(genre) or {}
+    lv = {**_LEVELS6, **{k: v for k, v in (g.get("levels") or {}).items() if k in ("chords", "lead")}}
+    lc = {**_LOWCUT6, **(LOWCUT6_808 if bass_is_808 else {})}
+    return {"levels": lv, "lowcut": lc}
+
+
+def colour6(genre, fam):
+    """The genre colour for new beats: same high-pass and grit, a gentler top (never below the genre's own limit)."""
+    c = ((GENRE_FEEL.get(genre) or {}).get("colour") or {}).get(fam)
+    if not c:
+        return None
+    hp, lp, drive = c
+    return (hp, max(lp, COLOUR_LP6.get(genre, lp)) if lp else lp, drive)

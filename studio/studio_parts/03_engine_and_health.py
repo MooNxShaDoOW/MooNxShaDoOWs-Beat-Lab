@@ -302,7 +302,9 @@ def _write_report(mp3: str, mode: str, request: dict, chk: dict, ev: dict, kept:
         chk_small = {k: v for k, v in (chk or {}).items() if k not in ("click_times",)}
         rep = {
             "time": _stamp(), "mode": mode, "file": os.path.basename(mp3), "kept": kept,
-            "note": note.strip(), "engine": _engine_name(), "request": request,
+            "note": note.strip(), "engine": ("the studio composer + real instruments (no AI audio)" if "composed" in str(note)
+                                             or (isinstance(request, dict) and request.get("engine") == "studio composer")
+                                             else _engine_name()), "request": request,
             "generation": dict(_STAGE),
             "auto_fixes": list(_FIXES),
             "measurements": chk_small,

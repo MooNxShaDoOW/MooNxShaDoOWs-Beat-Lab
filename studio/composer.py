@@ -2201,7 +2201,10 @@ def bass_player(S, F, rh, late, loose, vc, vs):
         bar_pos = (t % S.bar_s) / S.bar_s
         v = vc + (v - 0.55) * 0.85
         v = v * rh.uniform(1 - vs, 1 + vs) * (1.08 if bar_pos < 0.03 else 1.0)
-        t2 = max(0.0, t + late * 0.6 + rh.uniform(-loose, loose) * 0.5)  # the bass stays nearer the kick than the keys
+        if getattr(S, "v6", False):                                       # v6: the bass locks with the kick
+            t2 = max(0.0, t + rh.uniform(-0.002, 0.002))
+        else:
+            t2 = max(0.0, t + late * 0.6 + rh.uniform(-loose, loose) * 0.5)  # the bass stays nearer the kick than the keys
         nx = ns[i + 1] if i + 1 < len(ns) else None
         prev = ns[i - 1] if i else None
         a = {}
@@ -3154,7 +3157,7 @@ def _active_loudness(x) -> float:
 
 def _producer_part(S, part, name, x, prod_):
     import session_player as SP_
-    P_ = SP_.producer(S.genre)
+    P_ = SP_.producer6(S.genre, S.inst.get("bass") == "808") if getattr(S, "v6", False) else SP_.producer(S.genre)
     if float(np.max(np.abs(x))) < 1e-7:
         return x
     fam_ = SP_.family(name)
@@ -3354,7 +3357,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
             _place(mel[part], y, t + rng.uniform(-0.004, 0.004) if part != "chords" else t, pans[part])
         if getattr(S, "human", False):                                        # the genre's colour for this kind of instrument
             import session_player as SP_
-            col_ = (SP_.feel(S.genre).get("colour") or {}).get(SP_.family(name))
+            col_ = (SP_.colour6(S.genre, SP_.family(name)) if getattr(S, "v6", False)
+                    else (SP_.feel(S.genre).get("colour") or {}).get(SP_.family(name)))
             if col_:
                 mel[part] = _colour(mel[part], *col_)
             if getattr(S, "v6", False) and getattr(S, "moods", None):

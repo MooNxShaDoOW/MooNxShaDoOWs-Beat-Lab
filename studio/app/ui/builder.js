@@ -173,7 +173,7 @@ function drawBuilder() {
     : `<div class="b-f"><label>${t("A new version")}</label><div class="chips">${QUICK.map(([v, l]) => `<button class="chip ${B.changes.includes(v) ? "on" : ""}" data-bc="${v}">${t(l)}</button>`).join("")}</div></div>
        <div class="b-f"><label>${t("Or change something")}</label><div class="chips">${CHANGES.map(([v, l]) => `<button class="chip ${B.changes.includes(v) ? "on" : ""}" data-bc="${v}">${t(l)}</button>`).join("")}</div></div>
        ${B.changes.some(c => CHANGES.some(x => x[0] === c)) ? `<div class="b-f"><label>${t("How much?")}</label><div class="b-amts">${B.changes.filter(c => CHANGES.some(x => x[0] === c)).map(c =>
-         `<div class="b-amt"><span>${t(CHANGES.find(x => x[0] === c)[1])}</span><div class="chips">${AMTS.map(([v, l]) => `<button class="chip sm ${(B.amt[c] || "") === v ? "on" : ""}" data-bm="${esc(c)}|${v}">${t(l)}</button>`).join("")}</div></div>`).join("")}</div></div>` : ""}
+         `<div class="b-amt"><span>${t(CHANGES.find(x => x[0] === c)[1])}</span><div class="chips">${AMTS.map(([v, l]) => `<button class="chip sm ${(B.amt[c] || "") === v ? "on" : ""}" data-bamt="${esc(c)}|${v}">${t(l)}</button>`).join("")}</div></div>`).join("")}</div></div>` : ""}
        ${B.target && BEATS.some(b => b.name === B.target) ? `<p class="sub b-tip">${t("For")}: <b>${esc(niceName(changeTarget(), B.target))}</b> <button class="ghost sm" id="b-untarget">${t("Pick another beat")}</button></p>` : ""}
        <div class="b-tip b-mx"><span class="sub">${t("Want exact control (volumes, instruments, a new melody)? Use the Mixer.")}</span>${changeTarget() && changeTarget().mixer ? `<button class="ghost sm" id="b-mx">${t("Open in the Mixer")}</button>` : ""}</div>`;
   if (B.action === "check") body = `<div class="b-f"><div class="chips">${[["last", "My last beat"], ["link", "A song (link)"]].map(([v, l]) => `<button class="chip ${B.checkWhat === v ? "on" : ""}" data-bw="${v}">${t(l)}</button>`).join("")}</div></div>` + (B.checkWhat === "link" ? linkField() : "");
@@ -234,8 +234,8 @@ function wireBuilder(el) {
     if (opp) delete B.amt[opp];
     redraw();
   });
-  el.querySelectorAll("[data-bm]").forEach(b => b.onclick = () => {   // how much of one change
-    const [c, v] = b.dataset.bm.split("|"); if (v) B.amt[c] = v; else delete B.amt[c]; redraw();
+  el.querySelectorAll("[data-bamt]").forEach(b => b.onclick = () => {   // how much of one change (22 Dec: was data-bm - it took over the Mood chips' clicks)
+    const [c, v] = b.dataset.bamt.split("|"); if (v) B.amt[c] = v; else delete B.amt[c]; redraw();
   });
   const unt = el.querySelector("#b-untarget"); if (unt) unt.onclick = () => { B.target = ""; redraw(); };
   const bmx = el.querySelector("#b-mx"); if (bmx) bmx.onclick = () => { const b_ = changeTarget(); if (b_ && window.mxOpen) mxOpen(b_.name); };
