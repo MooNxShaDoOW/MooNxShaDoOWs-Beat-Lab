@@ -1505,7 +1505,7 @@ def _follow_form(layout, song_bpm, fb, duration):
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 4):
+            hooks_pick: int = None, variety: int = 5):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2182,6 +2182,63 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     return S
 
 
+DAMPED_MALLETS = ("vibraphone", "celesta", "toy_piano")        # mallet instruments with a damper pedal
+SLIDERS = ("oud", "qanun", "sitar", "koto", "balalaika", "ney", "duduk", "pan_flute")   # traditions built on slides
+TREMOLO = ("oud", "balalaika", "qanun", "banjo")                 # long notes are sustained by fast repeated picking
+
+
+def bass_player(S, F, rh, late, loose, vc, vs):
+    """22 Dec (variety 5): the bass player. A bass guitar / upright / picked bass: sits with the genre's pocket (a hair
+    behind the beat in boom bap and lo-fi), plays each note with its own weight (the first of a bar heavier), lifts his
+    finger when the next note comes (no notes blurring into the 808 range), and slides up to some notes a step or two
+    away. The 808 already glides its own way and is left alone."""
+    if S.inst.get("bass") in (None, "808") or not S.notes.get("bass"):
+        return
+    ns = sorted(S.notes["bass"], key=lambda n: n[0])
+    art, out = {}, []
+    for i, n in enumerate(ns):
+        t, m, d, v = n[0], n[1], n[2], n[3]
+        bar_pos = (t % S.bar_s) / S.bar_s
+        v = vc + (v - 0.55) * 0.85
+        v = v * rh.uniform(1 - vs, 1 + vs) * (1.08 if bar_pos < 0.03 else 1.0)
+        t2 = max(0.0, t + late * 0.6 + rh.uniform(-loose, loose) * 0.5)  # the bass stays nearer the kick than the keys
+        nx = ns[i + 1] if i + 1 < len(ns) else None
+        prev = ns[i - 1] if i else None
+        a = {}
+        if nx is not None and nx[0] - t < d + 0.4:
+            a["cut"] = max(0.06, nx[0] - t)
+        if prev is not None and 1 <= abs(prev[1] - m) <= 5 and t - prev[0] <= S.bar_s / 2 + 0.03 and rh.random() < 0.3:
+            a["glide"] = (prev[1] - m, 60)
+        if a:
+            art[round(t2, 3)] = a
+        out.append((t2, m, d, max(0.08, min(1.0, v))) + tuple(n[4:]))
+    S.notes["bass"] = out
+    S.art = dict(getattr(S, "art", None) or {})
+    S.art["bass"] = art
+    S.player = dict(getattr(S, "player", None) or {})
+    S.player["bass"] = {"slides": sum(1 for a in art.values() if "glide" in a)}
+
+
+def world_players(S, rh):
+    """22 Dec (variety 5): an oud / balalaika / qanun / banjo holds a long note the way its players do - fast repeated
+    picking (tremolo, the risha on the oud), each stroke a little softer or harder than the last."""
+    for part in ("lead", "counter"):
+        inst, notes = S.inst.get(part), S.notes.get(part) or []
+        if inst not in TREMOLO or not notes:
+            continue
+        step = S.bar_s / 16
+        out = []
+        for n in sorted(notes, key=lambda n: n[0]):
+            t, m, d, v = n[0], n[1], n[2], n[3]
+            if d >= 3 * step:
+                k = max(2, int(round(d / step)))
+                for j in range(k):
+                    out.append((t + j * step, m, step * 1.05, v * (1.0 if j == 0 else (0.72 if j % 2 else 0.82)) * rh.uniform(0.94, 1.06)))
+            else:
+                out.append(n)
+        S.notes[part] = out
+
+
 def session_player_note(S) -> str:
     """One line for the team report: how the Session Player played this beat."""
     bits = []
@@ -2204,6 +2261,14 @@ def session_player_note(S) -> str:
             _sp_family(S.inst.get(p_)) == "keys" for p_ in ("chords", "lead", "counter", "arp")) else "")
         bits.append("strings / winds / voices a few cents off like real players" if any(
             _sp_family(S.inst.get(p_)) in ("strings", "winds", "choir") for p_ in ("chords", "lead", "counter", "pad", "double", "arp")) else "")
+        if getattr(S, "v5", False):
+            pb_ = (getattr(S, "player", None) or {}).get("bass")
+            if pb_ is not None:
+                bits.append(f"bass: fingers lift at each note, {pb_['slides']} slides")
+            if any(S.inst.get(p_) in TREMOLO for p_ in ("lead", "counter")):
+                bits.append("long notes held by tremolo picking")
+            if any(S.inst.get(p_) in DAMPED_MALLETS for p_ in ("chords", "lead", "counter", "arp", "double")):
+                bits.append("vibraphone / celesta pedal follows the harmony")
         if getattr(S, "player_mode", "natural") != "natural":
             bits.append(f"human feel: {S.player_mode}")
         bits = [b_ for b_ in bits if b_]
@@ -2309,6 +2374,7 @@ def humanize(S, seed):
     rh = random.Random(((seed or 0) * 40503 + 11) & 0xFFFFFFFF)
     F = SP.feel(S.genre)
     S.v4 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 4
+    S.v5 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 5
     hum_ = (getattr(S, "feel", None) or {}).get("player") if S.v4 else None      # his Mixer: Human feel
     k_loose, k_late, k_vel = {"tight": (0.4, 0.5, 0.6), "loose": (1.8, 1.4, 1.4)}.get(hum_, (1.0, 1.0, 1.0))
     late, loose = F["late_ms"] / 1000.0 * k_late, F["loose_ms"] / 1000.0 * k_loose
@@ -2401,6 +2467,9 @@ def humanize(S, seed):
                 new.append((max(0.0, t + dt), n[1], n[2], max(0.08, min(1.0, v))) + tuple(n[4:]))
             out = new
         S.notes[part] = sorted(out, key=lambda n: n[0])
+    if getattr(S, "v5", False):
+        bass_player(S, F, rh, late, loose, vc, vs)
+        world_players(S, rh)
     guitar_lines(S, rh)
     player_art(S, F, rh)
     S.design = dict(getattr(S, "design", None) or {})
@@ -2465,6 +2534,13 @@ def player_art(S, F, rh):
             if getattr(S, "v4", False):
                 if fam in ("strings", "winds", "choir") or inst in ("ney", "duduk", "harmonica"):
                     a["tune"] = max(-6.0, min(6.0, rh.gauss(0.0, 3.0)))       # a bow / breath / voice is never exactly in tune
+                if getattr(S, "v5", False) and inst in DAMPED_MALLETS and pedal_ and part != "pad":
+                    up_ = next((c_ for c_ in pedal_ if c_ > t + d * 0.98 + 0.02), None)   # the vibraphone / celesta pedal
+                    if up_ is not None:
+                        a["cut"] = min(a.get("cut", 9e9), up_ + 0.05 - t)
+                if getattr(S, "v5", False) and inst in SLIDERS and prev is not None and part in ("lead", "counter") \
+                        and 1 <= abs(prev[1] - m) <= 2 and t - prev[0] <= beat + 0.05 and "glide" not in a and rh.random() < 0.4:
+                    a["glide"] = (prev[1] - m, 80)                            # oud / qanun / ney / duduk slide into the note
                 if fam == "keys" and pedal_:
                     up_ = next((c_ for c_ in pedal_ if c_ > t + d * 0.98 + 0.02), None)   # the pedal lifts as the harmony moves
                     if up_ is not None:
@@ -3034,6 +3110,105 @@ def own_drum_choice(S, samples_dir) -> dict:
     return out
 
 
+# 22 Dec (variety 5, MooNxShaDoOW: "the Session Player and the producer work together ... make sure the sound is balanced
+# through and through"): the producer places every part by how LOUD IT SOUNDS while it plays (not by its sample's level -
+# a held choir and a plucked bell can differ by 10 dB at the same setting), cleans the low end of every melodic part so the
+# 808 / bass owns it, and carves a little room in the other parts where the lead sings. Target levels per genre (dB, the
+# lead = 0), from session_player.PRODUCER.
+def _hp2(x, fc):
+    """A 12 dB/octave high-pass (Butterworth biquad) - a real low cut; one-pole fallback without scipy."""
+    try:
+        from scipy.signal import lfilter
+        w0 = 2 * np.pi * fc / SR
+        al = np.sin(w0) / (2 * 0.7071)
+        c = np.cos(w0)
+        b = np.array([(1 + c) / 2, -(1 + c), (1 + c) / 2])
+        a = np.array([1 + al, -2 * c, 1 - al])
+        return lfilter(b / a[0], a / a[0], x, axis=0).astype(np.float32)
+    except Exception:
+        h_ = x - _onepole(x, fc)                                              # two first-order high-passes = 12 dB/octave
+        return (h_ - _onepole(h_, fc)).astype(np.float32)
+
+
+def _active_loudness(x) -> float:
+    """dB of a part WHILE it plays: the low end (< ~180 Hz) left out (it says little about how loud a melody sounds),
+    and only the 100 ms frames where it actually sounds."""
+    if x is None or not len(x):
+        return -120.0
+    y = x - _onepole(_onepole(x, 180.0), 220.0)
+    m = y.mean(axis=1) if y.ndim == 2 else y
+    w = int(0.1 * SR)
+    nfr = len(m) // w
+    if nfr < 1:
+        return -120.0
+    fr = np.sqrt(np.mean(m[: nfr * w].reshape(nfr, w) ** 2, axis=1)) + 1e-12
+    top = float(fr.max())
+    act = fr[fr > top * 0.03]                                                 # within ~30 dB of its loudest moment
+    return float(20 * np.log10(np.sqrt(np.mean(act ** 2)) + 1e-12)) if len(act) else -120.0
+
+
+def _producer_part(S, part, name, x, prod_):
+    import session_player as SP_
+    P_ = SP_.producer(S.genre)
+    if float(np.max(np.abs(x))) < 1e-7:
+        return x
+    fam_ = SP_.family(name)
+    lc_ = P_["lowcut"].get(part, 120.0)
+    if name in ("tuba", "bass_bowed") or fam_ == "":
+        lc_ = 40.0
+    if lc_:
+        x = _hp2(x, lc_)                                                     # the 808 / bass owns the low end
+        prod_["lowcut"][part] = int(lc_)
+    lo_ = _active_loudness(x)
+    want_ = P_["levels"].get(part, -8.0) - 20.0                               # (the whole melody is set against the drums later)
+    g_ = 10 ** (max(-24.0, min(24.0, want_ - lo_)) / 20.0)
+    prod_["levels"][part] = P_["levels"].get(part, -8.0)
+    return (x * g_).astype(np.float32)
+
+
+def _producer_carve(S, mel, prod_):
+    """Where the lead's notes sit (its strongest band, 300 Hz - 4 kHz), chords / double / pad / counter dip ~2.5 dB
+    (a broad bell) - the lead reads clearly without anyone turning it up."""
+    lead = mel.get("lead")
+    if lead is None or float(np.max(np.abs(lead))) < 1e-7:
+        return
+    try:
+        from scipy.signal import lfilter
+        m = lead.mean(axis=1)[: SR * 60]
+        F = np.abs(np.fft.rfft(m * np.hanning(len(m)))) ** 2
+        f = np.fft.rfftfreq(len(m), 1 / SR)
+        bands = np.geomspace(300, 4000, 13)
+        e = [F[(f >= a) & (f < b)].sum() for a, b in zip(bands[:-1], bands[1:])]
+        k = int(np.argmax(e))
+        fc = float(np.sqrt(bands[k] * bands[k + 1]))
+        A, Q = 10 ** (-2.5 / 40), 0.9
+        w0 = 2 * np.pi * fc / SR
+        al = np.sin(w0) / (2 * Q)
+        b = np.array([1 + al * A, -2 * np.cos(w0), 1 - al * A])
+        a = np.array([1 + al / A, -2 * np.cos(w0), 1 - al / A])
+        for p_ in ("chords", "double", "pad", "counter"):
+            if p_ in mel and float(np.max(np.abs(mel[p_]))) > 1e-7:
+                mel[p_] = lfilter(b / a[0], a / a[0], mel[p_], axis=0).astype(np.float32)
+        prod_["carve"] = round(fc)
+    except Exception:
+        pass
+
+
+def producer_note(S) -> str:
+    """One line for the report: how the producer balanced the parts with the Session Player (variety 5)."""
+    pm = getattr(S, "producer_mix", None) or {}
+    if not pm.get("levels"):
+        return ""
+    lv = ", ".join(f"{p_} {v_:+g} dB" if v_ else f"{p_} on top" for p_, v_ in sorted(pm["levels"].items(), key=lambda kv: -kv[1]))
+    lc = sorted(set(pm.get("lowcut", {}).values()))
+    out = f"Producer: placed every part by how loud it sounds while it plays ({lv})"
+    if lc:
+        out += f"; melodies low-cut at {lc[0]}{'' if lc[0] == lc[-1] else '-' + str(lc[-1])} Hz so the {'808' if S.inst.get('bass') == '808' else 'bass'} owns the low end"
+    if pm.get("carve"):
+        out += f"; chords / pad / counter step aside 2.5 dB at {pm['carve']} Hz where the lead sings"
+    return out
+
+
 def _sp_family(x) -> str:
     try:
         import session_player as SP_
@@ -3124,6 +3299,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
     pans = {"chords": 0.0, "lead": 0.05, "counter": max(-0.8, min(0.8, -0.35 * sd_)), "pad": 0.0,
             "double": max(-0.8, min(0.8, 0.3 * sd_)), "arp": max(-0.8, min(0.8, -0.25 * sd_))}
     U_ = mix_gains(S)                                                         # the user's mixer (1.0 = ours)
+    prod_ = {"levels": {}, "lowcut": {}, "carve": None}                       # what the producer did (the report)
     e_mel, e_drm = {}, [0.0, 0.0]                                             # part energies: his changes survive the balance
     drum_edit_ = any(U_.get(k_, 1.0) != 1.0 for k_ in ("kick", "snare", "hats", "perc", "crash"))
     for part, notes in S.notes.items():
@@ -3177,10 +3353,16 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
             r0_ = float(np.sqrt(np.mean(mel[part] ** 2))) + 1e-9
             mel[part] = _onepole(_onepole(mel[part], fc_, "lp"), fc_ * 1.3, "lp").astype(np.float32)
             mel[part] *= min(1.6, r0_ / (float(np.sqrt(np.mean(mel[part] ** 2))) + 1e-9))   # same level, new colour
-        mel[part] *= 10 ** (mix_db[part] / 20.0)
+        if getattr(S, "v5", False) and not getattr(S, "featured", None):
+            mel[part] = _producer_part(S, part, name, mel[part], prod_)       # the producer sets each part where it belongs
+        else:
+            mel[part] *= 10 ** (mix_db[part] / 20.0)
         e_mel[part] = float(np.mean(mel[part] ** 2))
         if U_.get(part, 1.0) != 1.0:
             mel[part] *= U_[part]
+    if getattr(S, "v5", False) and not getattr(S, "featured", None):
+        _producer_carve(S, mel, prod_)                                       # room for the lead: the others step aside in its band
+        S.producer_mix = prod_
     # ---- bass / 808
     if S.inst["bass"] == "808":
         flav = (variant or {}).get("808") or "warm"
@@ -3219,8 +3401,13 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
     else:
         inst = INS.get(S.inst["bass"], samples_dir, ffmpeg)
         if inst is not None:
+            bart_ = (getattr(S, "art", None) or {}).get("bass") or {}
             for t, m, d, v, _ in S.notes["bass"]:
-                _place(bass, inst.render(m, v, d, rng), t)
+                yb_ = inst.render(m, v, d, rng)
+                a_ = bart_.get(round(t, 3)) if bart_ else None
+                if a_ and yb_ is not None:
+                    yb_ = _articulate(yb_, a_)
+                _place(bass, yb_, t)
             used["bass"] = S.inst["bass"]
         # a clean sine SUB under the bass guitar / upright / moog (their samples carry little below 120 Hz - the
         # references' low end comes from here): follows every note, an octave down when the note sits above ~110 Hz

@@ -141,3 +141,34 @@ def why(genre, families=()) -> list:
     for f in families:
         out += SOURCES.get({"short_strings": "strings", "organ": "keys", "glide_lead": "g-funk"}.get(f, f), [])
     return list(dict.fromkeys(out))
+
+
+# ---- the producer's side (22 Dec, variety 5): where each part SITS in each genre, by how loud it sounds while it plays
+#   levels  dB against the lead (0) - what carries the genre is on top: drill / trap / plugg / phonk melodies lead,
+#           lo-fi / r&b / boom bap keys (the loop) carry the beat, g-funk's whistle rides over warm keys
+#   lowcut  Hz per part: under it belongs to the 808 / bass and the kick (a melodic part there only muddies them)
+PRODUCER_SOURCES = [
+    "https://www.audeobox.com/learn/fl-studio/how-to-make-drill-beats-in-fl-studio/ (the melody leaves the low end to the 808)",
+    "https://www.soundonsound.com/techniques/better-midi-pianos (balance and velocity before any EQ)",
+    "https://blog.native-instruments.com/how-to-make-lofi-music/ (keys first; everything fits around them)",
+]
+_LEVELS = {"lead": 0.0, "chords": -3.0, "counter": -6.0, "double": -9.0, "arp": -8.0, "pad": -10.0}
+_LOWCUT = {"lead": 150.0, "chords": 120.0, "counter": 160.0, "double": 180.0, "arp": 200.0, "pad": 150.0}
+PRODUCER = {
+    "drill":    dict(levels={"chords": -2.0, "pad": -11.0}),
+    "trap":     dict(levels={"chords": -2.5}),
+    "plugg":    dict(levels={"pad": -8.5, "arp": -7.0}),
+    "rage":     dict(levels={"pad": -7.0, "chords": -2.0, "counter": -4.5}),
+    "phonk":    dict(levels={"counter": -4.0, "chords": -4.0}),
+    "boom bap": dict(levels={"chords": 0.0, "lead": -1.0}, lowcut={"chords": 100.0}),
+    "hip hop":  dict(levels={"chords": -1.0}),
+    "lo-fi":    dict(levels={"chords": 0.0, "lead": -2.0, "pad": -8.0}, lowcut={"chords": 100.0}),
+    "g-funk":   dict(levels={"chords": -2.0, "pad": -8.0}),
+    "r&b":      dict(levels={"chords": -1.0, "pad": -8.0}, lowcut={"chords": 100.0}),
+    "pop":      dict(levels={"chords": -2.0}),
+}
+
+
+def producer(genre) -> dict:
+    g = PRODUCER.get(genre) or {}
+    return {"levels": {**_LEVELS, **(g.get("levels") or {})}, "lowcut": {**_LOWCUT, **(g.get("lowcut") or {})}}

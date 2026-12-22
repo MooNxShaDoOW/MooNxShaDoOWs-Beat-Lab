@@ -101,6 +101,9 @@ def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm
     if getattr(S, "aim_note", ""):
         m_.append(S.aim_note)
     step("Engineer", "; ".join(m_))
+    pn_ = _comp.producer_note(S) if hasattr(_comp, "producer_note") else ""
+    if pn_:
+        step("Producer", pn_.replace("Producer: ", "", 1))
     if fx_:
         step("DJ", "added " + ", ".join(fx_))
     if tag_note:
@@ -333,6 +336,8 @@ def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: 
             lines.append(project["note"])
         if getattr(S, "aim_note", ""):
             lines.append(S.aim_note)   # the mix balance moved toward the genre's reference songs
+        if hasattr(_comp, "producer_note") and _comp.producer_note(S):
+            lines.append(_comp.producer_note(S))   # how the producer balanced the parts (variety 5)
         if _STAGE.get("auditions"):
             au = _STAGE["auditions"]
             lines.append(f"auditioned {au['n']} compositions, kept #{au['kept']} (critic {', '.join(str(x) for x in au['scores'])})")

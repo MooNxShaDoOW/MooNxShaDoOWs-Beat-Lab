@@ -87,7 +87,7 @@ class InstrumentVariety(unittest.TestCase):
     def test_old_beats_replay_exactly(self):
         """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
         S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
-        self.assertEqual(S.replay["variety"], 4)
+        self.assertEqual(S.replay["variety"], 5)
         src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('variety=rp.get("variety", 1)', src)
         a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)
@@ -427,3 +427,76 @@ class SessionPlayerV4(unittest.TestCase):
         self.assertIsNotNone(r)
         self.assertTrue(np.isfinite(r).all() and 0 < float(np.abs(r).max()) < 2.0)
         self.assertEqual(inst.layers, 1)
+
+
+class ProducerAndPlayerV5(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "the Session Player and the producer work together ... natural, high quality ... balanced
+    through and through"). Variety 5 = new beats; variety 4 beats re-play exactly."""
+    AV = InstrumentVariety.AV
+    FH = {"all1": [], "g3": [], "seen": []}
+
+    def beat(self, g, seed=3, variety=5, **kw):
+        return C.compose(g, seed=seed, duration=120.0, available=self.AV, recent=[], form_hist=self.FH, variety=variety,
+                         prefs=kw.pop("prefs", {}), **kw)
+
+    def test_variety_4_beats_replay_exactly(self):
+        import importlib.util
+        ref = "/tmp/oldc/composer_v4ref.py"
+        if not os.path.exists(ref):
+            self.skipTest("no reference composer")
+        spec = importlib.util.spec_from_file_location("composer_v4ref", ref)
+        old = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(old)
+        old.HISTORY_FILE = C.HISTORY_FILE
+        for g in ("boom bap", "r&b", "drill"):
+            a = self.beat(g, seed=21, variety=4)
+            b = old.compose(g, seed=21, duration=120.0, available=self.AV, recent=[], form_hist=old_fh(), variety=4, prefs={})
+            self.assertEqual((a.inst, a.notes, a.art), (b.inst, b.notes, b.art))
+
+    def test_parts_sit_where_the_producer_wants_them(self):
+        import numpy as np
+        S = self.beat("trap", seed=4)
+        t = np.arange(C.SR * 8) / C.SR
+        held = np.repeat((0.5 * np.sin(2 * np.pi * 330 * t))[:, None], 2, 1).astype(np.float32)        # a loud held sound
+        pl = np.zeros_like(held)
+        for k in range(8):                                                                              # a quiet sparse pluck
+            i = k * C.SR
+            seg = (0.05 * np.sin(2 * np.pi * 660 * t[:C.SR // 4]) * np.exp(-t[:C.SR // 4] * 8))
+            pl[i:i + len(seg)] += seg[:, None]
+        prod = {"levels": {}, "lowcut": {}, "carve": None}
+        a = C._producer_part(S, "lead", "piano", pl, prod)
+        b = C._producer_part(S, "pad", "synth_pad", held, prod)
+        want = SP.producer("trap")["levels"]
+        self.assertAlmostEqual(C._active_loudness(a) - C._active_loudness(b), want["lead"] - want["pad"], delta=1.5)
+
+    def test_low_end_belongs_to_the_bass(self):
+        import numpy as np
+        S = self.beat("drill", seed=4)
+        t = np.arange(C.SR * 4) / C.SR
+        x = np.repeat((0.3 * np.sin(2 * np.pi * 50 * t) + 0.3 * np.sin(2 * np.pi * 800 * t))[:, None], 2, 1).astype(np.float32)
+        y = C._producer_part(S, "chords", "piano", x, {"levels": {}, "lowcut": {}, "carve": None})
+        F = np.abs(np.fft.rfft(y[:, 0])); f = np.fft.rfftfreq(len(y), 1 / C.SR)
+        lo, hi = F[(f > 45) & (f < 55)].max(), F[(f > 790) & (f < 810)].max()
+        self.assertLess(20 * np.log10(lo / hi), -12.0)
+
+    def test_bass_player(self):
+        S = self.beat("boom bap", seed=6)
+        if S.inst["bass"] == "808":
+            self.skipTest("808")
+        art = S.art.get("bass") or {}
+        self.assertTrue(art and any("cut" in a for a in art.values()))
+        self.assertIn("bass: fingers lift", next(c[1] for c in S.checks if c[1].startswith("Session Player")))
+
+    def test_oud_tremolo_and_slides(self):
+        S = self.beat("hip hop", seed=6, prefs={"inst": {"lead": {"oud": 100}}})
+        if S.inst["lead"] != "oud":
+            self.skipTest("no oud lead")
+        ns = sorted(S.notes["lead"])
+        reps = sum(1 for a, b in zip(ns, ns[1:]) if a[1] == b[1] and abs((b[0] - a[0]) - S.bar_s / 16) < 0.02)
+        self.assertGreater(reps, 5)
+
+    def test_articulated_bass_renders(self):
+        import numpy as np
+        y = (np.sin(np.arange(C.SR) * 0.01)[:, None].repeat(2, 1) * 0.3).astype(np.float32)
+        z = C._articulate(y, {"glide": (2.0, 60), "cut": 0.3})
+        self.assertTrue(np.isfinite(z).all() and len(z) < len(y))
