@@ -323,8 +323,8 @@ GROOVE
   Boom bap / lo-fi: snare on 2 and 4, swung hats, bass guitar, dusty and warm. R&B: 7th/9th chords, soft kit, space.
 WHAT NOT TO MAKE
 - No random new drum pattern every bar; no notes that rub against the chord on strong beats; no key changes mid-beat.
-- Never a bare beat: hooks carry 5-6 melodic layers (lead, counter-melody, chords doubled by a second instrument,
-  pad, arp/pluck), verses 3-4; the layers that stay in verses sit out of the vocal range.
+- No fixed layer count (22 Dec, his call): each beat gets its own density - from sparse (a riff, drums and bass) to
+  lush (5-6 layers in the hook) - hooks always fuller than verses; the layers in verses sit out of the vocal range.
 - No 808 hitting between kicks in a way that fights them; no silence longer than 2 beats except the planned pre-hook drop.
 - No identical 16-bar blocks; no 30-second outros; no intro longer than ~15 s before something happens."""
 
@@ -1513,7 +1513,7 @@ def _follow_form(layout, song_bpm, fb, duration):
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 10):
+            hooks_pick: int = None, variety: int = 11):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -1577,6 +1577,15 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         minor = scale_name not in ("major", "mixolydian")
     FW_ = follow if (follow and not plan) else {}
     follow_lift_ = bool(FW_.get("layout")) and variety >= 10
+    dens_ = None
+    if variety >= 11 and not plan:   # 22 Dec (MooNxShaDoOW: "break that rule in each mode its redundant make the team play
+        # with each beat"): no fixed 5-in-the-hook / 3-in-a-verse - every beat gets its own arrangement density, from sparse
+        # (a riff, drums and bass) to lush; its own dice, so the rest of the beat's draws stay as they were
+        rng_dn = random.Random(((seed or 0) * 7919 + 13 + int(alt or 0)) & 0xFFFFFFFF)
+        dens_ = rng_dn.choice((("sparse", {"hook": 3, "verse": 1}), ("light", {"hook": 3, "verse": 2}),
+                               ("medium", {"hook": 4, "verse": 2}), ("full", {"hook": 5, "verse": 3}),
+                               ("lush", {"hook": 6, "verse": 4})))
+        S.density = dens_[0]
     if FW_.get("prog"):   # the song's chords were read in its plain minor / major: played in the same scale
         scale_name = "minor" if minor else "major"
     S.scale_name, S.tonic = scale_name, tonic
@@ -1951,13 +1960,13 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                 L.update(lead=True, drums=(1 if in_sec < nb // 2 else 0), bass=in_sec < nb // 2)
             # the LAYERS (genre_dna "layers"): how many melodic instruments play here - hooks full, verses lighter but
             # never bare (MooNxShaDoOW: never a beat with only 2 instruments), verse 2 one more than verse 1
-            lay_ = D.get("layers") or {"hook": 5, "verse": 3}
+            lay_ = (dens_[1] if dens_ else None) or D.get("layers") or {"hook": 5, "verse": 3}
             want_ = {"hook": lay_["hook"], "verse": lay_["verse"] - (1 if n_rep == 1 and phrase == 0 and n_phr > 1 else 0) + (1 if n_rep >= 2 and phrase >= 1 else 0),   # (a one-phrase verse: all of them)
                      "intro": 3, "bridge": 3, "outro": 3}[kind]
             if follow_lift_ and kind == "verse":                              # 22 Dec (variety 10): a beat that follows a
-                want_ = max(3, want_ - 1)                                     # song's layout - verses one layer lighter so
+                want_ = max(1 if dens_ else 3, want_ - 1)                     # song's layout - verses one layer lighter so
                                                                               # its hooks lift like a normal beat's (+0.4 dB);
-                                                                              # never under 3 (his 'rich' rule: 3 in a verse)
+                                                                              # (variety 11: the team's own density, no floor of 3)
             order_ = {"hook": ["chords", "lead", "pad", "double", "counter", "arp"],
                       "verse": ["chords", "double" if g != "drill" else "pad", "arp", "pad" if g != "drill" else "double", "lead", "counter"],
                       "intro": ["lead", "chords", "pad", "double"], "bridge": ["chords", "pad", "lead", "arp"],
@@ -1966,7 +1975,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                 # 2-hook beats: the long verses keep moving - the layers under the voice rotate every 8 bars
                 k_ = (phrase // 2 + n_rep) % (len(order_) - 1)
                 order_ = order_[:1] + order_[1:][k_:] + order_[1:][:k_]
-            on_ = [x for x in order_ if S.inst.get(x)][:max(2, want_)]
+            on_ = [x for x in order_ if S.inst.get(x)][:max(1 if dens_ else 2, want_)]
             sig_on_ = bool(plan) and sig_lead(S, D)
             if sig_on_ and kind in ("verse", "bridge", "outro") and "lead" not in on_:
                 on_.append("lead")   # 19 Dec: a remix's SIGNATURE lead (the g-funk whistle) IS the genre - it was missing in 16 of 30 sections
@@ -2788,6 +2797,9 @@ def producer_review(S):
         else:
             line_ = f"featured: {', '.join(nm_(S.featured))}; extras: {', '.join(nm_(S.extras)) or 'none'}"
         out.append((h1n >= 2 and v1n >= 1, f"{line_} ({h1n} part(s) in the hook, {v1n} in verse 1, + the song's own drums and bass)"))
+    elif getattr(S, "density", None):                                         # 22 Dec (variety 11): the team's own density
+        out.append((h1n >= 1 or v1n >= 1, f"layers: {h1n} melodic instrument(s) in the hook, {v1n} in verse 1 - the team's "
+                                          f"'{S.density}' arrangement for this beat (+ drums and bass)"))
     elif not any(n_.startswith("hook") for n_, _, _ in S.sections):           # his rule: no hook at all
         out.append((v1n >= min(3, lay_["verse"]), f"rich: {v1n} melodic instruments in verse 1, no hook (your rule)"))
     else:

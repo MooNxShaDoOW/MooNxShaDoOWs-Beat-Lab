@@ -145,6 +145,26 @@ def _cached_split(audio_path: str) -> dict:
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+
+def _song_instrumental(audio_path: str) -> str:
+    """The linked song without its vocals (Demucs drums + bass + melodic parts summed), cached next to its stems -
+    what a 'beat like a song' is compared with (22 Dec)."""
+    st_ = _cached_split(audio_path)
+    out_ = os.path.join(os.path.dirname(st_["drums"]), "no_vocals.wav")
+    if os.path.exists(out_):
+        return out_
+    parts_ = [sf.read(st_[k], dtype="float32", always_2d=True) for k in ("drums", "bass", "harmony_all")]
+    sr_ = parts_[0][1]
+    n_ = min(len(y_) for y_, _ in parts_)
+    ch_ = max(y_.shape[1] for y_, _ in parts_)
+    mix_ = np.zeros((n_, ch_), dtype=np.float32)
+    for y_, _ in parts_:
+        mix_ += y_[:n_] if y_.shape[1] == ch_ else np.repeat(y_[:n_, :1], ch_, axis=1)
+    pk_ = float(np.max(np.abs(mix_))) or 1.0
+    sf.write(out_ + ".tmp.wav", mix_ / max(1.0, pk_ / 0.98), sr_, subtype="FLOAT")
+    os.replace(out_ + ".tmp.wav", out_)
+    return out_
+
 VOX_BLEED_ALPHA = 0.35   # how hard the leftover-music cleanup pushes (0 = off); higher = cleaner but thinner vocal
 VOX_ALPHAS = ((0.2, 0.2), (0.35, 0.2), (0.6, 0.2), (1.0, 0.15), (1.6, 0.1), (2.5, 0.06))   # (strength, floor), gentle -> firm
 VOX_LEAK_TARGET = -40.0  # dB of music left where nobody sings: clean enough, stop there

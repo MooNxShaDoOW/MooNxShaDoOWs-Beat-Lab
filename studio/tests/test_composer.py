@@ -36,6 +36,21 @@ class Composer(unittest.TestCase):
         self.assertEqual(problems[:10], [])
 
 
+
+class TeamDensityV11(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "break that rule in each mode its redundant make the team play with each beat")."""
+    def test_density_varies_and_old_beats_keep_theirs(self):
+        seen = set()
+        for sd in range(1, 40):
+            S = C.compose("trap", 140, "Am", sd, "", None, 150.0)
+            seen.add(S.density)
+        self.assertGreaterEqual(len(seen), 4)
+        S10 = C.compose("trap", 140, "Am", 5, "", None, 150.0, variety=10)
+        self.assertFalse(getattr(S10, "density", None))
+        S11 = C.compose("trap", 140, "Am", 5, "", None, 150.0)
+        rv_ = C.producer_review(S11)
+        self.assertTrue(any("the team" in t and ok for ok, t in rv_), rv_)
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -87,7 +102,7 @@ class InstrumentVariety(unittest.TestCase):
     def test_old_beats_replay_exactly(self):
         """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
         S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
-        self.assertEqual(S.replay["variety"], 10)
+        self.assertEqual(S.replay["variety"], 11)
         src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('variety=rp.get("variety", 1)', src)
         a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)

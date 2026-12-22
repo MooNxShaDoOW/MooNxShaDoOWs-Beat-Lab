@@ -748,6 +748,16 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
     team = _team_avg(ev)
     grade = 0.5 * sc + 0.5 * team
     why = []
+    sm_ = _STAGE.get("song_match") if mode == "beat" else None
+    if sm_:   # 22 Dec (MooNxShaDoOW: "a song like should be judged by how similar to the real deal it is"): half the grade
+        grade = 0.5 * float(sm_["score"]) + 0.25 * sc + 0.25 * team
+        ok_ = sm_["score"] >= 5.0
+        out["lines"].append(f"{'OK    ' if ok_ else 'MISSED'} Head of Quality - sounds like the linked song: {sm_['score']:g}/10 "
+                            f"(closeness {sm_['sim']:.2f}" + (f", a typical {sm_['genre']} song {sm_['base']:.2f}" if sm_.get("base") is not None else "")
+                            + ") - half of the grade")
+        if not ok_:
+            why.append(("song", f"doesn't sound like the linked song yet ({sm_['score']:g}/10 - less like it than a typical "
+                                 f"{sm_['genre']} song)"))
     aes_b = None
     if _aes_ready():   # the second ear (Meta Audiobox Aesthetics) - an independent quality rating
         try:

@@ -113,5 +113,39 @@ class SongInstruments(unittest.TestCase):
         self.assertIn("if song_src_ and not _comp.asked_instruments(words_):", src)
 
 
+@unittest.skipIf(S is None, "studio not importable here")
+class SongMatchJudge(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "a song like should be judged by how similar to the real deal it is")."""
+    def test_wired(self):
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        b = open(os.path.join(here, "studio_parts", "07_beats.py"), encoding="utf-8").read()
+        t = open(os.path.join(here, "studio_parts", "05_team_listening.py"), encoding="utf-8").read()
+        self.assertIn("song_ref=song_ref_ if like_ else None", b)
+        self.assertIn('_STAGE["song_match"] = {', b)
+        self.assertIn("grade = 0.5 * float(sm_[\"score\"]) + 0.25 * sc + 0.25 * team", t)
+
+    def test_instrumental_sums_the_stems(self):
+        import tempfile
+        import numpy as np
+        try:
+            import soundfile as sf
+            d = tempfile.mkdtemp()
+            for k, v in (("drums", 0.1), ("bass", 0.2), ("harmony_all", 0.3), ("vocals", 0.9)):
+                sf.write(os.path.join(d, k + ".wav"), np.full((1000, 2), v, dtype=np.float32), 44100, subtype="FLOAT")
+            y0 = sf.read(os.path.join(d, "drums.wav"))[0]
+        except Exception:
+            self.skipTest("no audio writing here")
+        if not len(y0):
+            self.skipTest("no audio reading here")
+        old = S._cached_split
+        S._cached_split = lambda p: {k: os.path.join(d, k + ".wav") for k in ("drums", "bass", "harmony_all", "vocals")}
+        try:
+            out = S._song_instrumental("x")
+        finally:
+            S._cached_split = old
+        y, _ = sf.read(out, dtype="float32")
+        self.assertAlmostEqual(float(y[0, 0]), 0.6, places=3)   # drums + bass + melody, no vocals
+
+
 if __name__ == "__main__":
     unittest.main()

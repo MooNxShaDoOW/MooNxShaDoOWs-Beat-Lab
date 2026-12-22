@@ -220,7 +220,7 @@ def _composed_beat(*a, **kw) -> dict:
 
 def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: float, n_aud: int = COMPOSE_AUDITIONS,
                    ref_note: str = "", no_fx: bool = False, project: dict = None, follow: dict = None, like: bool = False,
-                   after_play=None) -> dict:
+                   after_play=None, song_ref: str = None) -> dict:
     """THE STUDIO COMPOSES AND PLAYS (no AI audio): the composer writes the beat, the real instruments play it, the
     signature kit + 808 variant drive it, then the studio's own mastering, check and critique finish it. ~1 minute."""
     import soundfile as _sf_
@@ -278,7 +278,17 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         cands = []
         hooks_pick = early_["hooks_pick"] if early_ is not None else random.choice((2, 3))   # 20 Dec: 2 or 3 hooks decided once -
         takes_ = []                                                           # every take shares it (the critic picks the better
-        for i in range(max(1, int(n_aud))):                                   # take, never the hook count)
+        song_emb_ = None                                                      # take, never the hook count)
+        if like and song_ref and _cr is not None and not project:
+            # 22 Dec (MooNxShaDoOW: "a song like should be judged by how similar to the real deal it is"): the takes are
+            # compared with the linked song's own instrumental (its vocals removed), and the closest one is kept
+            try:
+                song_emb_ = _cr.embed_audio(song_ref, FFMPEG)
+            except Exception as e:
+                _warn(f"the linked song couldn't be listened to for the comparison ({str(e)[-60:]})")
+            if song_emb_ is not None:
+                n_aud = max(int(n_aud), 3)                                    # more takes to choose the closest from
+        for i in range(max(1, int(n_aud))):
             _stop_point()
             if project:
                 S, seed_ = project["S"], project["S"].seed
@@ -312,20 +322,49 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 _sf_.write(p_, out[k_], 44100, subtype="FLOAT")
                 stems[key_] = p_
             sc = None
-            if _cr is not None and n_aud > 1:
+            sim_ = None
+            if song_emb_ is not None:
+                try:
+                    e_ = np.asarray(_cr.embed_audio(raw, FFMPEG), dtype=np.float64)
+                    b_ = np.asarray(song_emb_, dtype=np.float64)
+                    sim_ = float(e_ @ b_ / ((np.linalg.norm(e_) * np.linalg.norm(b_)) + 1e-9))
+                except Exception as e:
+                    _warn(f"a take couldn't be compared with the song ({str(e)[-60:]})")
+            if sim_ is not None:
+                sc = sim_
+            elif _cr is not None and n_aud > 1:
                 try:
                     sc = _cr.audition_score(raw, None, FFMPEG, detail=True, anchors=_example_anchors().get(g) or [],
                                             instruments=[v for v in out["used"].values()], avoid=[], composed=True)
                 except Exception as e:
                     _warn(f"critic skipped a composed take ({str(e)[-60:]})")
             cands.append({"score": (sc[0] if isinstance(sc, tuple) else sc), "S": S, "used": out["used"], "raw": raw, "stems": stems,
-                          "seed": seed_, "var": var_i})
+                          "seed": seed_, "var": var_i, "song_sim": sim_})
         best = max(cands, key=lambda c: c["score"] if c["score"] is not None else -1e9)
         var = best.get("var") or var
         _SLIB["variant"] = var
         if len(cands) > 1:
             _STAGE["auditions"] = {"n": len(cands), "scores": [round(c["score"], 3) if c["score"] is not None else 0.0 for c in cands],
                                    "kept": cands.index(best) + 1}
+        if best.get("song_sim") is not None:
+            sims_ = [c_["song_sim"] for c_ in cands if c_.get("song_sim") is not None]
+            base_ = None
+            try:   # how close a typical song of this genre is to the linked song (his examples + the genre library)
+                b_ = np.asarray(song_emb_, dtype=np.float64)
+                b_ = b_ / (np.linalg.norm(b_) + 1e-9)
+                an_ = [np.asarray(a_, dtype=np.float64) for a_ in (_example_anchors().get(g) or [])]
+                an_ = [float(a_ @ b_ / (np.linalg.norm(a_) + 1e-9)) for a_ in an_ if a_.shape == b_.shape]
+                base_ = float(np.median(an_)) if an_ else None
+            except Exception:
+                base_ = None
+            sim_b = best["song_sim"]
+            base_u = base_ if base_ is not None else 0.6
+            match_ = float(np.clip(5.0 + 5.0 * (sim_b - base_u) / max(0.05, 1.0 - base_u), 0.0, 10.0))
+            _STAGE["song_match"] = {"score": round(match_, 1), "sim": round(sim_b, 3), "base": None if base_ is None else round(base_, 3),
+                                    "takes": [round(x_, 3) for x_ in sims_], "kept": cands.index(best) + 1, "genre": g}
+            ref_note = (f"sounds like the linked song: {match_:.1f}/10 (closeness {sim_b:.2f}"
+                        + (f"; a typical {g} song: {base_:.2f}" if base_ is not None else "")
+                        + f"; the closest of {len(sims_)} takes: " + ", ".join(f"{x_:.2f}" for x_ in sims_) + ")\n" + (ref_note or ""))
         _tmark("compose + play")
         _stop_point()
         S, raw = best["S"], best["raw"]
@@ -688,6 +727,12 @@ def generate_Instrumental_Track(
             n_c = 1 if re.search(r"quick|fast|none|no\b|off", a_txt) else (max(1, min(4, int(float(a_txt)))) if re.match(r"^\d", a_txt) else COMPOSE_AUDITIONS)
             no_fx_ = bool(re.search(r"^(false|0|no|off|none)$|\bno\b|without|plain|clean", str(dj_fx).strip().lower()))
             words_ = f"{tags_str} {' '.join(map(str, instruments)) if isinstance(instruments, list) else instruments}"
+            song_ref_ = None
+            if song_src_:   # the linked song without its vocals: what the beat is compared with
+                try:
+                    song_ref_ = _song_instrumental(song_src_)
+                except Exception as e:
+                    _warn(f"the song's instrumental couldn't be made for the comparison ({str(e)[-60:]})")
             if song_src_ and not _comp.asked_instruments(words_):   # his named instruments win
                 try:   # a beat like a song: the song's own kinds of instruments (read about + heard), on the studio's sounds
                     s_ins_, s_how_ = _song_instruments(song_src_, genre=comp_g or "")
@@ -706,7 +751,7 @@ def generate_Instrumental_Track(
                     len_r_ = (song_len_ if like_ and song_len_ else None) or (None if like_ else (_comp.user_prefs(g_t).get("rules") or {}).get("length"))   # his song length (the Mixer)
                     res_ = _composed_beat(g_t, words_, bpm_c, key_c, vb_c, max(120.0, min(300.0 if like_ else 420.0, float(duration_sec) if str(duration_sec).strip() else float(len_r_ or MAX_DUR))),   # (the Mixer goes to 5:00)
                                           n_c, ref_note + ("\nyour Mixer settings were left out: this beat follows the song" if like_ else ""),
-                                          no_fx_, follow=follow_, like=like_,
+                                          no_fx_, follow=follow_, like=like_, song_ref=song_ref_ if like_ else None,
                                           after_play=(None if gi_ + 1 >= len(plan_g)
                                                       else (lambda g_n=plan_g[gi_ + 1], l_=like_: _speed_plan_cached().get("prefetch") and _prefetch_beat(
                                                           g_n, words_, bpm_c, key_c, vb_c,
