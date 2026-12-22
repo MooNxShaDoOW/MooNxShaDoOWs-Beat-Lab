@@ -185,7 +185,11 @@ def _composed_beat(*a, **kw) -> dict:
     """22 Dec (MooNxShaDoOW: "optimize it for faster workloads, same quality"): measure before changing anything. When
     <logs>/profile_on exists, each beat is timed function by function into <logs>/profile/ (off otherwise: no cost)."""
     flag_ = os.path.join(LOG_DIR, "profile_on")
-    if not os.path.exists(flag_):
+    try:                                                                  # the file must say "on" (writing "off" stops it)
+        on_ = os.path.exists(flag_) and open(flag_, encoding="utf-8", errors="ignore").read(8).strip().lower().startswith("on")
+    except OSError:
+        on_ = False
+    if not on_:
         return _composed_beat_run(*a, **kw)
     import cProfile, pstats, io as _io
     pr_ = cProfile.Profile()

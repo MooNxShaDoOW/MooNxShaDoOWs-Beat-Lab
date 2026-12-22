@@ -54,6 +54,13 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
   pickup, so it only growls when you hit it hard), Wurlitzer (reed + electrostatic pickup), Hammond organ (key click,
   percussion, leakage, Leslie), music box, celesta, toy piano, choir (men and women sing their own vowels), accordion,
   harmonica, steelpan and handpan. They're built once on your PC (about 30 s, ~200 MB).
+- **Brighter, clearer beats**: the hats, cymbals and the instruments' air come back up toward the genre's references
+  (beats measured about 1% highs where releases sit near 5%) - per instrument, never an EQ on the whole mix.
+- **Faster, and kind to your PC**: when you ask for several genres, the next beat is composed and played while the
+  current one is mastered (about 25% faster on a strong PC). Before every beat the app checks CPU load, free memory and
+  your NVIDIA card's temperature: when the PC is busy or the card is hot (80 C+) it does one thing at a time and lets the
+  card cool first. **Settings -> Performance -> Light** never does two things at once (older PCs, or while you game).
+  Same beats either way - only the time changes.
 - **Beat like a song follows the song, not your Mixer**: your Mixer settings shape your own beats only; a beat like a
   song uses the genre's own sounds and the song's length. If the link can't be used, nothing is made and the app asks
   for the song another way.
