@@ -178,10 +178,9 @@ Your beats and what the studio learned about your taste are kept unless you tick
 [**Report it here**](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/issues/new/choose) - a short form, takes a minute.
 Feedback from real PCs is the fastest way to make the Beat Lab better.
 
-The Beat Lab is the first of my Labs to go public (the Mic Lab and Replay Lab are still being finished on my own PC)
-because it's the one that grows with every listener: a beat that sounds off on your speakers, a genre that doesn't feel
-right, a bug on a PC unlike mine - each report makes the next beats better for everyone. Try it, break it, tell me,
-and if you like it, leave a review or a star.
+The Beat Lab grows with every listener: a beat that sounds off on your speakers, a genre that doesn't feel right, a bug
+on a PC unlike mine - each report makes the next beats better for everyone. Please try it, report what you find, and
+leave a review.
 
 ## Requirements
 - Windows 10/11 (64-bit), with the internet for the install
