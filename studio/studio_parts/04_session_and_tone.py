@@ -55,7 +55,7 @@ def _release_safe(prof: dict) -> dict:
     return p
 
 
-def _tone_targets(b, h, ref, mix=False):
+def _tone_targets(b, h, ref, mix=False, strong=False):
     """(low dB, high dB) EQ moves. With a reference: move toward ITS tone (a dark heavy song stays dark and heavy).
     Without: MooNxShaDoOW's taste - heavy is fine, only extremes are fixed; dull only when really dull, harsh when too bright."""
     def gain(cur, tgt, lo, hi):
@@ -67,6 +67,10 @@ def _tone_targets(b, h, ref, mix=False):
         g_low = gain(b, tb, -10.0, 2.0) if (b > tb + 0.05 or b < tb - 0.10) else 0.0
         if h > max(2.2 * th, 0.09):   # only real harshness - releases sit at ~4-8% highs, a crisp top is not a fault
             g_high = gain(h, max(th * 1.5, 0.06), -4.0, 0.0)
+        elif strong and h < 0.6 * th:
+            # 22 Dec (variety 8; every beat today measured 0.5-1.6% highs vs ~5% in the genre's references, and the old
+            # cap of +2.4 dB could never get there): composed beats go most of the way - to 80% of the reference's air
+            g_high = gain(h, 0.8 * th, 0.0, 8.0)
         elif h < 0.4 * th:
             g_high = 0.6 * gain(h, th, 0.0, 4.0)
         else:
@@ -80,13 +84,13 @@ def _tone_targets(b, h, ref, mix=False):
     return g_low, g_high
 
 
-def _tone_fix(wav: str, apply: bool = True, ref=None):
+def _tone_fix(wav: str, apply: bool = True, ref=None, strong: bool = False):
     """Measure the raw generation and EQ it toward a balanced tone (ACE-Step tends to be bass-heavy and dull).
     Works on the WAV in place, before splitting/mastering, so there is no extra MP3 generation loss."""
     try:
         r = _tc.analyze_track(wav, None, FFMPEG, FFPROBE)
         b, h = float(r.get("bass_share", 0.4)), float(r.get("high_share", 0.05))
-        g_low, g_high = _tone_targets(b, h, ref)
+        g_low, g_high = _tone_targets(b, h, ref, strong=strong)
         if abs(g_low) < 0.5 and abs(g_high) < 0.5:
             return "" if apply else (0.0, 0.0)
         if not apply:   # the caller applies it per stem
