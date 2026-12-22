@@ -43,6 +43,7 @@ modelled ones. <b>Human feel</b> in the Mixer (Sound & feel) makes him tighter o
 kept with it in <code>session_player.py</code>.)
 The <b>Producer</b> works with him: each melodic part is placed by how loud it really sounds, a low cut leaves the low end to the 808 and bass,
 and the other parts step aside where the lead sings. The <b>mood</b> you pick changes how he plays (touch, timing, colour).
+The studio's own modelled instruments (Rhodes, Wurlitzer, organ, music box, celesta, toy piano, choir, accordion, harmonica, steelpan, handpan) are built from how the real ones make their sound - a Rhodes only barks when it's hit hard.
 It auditions several drum kits and 808s and keeps the one the team likes best.</li>
 <li><b>The mix and master</b>: each instrument is balanced and EQ'd on its own (never the whole mix), aimed at the genre's
 real records, then mastered to a safe listening level (no louder than -10 LUFS, peaks under -2 dB).</li>
@@ -238,6 +239,7 @@ ar: [
 (معرفته من أدلة المنتجين والعازفين أنفسهم - مصادرها محفوظة معها في <code>session_player.py</code>.)
 و<b>المنتج</b> يشتغل معه: كل جزء ميلودي ينحط حسب علوّه الحقيقي، وقطع الترددات المنخفضة يخلي القاع للـ808 والبيس،
 والأجزاء الثانية توسّع مكان للميلودي الرئيسي. و<b>المود</b> اللي تختاره يغيّر طريقة عزفه (اللمسة، التوقيت، اللون).
+والآلات اللي يبنيها الاستوديو بنفسه (رودس، ورليتزر، الأورغ، صندوق الموسيقى، السيليستا، بيانو الألعاب، الكورال، الأكورديون، الهارمونيكا، الستيل بان والهاند بان) مبنية على طريقة صوت الآلة الحقيقية - الرودس ما يخشن إلا إذا انضرب بقوة.
 يجرب كذا كيت درامز و808 ويختار اللي يعجب الفريق أكثر.</li>
 <li><b>المكس والماستر</b>: كل آلة تنضبط وتتعدل لحالها (ما يلمس المكس كامل)، على مستوى تسجيلات النوع الحقيقية،
 وبعدين ماستر على مستوى استماع آمن (ما يتعدى -10 LUFS، والقمم تحت -2 dB).</li>

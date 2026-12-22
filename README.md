@@ -50,6 +50,10 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
 - **Realer instruments**: piano plays a sampled upright with a note every 2 semitones (was every 7), tenor sax plays
   non-vibrato recordings (vibrato only where a player adds it), recorded instruments stay in the range they were
   recorded in, and the **mood** you pick (dark, sad, chill, dreamy, hype, aggressive...) changes touch, timing and colour.
+- **The studio's own instruments rebuilt** from how the real ones make their sound: Rhodes (the bark comes from its
+  pickup, so it only growls when you hit it hard), Wurlitzer (reed + electrostatic pickup), Hammond organ (key click,
+  percussion, leakage, Leslie), music box, celesta, toy piano, choir (men and women sing their own vowels), accordion,
+  harmonica, steelpan and handpan. They're built once on your PC (about 30 s, ~200 MB).
 - **Beat like a song follows the song, not your Mixer**: your Mixer settings shape your own beats only; a beat like a
   song uses the genre's own sounds and the song's length. If the link can't be used, nothing is made and the app asks
   for the song another way.

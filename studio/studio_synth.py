@@ -598,6 +598,256 @@ INSTR_V3 = {   # name: (voice, layer velocities, note range)
     "glass_pad": (glass_pad, (0.8,), range(48, 88, 3)),
 }
 
+
+# ---- v7 (MooNxShaDoOW 22 Dec: "rebuild coded instruments to a higher quality - look them up online so they sound how
+# they are supposed to sound"). Each model now follows how the real instrument makes its sound, from published analyses:
+#  * Rhodes: a tine moving almost as a pure sine; the BARK comes from the magnetic pickup, whose output depends on where
+#    the tine sits relative to it ("voicing") - Shear, UCSB MAT thesis 2011; NIME 2012 #284; Logic Vintage EP manual.
+#  * Wurlitzer 200A: a struck steel reed read by an ELECTROSTATIC pickup (a capacitor whose gap the reed changes) -
+#    closer to a sawtooth than the Rhodes (Wikipedia: Wurlitzer electronic piano, Electrostatic pickup).
+#  * Hammond B3: nine contacts close one by one (the key click), 2nd/3rd harmonic percussion, tonewheel leakage,
+#    high drawbars folding back an octave (electricdruid.net "Hammond sound"; Sound On Sound "Synthesizing Hammond
+#    Organ Effects"; Logic Vintage B3 manual).
+#  * Music box: each comb tooth is a clamped-free cantilever - partials at 1 : 6.27 : 17.55, far from harmonic: the
+#    glassy sparkle (Euler-Bernoulli beam roots); teeth are tuned with lead under the low ones.
+#  * Celesta: steel bars (free-free modes 1 : 2.76 : 5.40) over wooden resonators that reinforce the fundamental.
+#  * Toy piano: metal rods fixed at one end (cantilever modes) inside a small wooden box that knocks.
+#  * Choir: male formants below middle C, female above (with the singer's formant), each singer's own timing.
+#  * Accordion / harmonica: free reeds - accordion musette reeds beat at a steady few Hz; harmonica players shake the
+#    sound with the throat and hands (level more than pitch).
+#  * Steelpan / handpan: each note area tuned to fundamental, octave and twelfth; handpans ring the body's air (Helmholtz).
+# New sounds under new names (rhodes7, wurli7 ...): beats made before keep their old sounds and re-play exactly.
+
+def _cant(f, t, amps, decays, ratios=(1.0, 6.27, 17.55, 34.39), lead=0.0):
+    """A clamped-free bar (tine, reed, comb tooth, toy-piano rod): its bending modes. 'lead' = tuning mass at the tip,
+    which pulls the fundamental down more than the overtones (the overtones sit further up)."""
+    y = np.zeros_like(t)
+    for i, (r, a, d) in enumerate(zip(ratios, amps, decays)):
+        r_ = r * (1 + lead * 0.35) if i else r
+        if a and f * r_ < SR / 2.3:
+            y += a * np.sin(2 * np.pi * f * r_ * t + 0.7 * i) * np.exp(-t / max(d, 1e-3))
+    return y
+
+def rhodes7(m, vel=0.8, voicing=0.35, bell=1.0, dur=4.5, trem=0.0):
+    """Rhodes Mark I, modelled: tine displacement (fundamental + its fast-dying cantilever overtone - the 'ding'),
+    the tone bar's slight beat, then a MAGNETIC PICKUP: flux falls off with distance, the output is its change in time.
+    A tine swinging further (harder hit, lower note) reaches the bent part of that curve - bark, by physics, not by EQ."""
+    f = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    ks = 2 ** ((60 - m) / 18)                                                   # low tines ring longer
+    amp = (0.2 + 0.62 * vel ** 1.6) * min(1.1, 0.85 + 0.12 * ks)              # tine swing (in pickup widths)
+    env = (0.42 * np.exp(-t / (0.45 * ks)) + 0.58 * np.exp(-t / (3.2 * ks)))   # fast settle, then long ring
+    tine = env * (np.sin(2 * np.pi * f * t) + 0.02 * np.sin(2 * np.pi * f * 1.0006 * t + 0.4))   # tone-bar beat
+    hard = 0.3 + 0.7 * vel                                                      # neoprene tip: soft blows hide the ding
+    tine += _cant(f, t, (0, 0.09 * bell * hard ** 2, 0.02 * bell * hard ** 3, 0), (0, 0.05, 0.012, 0), ratios=(1.0, 7.1, 19.5, 34.4))
+    x = amp * tine * (1 - np.exp(-t / 0.0012))
+    flux = 1.0 / (1.0 + (x - voicing) ** 2)                                     # pickup: tine offset by the voicing
+    y = np.gradient(flux) * SR / (2 * np.pi * f)                                # voltage = change of flux (pitch-neutral)
+    th = int(0.007 * SR)
+    y[:th] += _lp(rng.standard_normal(th), 1200) * np.exp(-np.arange(th) / (0.0015 * SR)) * 0.05 * vel   # hammer
+    y = _lp(_hp(y, 35), 5200 + 2600 * vel)                                      # pickup coil + preamp
+    y = np.tanh(y * (0.9 + 0.5 * vel)) / (0.9 + 0.5 * vel)
+    if trem:                                                                    # suitcase stereo vibrato (a pan)
+        tr = 0.5 + 0.5 * np.sin(2 * np.pi * 4.8 * t)
+        return np.stack([y * (1 - trem + trem * 2 * tr), y * (1 - trem + trem * 2 * (1 - tr))], 1)
+    return _stereo(y, 7.0, 0.18)
+
+def wurli7(m, vel=0.8, dur=3.2, trem=0.12):
+    """Wurlitzer 200A, modelled: a felt hammer strikes a steel reed (cantilever: fundamental + a quick 6.3x ping);
+    the reed swings between the teeth of a charged comb - an electrostatic pickup whose output is the change of a
+    capacitance that grows sharply as the gap closes. Loud notes go nasal and growly; then the amp's tremolo."""
+    f = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    ks = 2 ** ((60 - m) / 20)
+    x = _cant(f, t, (1.0, 0.05 * (0.4 + vel), 0, 0), (1.5 * ks, 0.03, 1, 1)) * (1 - np.exp(-t / 0.0009))
+    g = 0.22 + 0.5 * vel ** 1.2                                                 # how close the reed comes to the comb
+    cap = 1.0 / (1.0 - g * np.clip(x, -1.0, 1.0))
+    y = np.gradient(cap) * SR / (2 * np.pi * f)
+    tk = int(0.004 * SR)
+    y[:tk] += rng.standard_normal(tk) * np.linspace(1, 0, tk) * 0.04 * vel
+    y = _body(_lp(_hp(y, 90), 4800 + 1200 * vel), [(1000, 1.2, 0.25)])       # the 200A's small speakers
+    y = np.tanh(y * 1.3) / 1.3
+    tr = 1 + trem * np.sin(2 * np.pi * 5.8 * t)
+    return np.stack([y * tr, y * (2 - tr)], 1)
+
+def organ7(m, bars=(8, 8, 8, 0, 0, 0, 0, 0, 0), perc=3, fast=True, drive=1.3, dur=3.0, vel=0.8):
+    """Hammond B3, modelled: nine tonewheels (not quite pure sines), drawbars at 2 dB a step, the top wheels
+    folding back an octave, leakage from the other wheels, NINE contacts that close a few ms apart (each one switching
+    its sine in = the key click), single-trigger percussion on the 2nd or 3rd harmonic (which takes the 1' bar away),
+    tube push, then the Leslie."""
+    f = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    ratios = [0.5, 1.5, 1, 2, 3, 4, 5, 6, 8]
+    bars = list(bars)
+    if perc:
+        bars[8] = 0                                                             # B3: percussion steals the 1' drawbar
+    y = np.zeros(n)
+    for i, (r, b) in enumerate(zip(ratios, bars)):
+        fr = f * r
+        while fr > 5900:                                                        # the wheels stop at ~5.9 kHz: foldback
+            fr /= 2
+        lvl = (10 ** ((b - 8) * 2 / 20) * (b / 8) ** 0.3) if b else 0.0
+        on = int(rng.uniform(0.0005, 0.0065) * SR) if lvl else 0                # this bar's contact closes now
+        ph = rng.uniform(0, 6.28)
+        w = np.sin(2 * np.pi * fr * t + ph) + 0.02 * np.sin(4 * np.pi * fr * t + ph)   # a wheel's tooth shape
+        sw = np.zeros(n); sw[on:] = 1.0
+        if lvl and on > 8:                                                      # contact bounce: a few ms of chatter
+            b_ = int(0.0012 * SR)
+            sw[on:on + b_] = (rng.random(b_) > 0.35).astype(float)
+        y += lvl * w * sw
+        y += 0.0025 * np.sin(2 * np.pi * fr * 2 * t + ph)                       # leakage from the neighbour wheels
+    if perc:
+        y += 0.5 * np.sin(2 * np.pi * f * perc * t) * np.exp(-t / 0.2) * np.clip(t / 0.002, 0, 1)
+    y += 0.0015 * rng.standard_normal(n) * np.exp(-t / 0.004)                   # contact scratch
+    e = env_adsr(n, 0.002, 1, 1, dur - 0.15, 0.04)
+    y = (np.tanh((y + 0.06) * drive * 0.55 * (0.8 + 0.4 * vel)) - np.tanh(0.06 * drive * 0.55)) * e   # tube (asymmetric)
+    return _leslie(_hp(y, 30), t, 6.8, 5.9) if fast else _leslie(_hp(y, 30), t, 0.83, 0.68)
+
+def music_box7(m, vel=0.8, dur=3.0):
+    """Music box: a pin lifts a comb tooth and lets it slip off. The tooth is a clamped-free cantilever - partials at
+    1 : 6.27 : 17.55 (the low teeth carry lead, which spreads them further); higher modes die first. Two teeth per note
+    a hair apart (real combs double the notes), and the box and the table under it ring along."""
+    f = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    low = float(np.clip((84 - m) / 24, 0, 1))
+    ks = 2 ** ((72 - m) / 20)
+    amps, decs = (1.0, 0.32 + 0.1 * vel, 0.07, 0.015), (1.3 * ks, 0.22 * ks, 0.05, 0.015)
+    y = _cant(f, t, amps, decs, lead=low) + 0.55 * _cant(f * 2 ** (2.5 / 1200), t, amps, decs, lead=low)
+    y *= (1 - np.exp(-t / 0.0006))
+    pk = int(0.002 * SR)
+    y[:pk] += _hp(rng.standard_normal(pk), 4000) * np.linspace(1, 0, pk) * 0.08   # the pin slipping off
+    y = _body(_hp(y, 180), [(420, 3.0, 0.35), (1250, 4.0, 0.2), (2900, 5.0, 0.08)])   # wooden box + table
+    return _wide(_lp(y, 12000), 13.0, 0.35)
+
+def celesta7(m, vel=0.8, dur=2.8):
+    """Celesta: felt hammers on steel bars (free-free modes 1 : 2.76 : 5.40) each over a wooden resonator tuned to the
+    bar - the resonator adds a soft bloom on the fundamental; a light action knock."""
+    f = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    ks = 2 ** ((72 - m) / 22)
+    bar = _modes(f, t, [(1, 1.0, 1.1 * ks, 0), (2.756, 0.10 * (0.5 + vel), 0.22 * ks, 1.0), (5.404, 0.035 * vel, 0.07, 2.0)])
+    res = _modes(f, t, [(1, 0.35, 0.6 * ks, 0.5)]) * (1 - np.exp(-t / 0.012))  # resonator answering the bar
+    y = (bar + res) * (1 - np.exp(-t / 0.0014)) + _thump(n, 6, 700, 0.03 * vel)
+    return _wide(_hp(_lp(y, 9500), 140), 11.0, 0.3)
+
+def toy_piano7(m, vel=0.8, dur=2.0):
+    """Toy piano: a hammer hits a metal rod fixed at one end (cantilever modes - a bright, slightly bent overtone)
+    in a little wooden case that knocks with every note; tuned only roughly, like the real ones."""
+    f = hz(m) * 2 ** (rng.uniform(-4, 4) / 1200); n = int(dur * SR); t = np.arange(n) / SR
+    ks = 2 ** ((72 - m) / 22)
+    y = _cant(f, t, (1.0, 0.28 * (0.5 + vel), 0.05, 0), (0.9 * ks, 0.12, 0.03, 1)) * (1 - np.exp(-t / 0.0008))
+    knock = _body(_thump(n, 12, 1800, 0.14 * vel), [(330, 4, 1.2), (780, 5, 0.6)])
+    return _wide(_hp(_body(y, [(600, 3, 0.3)]) + knock, 160), 6.0, 0.2)
+
+FORM_M = {'aah': [(700, 80, 1.0), (1100, 90, 0.5), (2450, 110, 0.18), (2900, 200, 0.22), (3300, 140, 0.05)],   # + singer's formant
+          'ooh': [(330, 50, 1.0), (750, 60, 0.3), (2400, 150, 0.06), (2900, 220, 0.12), (3300, 180, 0.03)]}
+FORM_F = {'aah': [(850, 90, 1.0), (1220, 100, 0.5), (2800, 130, 0.12), (3500, 150, 0.06), (4950, 160, 0.02)],
+          'ooh': [(380, 60, 1.0), (800, 70, 0.22), (2700, 180, 0.04), (3500, 200, 0.03), (4950, 220, 0.01)]}
+
+def choir7(m, vowel='aah', dur=3.8, singers=12, vel=0.8):
+    """A choir section: men below middle C, women above (their own vowel shapes; the men carry the singer's formant
+    near 3 kHz); each singer slightly off in pitch and time, with their own vibrato that arrives after the note
+    settles, a little jitter and shimmer, breath at the start that fades as the voice takes over."""
+    from scipy.signal import lfilter
+    f0 = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    form = (FORM_M if m < 60 else FORM_F)[vowel]
+    L = np.zeros(n); R = np.zeros(n)
+    for s_ in range(singers):
+        det = 2 ** (rng.normal(0, 0.07) / 12)
+        scoop = 2 ** ((-0.25 * np.exp(-t / rng.uniform(0.05, 0.12))) / 12)     # a voice lands into its note
+        wander = np.cumsum(rng.standard_normal(n // 256 + 2)) * 0.0006
+        wander = np.interp(np.arange(n), np.arange(len(wander)) * 256, wander)
+        vr = rng.uniform(4.8, 6.2); vd = rng.uniform(0.005, 0.012) * np.clip((t - rng.uniform(0.3, 0.6)) / 0.5, 0, 1)
+        inst = f0 * det * scoop * (1 + wander + vd * np.sin(2 * np.pi * vr * t + rng.uniform(0, 6.28)))
+        ph = 2 * np.pi * np.cumsum(inst) / SR
+        shim = 1 + 0.03 * np.interp(np.arange(n), np.arange(n // 512 + 2) * 512, rng.standard_normal(n // 512 + 2))
+        y = np.zeros(n); k = 1
+        while f0 * k < 7500:
+            fk = f0 * k
+            a = sum(g * np.exp(-0.5 * ((fk - F) / B) ** 2) for F, B, g in form) / (1 + (fk / 3500) ** 2) / k ** 0.3
+            y += a * np.sin(k * ph + rng.uniform(0, 6.28)); k += 1
+        nz = rng.standard_normal(n); br = np.zeros(n)
+        for F, B, g in form[:2]:
+            w = 2 * np.pi * F / SR; al = np.sin(w) * B / F
+            br += g * lfilter([al, 0, -al], [1 + al, -2 * np.cos(w), 1 - al], nz)
+        y = y * shim + br * (0.006 + 0.02 * np.exp(-t / 0.15))
+        start = int(rng.uniform(0, 0.05) * SR)
+        y = np.concatenate([np.zeros(start), y[:n - start]])
+        pan = (s_ + 0.5) / singers
+        L += y * np.cos(pan * np.pi / 2); R += y * np.sin(pan * np.pi / 2)
+    e = env_adsr(n, 0.22, 1, 1, dur - 0.6, 0.45)
+    return np.stack([L, R], 1) / singers * e[:, None]
+
+def accordion7(m, vel=0.8, dur=4.0):
+    """Accordion, musette: three free reeds per note - one in tune, one under, one over - beating at a steady ~3.5 Hz
+    (the 'wet' tuning keeps the beat rate even up the keyboard); each reed speaks a little flat and late as the
+    bellows pressure builds; the reed block's chambers colour it."""
+    f = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    y = np.zeros(n)
+    for i, beat in enumerate((-3.5, 0.0, 3.4)):
+        ff = (f + beat) * (1 - 0.004 * np.exp(-t / 0.05))
+        dl = int(rng.uniform(0, 0.012) * SR)
+        r_ = _bl(ff.mean(), n, lambda k, fk, idx: (_saw_w(k) * 0.55 + _sq_w(k) * 0.55) / (1 + (fk / 2600) ** 2), 8500, phase=1.3 * i)
+        y += np.concatenate([np.zeros(dl), r_[:n - dl]])
+    press = np.clip(t / 0.05, 0, 1) ** 1.5 * (1 + 0.03 * np.sin(2 * np.pi * 0.5 * t))
+    y = _body(y / 3, [(480, 2.0, 0.35), (1350, 3.0, 0.22), (2700, 4, 0.08)]) * press
+    y += _breath(n, 900, 1.5, 0.006)
+    y *= env_adsr(n, 0.01, 1, 1, dur - 0.25, 0.12)
+    return _wide(_hp(y, 80), 8.0, 0.25)
+
+def harmonica7(m, vel=0.8, dur=3.6):
+    """Harmonica: a brass free reed in a comb, the player's mouth and cupped hands as the resonator - a bright, reedy
+    tone that leans up into the note, breath around it, and a hand/throat tremolo that moves the level more than the pitch."""
+    f = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    lean = 1 - 0.012 * np.exp(-t / 0.06)
+    vib_on = np.clip((t - 0.35) / 0.5, 0, 1)
+    pitch = lean * (1 + 0.002 * np.sin(2 * np.pi * 5.0 * t) * vib_on)
+    y = _bl(f, n, lambda k, fk, idx: (_saw_w(k) * 0.7 + _sq_w(k) * 0.4) / (1 + (fk / 2400) ** 2), 7500, detune_lfo=pitch)
+    hands = 1 + 0.22 * np.sin(2 * np.pi * 5.0 * t) * vib_on                    # level tremolo (hands / throat)
+    y = _body(y, [(750 + 300 * vib_on.mean(), 2.5, 0.5), (1900, 3, 0.3)]) * hands
+    y += _breath(n, 2200, 1.2, 0.02) * (0.5 + 0.5 * np.exp(-t / 0.2))
+    y *= env_adsr(n, 0.025, 1, 1, dur - 0.2, 0.12)
+    return _wide(_hp(y, 140), 6.0, 0.15)
+
+def steel_drum7(m, vel=0.8, dur=2.4):
+    """Steelpan: a rubber-tipped stick on a hammered note area tuned to fundamental, octave and twelfth; the pitch
+    settles down a hair after the hit; the neighbouring octave note rings in sympathy; the pan skirt adds body."""
+    f = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    drop = 2 ** ((0.12 * np.exp(-t / 0.025)) / 12)
+    ph = 2 * np.pi * f * np.cumsum(drop) / SR
+    y = (np.sin(ph) * np.exp(-t / 1.0) + 0.5 * np.sin(2 * ph + 0.5) * np.exp(-t / 0.7)
+         + 0.22 * np.sin(3 * ph + 1.1) * np.exp(-t / 0.4) + 0.05 * np.sin(4.01 * ph) * np.exp(-t / 0.15))
+    y += 0.06 * np.sin(2 * np.pi * f * 2 * 1.002 * t) * (1 - np.exp(-t / 0.08)) * np.exp(-t / 1.2)   # sympathetic note
+    y *= (1 - np.exp(-t / 0.0015))
+    y += _body(_thump(n, 5, 900, 0.05 * vel), [(240, 3, 0.6)])                  # stick + skirt
+    return _wide(_hp(y, 110), 10.0, 0.3)
+
+def hang_drum7(m, vel=0.8, dur=3.8):
+    """Handpan: a hand on a tone field tuned fundamental / octave / twelfth, the fields coupled so the overtones swell
+    and beat slowly, and the shell's air (its Helmholtz resonance) breathing underneath."""
+    f = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    y = _modes(f, t, [(1, 1.0, 1.8, 0), (2.0, 0.4, 1.1, 0.7), (3.0, 0.16, 0.7, 1.4)])
+    y += 0.12 * np.sin(2 * np.pi * f * 2.004 * t + 2.0) * (1 - np.exp(-t / 0.15)) * np.exp(-t / 1.4)   # coupled field
+    y *= (1 - np.exp(-t / 0.005))
+    y += 0.18 * np.sin(2 * np.pi * 92.0 * t) * np.exp(-t / 0.35) * (1 - np.exp(-t / 0.01))   # the shell's air
+    y += _lp(_thump(n, 10, 500, 0.06 * vel), 800)
+    return _wide(_hp(_lp(y, 6500), 60), 15.0, 0.4)
+
+INSTR_V7 = {   # name: (voice, layer velocities, note range)
+    "rhodes7": (lambda m, v: rhodes7(m, v), (0.4, 0.75, 1.0), range(36, 89, 2)),
+    "rhodes7_soft": (lambda m, v: rhodes7(m, v * 0.8, voicing=0.25, bell=0.5), (0.45, 0.85), range(36, 89, 3)),
+    "rhodes7_bell": (lambda m, v: rhodes7(m, v, voicing=0.55, bell=2.2), (0.45, 0.9), range(36, 89, 3)),
+    "rhodes7_trem": (lambda m, v: rhodes7(m, v, voicing=0.32, bell=1.0, trem=0.35), (0.45, 0.9), range(36, 89, 3)),
+    "wurli7": (lambda m, v: wurli7(m, v), (0.45, 0.9), range(36, 89, 2)),
+    "organ7": (lambda m, v: organ7(m, (8, 8, 8, 0, 0, 0, 0, 0, 0), 3, True, 1.2 + 0.6 * v, vel=v), (0.8,), range(36, 89, 3)),
+    "organ7_soft": (lambda m, v: organ7(m, (0, 0, 8, 6, 0, 0, 0, 0, 0), 0, False, 0.9, vel=v), (0.8,), range(36, 89, 3)),
+    "music_box7": (lambda m, v: music_box7(m, v), (0.7,), range(60, 99, 2)),
+    "celesta7": (lambda m, v: celesta7(m, v), (0.5, 0.9), range(55, 99, 2)),
+    "toy_piano7": (lambda m, v: toy_piano7(m, v), (0.5, 0.9), range(55, 96, 3)),
+    "choir7_aah": (lambda m, v: choir7(m, 'aah'), (0.8,), range(45, 82, 3)),
+    "choir7_ooh": (lambda m, v: choir7(m, 'ooh'), (0.8,), range(45, 82, 3)),
+    "accordion7": (lambda m, v: accordion7(m, v), (0.8,), range(45, 86, 3)),
+    "harmonica7": (lambda m, v: harmonica7(m, v), (0.8,), range(55, 89, 3)),
+    "steel_drum7": (lambda m, v: steel_drum7(m, v), (0.5, 0.9), range(52, 89, 3)),
+    "hang_drum7": (lambda m, v: hang_drum7(m, v), (0.6,), range(45, 83, 3)),
+}
+
+
 V2_LAYERS = {"choir2_aah": (0.8,), "choir2_ooh": (0.8,), "organ_tonewheel_soft": (0.8,), "synth2_pad": (0.8,)}
 RANGE = {'choir_aah': range(45, 81, 3), 'choir_ooh': range(45, 81, 3)}   # A2..G#5 - singable
 # the old sounds a v2 voice replaced (tidy_studio.REPLACED lists the same) - never built any more; only the supersaws
@@ -640,7 +890,7 @@ def build(out_dir: str, only_missing: bool = True) -> int:
         for (_, _, p), x in zip(paths, xs):
             save(_finish(x, pk), p)
             made += 1
-    for name, (fn, layers, notes) in INSTR_V3.items():   # v3 (19 Dec): modelled instruments, genre + out-of-genre
+    for name, (fn, layers, notes) in list(INSTR_V3.items()) + list(INSTR_V7.items()):   # v3 (19 Dec) + v7 (22 Dec) models
         paths = [(m, v, os.path.join(out_dir, name, f"{name}_{nn(m)}" + (f"_vl{i + 1}" if len(layers) > 1 else "") + ".flac"))
                  for m in notes for i, v in enumerate(layers)]
         if only_missing and all(os.path.exists(p) for _, _, p in paths):

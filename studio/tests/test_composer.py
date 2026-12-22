@@ -87,7 +87,7 @@ class InstrumentVariety(unittest.TestCase):
     def test_old_beats_replay_exactly(self):
         """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
         S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
-        self.assertEqual(S.replay["variety"], 6)
+        self.assertEqual(S.replay["variety"], 7)
         src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('variety=rp.get("variety", 1)', src)
         a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)
@@ -573,3 +573,65 @@ class RealerInstrumentsV6(unittest.TestCase):
                 self.assertTrue(seen["piano_knight" if v == 6 else "piano"] > 0, (v, dict(seen)))
         finally:
             I.Instrument.render = orig
+
+
+def _scipy_signal_ok():
+    try:
+        import scipy.signal  # noqa: F401  (inside the full suite this sandbox's scipy sometimes fails to import)
+        return True
+    except Exception:
+        return False
+
+
+class RebuiltModelsV7(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "rebuild coded instruments to a higher quality ... sound how they are supposed to sound").
+    Variety 7 = new beats play the rebuilt models (studio_synth v7); variety 6 beats re-play exactly."""
+    AV = InstrumentVariety.AV
+    FH = {"all1": [], "g3": [], "seen": []}
+
+    def test_variety_6_beats_replay_exactly(self):
+        import importlib.util
+        ref = "/tmp/oldc/composer_v6ref.py"
+        if not os.path.exists(ref):
+            self.skipTest("no reference composer")
+        spec = importlib.util.spec_from_file_location("composer_v6ref", ref)
+        old = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(old)
+        old.HISTORY_FILE = C.HISTORY_FILE
+        for g, w in (("r&b", "a chill r&b beat"), ("drill", ""), ("lo-fi", "dreamy")):
+            a = C.compose(g, seed=17, words=w, duration=120.0, available=self.AV, recent=[], form_hist=old_fh(), variety=6, prefs={})
+            b = old.compose(g, seed=17, words=w, duration=120.0, available=self.AV, recent=[], form_hist=old_fh(), variety=6, prefs={})
+            self.assertEqual((a.inst, a.notes, a.art), (b.inst, b.notes, b.art))
+            self.assertFalse(getattr(a, "v7", False))
+
+    def test_rebuilt_models_are_hidden_and_built(self):
+        import studio_synth as SY
+        for k, x in I.UPGRADE7.items():
+            self.assertIn(k, I.SPECS)
+            self.assertIn(x, I.SPECS)
+            self.assertIn(x, I.ARTICULATIONS)                  # never offered as an instrument of its own
+            self.assertIn(x, I.BUILT_ONLY)
+            folder = I.SPECS[x][0][0].split("/")[1]
+            self.assertIn(folder, SY.INSTR_V7, f"{x}: studio_synth builds {folder}")
+
+    def test_rhodes_barks_only_when_hit_hard(self):
+        if not _scipy_signal_ok():
+            self.skipTest("scipy.signal unavailable here")
+        import numpy as np, studio_synth as SY
+        def h2(v, m=52):
+            x = SY.rhodes7(m, v).mean(1)[2205:24255] * np.hanning(22050)
+            sp = np.abs(np.fft.rfft(x)); fr = np.fft.rfftfreq(22050, 1 / 44100); f = SY.hz(m)
+            a = lambda k: sp[np.argmin(abs(fr - f * k)) - 3: np.argmin(abs(fr - f * k)) + 4].max()
+            return 20 * np.log10(a(2) / a(1))
+        self.assertLess(h2(0.4), -8)                           # soft: nearly a sine (the tine)
+        self.assertGreater(h2(1.0), h2(0.4) + 6)               # hard: the pickup's bark
+
+    def test_music_box_is_a_cantilever(self):
+        if not _scipy_signal_ok():
+            self.skipTest("scipy.signal unavailable here")
+        import numpy as np, studio_synth as SY
+        f = SY.hz(84)
+        x = SY.music_box7(84).mean(1)[:22050] * np.hanning(22050)
+        sp = np.abs(np.fft.rfft(x)); fr = np.fft.rfftfreq(22050, 1 / 44100)
+        band = (fr > f * 5.5) & (fr < f * 7.5)
+        self.assertGreater(sp[band].max(), sp[(fr > f * 1.8) & (fr < f * 2.2)].max() * 5)   # 6.27x, not an octave

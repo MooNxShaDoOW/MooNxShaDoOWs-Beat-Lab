@@ -125,6 +125,27 @@ SPECS = {
     "alto_sax":       (["_packs/Karoryfer_Weresax/*/Samples/alto"], "sustain", 0.15, r"_dnm", 0),
     "bari_sax":       (["_packs/Karoryfer_Bear_Sax/*/Samples", "_packs/Karoryfer_Bear_Sax/Samples"], "sustain", 0.15, r"(?i)close", 0),
 }
+# 22 Dec (variety 7, MooNxShaDoOW: "rebuild coded instruments to a higher quality ... so they sound how they are supposed
+# to"): the studio's modelled instruments rebuilt from how the real ones make their sound (studio_synth v7 - the sources
+# are written there). Hidden ids, reached through UPGRADE7 for new beats; old beats keep the old models.
+SPECS.update({
+    "epiano7":       (["studio_built/rhodes7/*"], "decay", 0.3, None, 0),
+    "epiano7_soft":  (["studio_built/rhodes7_soft/*"], "decay", 0.3, None, 0),
+    "epiano7_bell":  (["studio_built/rhodes7_bell/*"], "decay", 0.3, None, 0),
+    "epiano7_trem":  (["studio_built/rhodes7_trem/*"], "decay", 0.3, None, 0),
+    "wurli7":        (["studio_built/wurli7/*"], "decay", 0.25, None, 0),
+    "organ7":        (["studio_built/organ7/*"], "sustain", 0.12, None, -2),
+    "organ7_soft":   (["studio_built/organ7_soft/*"], "sustain", 0.12, None, -2),
+    "music_box7":    (["studio_built/music_box7/*"], "decay", 0.4, None, -2),
+    "celesta7":      (["studio_built/celesta7/*"], "decay", 0.4, None, -1),
+    "toy_piano7":    (["studio_built/toy_piano7/*"], "decay", 0.3, None, -1),
+    "choir7":        (["studio_built/choir7_ooh/*"], "sustain", 0.6, None, -2),
+    "choir7_aah":    (["studio_built/choir7_aah/*"], "sustain", 0.6, None, -2),
+    "accordion7":    (["studio_built/accordion7/*"], "sustain", 0.15, None, -2),
+    "harmonica7":    (["studio_built/harmonica7/*"], "sustain", 0.12, None, -2),
+    "steel_drum7":   (["studio_built/steel_drum7/*"], "decay", 0.3, None, 0),
+    "hang_drum7":    (["studio_built/hang_drum7/*"], "decay", 0.5, None, 0),
+})
 BUILT_ONLY = {k for k, v in SPECS.items() if all(g.startswith("studio_built/") for g in v[0])}
 
 
@@ -770,6 +791,11 @@ RELEASES = {"piano": ["_packs/VCSL_Keys/Upright Piano, Y/Releases"], "grand_pian
 #                            Session Player adds vibrato only where a player would - long notes, after they've rung
 UPGRADE = {"piano": "piano_knight", "upright_piano": "piano_knight", "tenor_sax": "tenor_sax_nv"}
 ARTICULATIONS = ARTICULATIONS + tuple(UPGRADE.values())                  # hidden: reached through their instrument
+UPGRADE7 = {"epiano": "epiano7", "epiano_soft": "epiano7_soft", "epiano_bell": "epiano7_bell", "epiano_trem": "epiano7_trem",
+            "wurli": "wurli7", "organ": "organ7", "organ_soft": "organ7_soft", "music_box": "music_box7", "celesta": "celesta7",
+            "toy_piano": "toy_piano7", "choir": "choir7", "choir_aah": "choir7_aah", "accordion": "accordion7",
+            "harmonica": "harmonica7", "steel_drum": "steel_drum7", "hang_drum": "hang_drum7"}
+ARTICULATIONS = ARTICULATIONS + tuple(UPGRADE7.values())
 
 
 def available(samples_dir, ffmpeg="ffmpeg"):
