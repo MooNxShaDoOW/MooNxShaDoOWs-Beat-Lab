@@ -843,7 +843,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
                                           f"sing from {int(start) // 60}:{int(start) % 60:02d}."))
             elif rise > 0.12:
                 works.append(f"hook {i} marker lands on a section start ({int(h) // 60}:{int(h) % 60:02d})")
-        if r.get("lufs") is not None and not (-13.5 <= r["lufs"] <= -8.5):
+        if r.get("lufs") is not None and not (float(_STATE.get("level_lo") or -13.5) <= r["lufs"] <= -8.5):
             problems.append(("level", f"LEVEL - loudness {r['lufs']:.1f} LUFS is outside the normal range."))
         if r.get("true_peak") is not None and r["true_peak"] > 0.0:
             problems.append(("level", f"CLIPPING RISK - true peak {r['true_peak']:.1f} dBTP."))

@@ -157,6 +157,36 @@ def _speed_plan() -> dict:
         return {"workers": 1, "prefetch": False, "why": ""}
 
 
+def _genre_level_lo(genre) -> float:
+    """The quietest level that is still normal for the genre (LUFS). The master presses less on purpose in the dynamic genres (boom bap,
+    g-funk, r&b, lo-fi: their own reference songs sit at -13.5 to -17) - the judge must not call that a fault (23 Dec: he did)."""
+    try:
+        v_ = sorted(float((x_.get("profile_beat") or x_.get("profile") or {})["lufs"]) for x_ in (_genre_lib().get(genre) or {}).get("refs") or []
+                    if (x_.get("profile_beat") or x_.get("profile") or {}).get("lufs") is not None)
+        return max(-16.0, min(-13.5, v_[len(v_) // 2] - 0.5)) if len(v_) >= 4 else -13.5
+    except Exception:
+        return -13.5
+
+
+def _team_draft(genre, make, keep=1, like=False, seed=None) -> list:
+    """The team's meeting before a beat is played (team_room.py, 23 Dec): many drafts on paper, the experts agree on one.
+    [(S, seed)] - `keep` different ones. A beat like a song is judged by its closeness to the song instead."""
+    if not like:
+        try:
+            import team_room as _tr
+            seeds_ = iter([seed] if seed else [])
+            got_ = _tr.meeting(make, drafts=_tr.DRAFTS, keep=keep, new_seed=lambda: next(seeds_, None) or random.randint(1, 2147483647))
+            return [(S_, sd_) for S_, sd_, _v in got_]
+        except Exception as e:
+            _warn(f"the team couldn't hold its meeting ({str(e)[-70:]}) - played the first draft")
+    out_ = []
+    for _ in range(max(1, keep)):
+        sd_ = seed or random.randint(1, 2147483647)
+        seed = None
+        out_.append((make(sd_), sd_))
+    return out_
+
+
 def _prefetch_beat(g, words, bpm_val, key_val, vb, dur, follow=None, like=False) -> None:
     """Start composing + playing the NEXT beat in the background while this one is mastered and listened to (mastering
     mostly waits on ffmpeg and the GPU, so the CPU is free). Only when the PC has room right now; same beat either way:
@@ -178,9 +208,9 @@ def _prefetch_beat(g, words, bpm_val, key_val, vb, dur, follow=None, like=False)
     avail = _ins.available(samples, FFMPEG)
 
     def _job():
-        S = _comp.compose(gg, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=follow, hooks_pick=hooks_pick,
-                          **({"prefs": {}} if like else {}))
-        return {"S": S, "seed": seed_, "var": var, "hooks_pick": hooks_pick,
+        S, seed_b = _team_draft(gg, lambda sd_: _comp.compose(gg, bpm_val, key_val, sd_, words, vb, float(dur), avail, follow=follow,
+                                                              hooks_pick=hooks_pick, **({"prefs": {}} if like else {})), 1, like, seed_)[0]
+        return {"S": S, "seed": seed_b, "var": var, "hooks_pick": hooks_pick,
                 "out": _comp.render(S, samples, lib, var, FFMPEG)}
     ex_ = ThreadPoolExecutor(max_workers=1)
     _PREFETCH[_prefetch_key(gg, words, bpm_val, key_val, vb, dur, like)] = ex_.submit(_job)
@@ -306,6 +336,9 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 song_base_ = None
         lk0_ = (follow or {}).get("like") if like else None
         round1_ = random.sample(["sparse", "light", "medium", "full"], 4) if song_emb_ is not None and lk0_ is not None else []
+        n_new_ = max(1, int(n_aud)) - (1 if early_ is not None else 0)
+        drafts_ = [] if project or like or n_new_ < 1 else _team_draft(
+            g, lambda sd_: _comp.compose(g, bpm_val, key_val, sd_, words, vb, float(dur), avail, follow=follow, hooks_pick=hooks_pick), n_new_)
         for i in range(max(1, int(n_aud))):
             _stop_point()
             fol_i = dict(follow, like=dict(lk0_, density=round1_[i % 4],                     # each take another fullness,
@@ -314,6 +347,8 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 S, seed_ = project["S"], project["S"].seed
             elif i == 0 and early_ is not None:
                 S, seed_ = early_["S"], early_["seed"]
+            elif drafts_:                                                     # the drafts the team agreed on
+                S, seed_ = drafts_.pop(0)
             else:
                 seed_ = random.randint(1, 2147483647)
                 S = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=fol_i, hooks_pick=hooks_pick,
@@ -394,6 +429,10 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 _play_takes(next_)
                 rounds_ += 1
             _STAGE["song_rounds"] = rounds_
+        for c_ in cands:                                                      # 23 Dec: the ears decide; the team's paper marks break near-ties
+            tm_v = ((getattr(c_["S"], "team", None) or {}).get("verdict") or {}).get("total")
+            if len(cands) > 1 and c_["score"] is not None and tm_v is not None and c_.get("song_sim") is None:
+                c_["score"] = float(c_["score"]) + 0.05 * (float(tm_v) - 8.0)
         best = max(cands, key=lambda c: c["score"] if c["score"] is not None else -1e9)
         var = best.get("var") or var
         _SLIB["variant"] = var
@@ -500,6 +539,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         if _cr is not None:
             _cr._STATE["composed"] = True
             _cr._STATE["quality_used"] = False
+            _cr._STATE["level_lo"] = _genre_level_lo(g)
             try:   # what the user set on purpose in the Mixer is judged as his choice, not a fault
                 _cr._STATE["user_choices"] = _comp.user_choices(S)
                 _cr._STATE["outside"] = [_pretty(x) for x in _comp.outside_instruments(S)]   # the drift note (19 Dec)
@@ -526,6 +566,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         finally:
             if _cr is not None:
                 _cr._STATE.pop("user_choices", None)
+                _cr._STATE.pop("level_lo", None)
         _tmark("team listen")
         req = {"genre": g, "prompt_tags": words, "bpm": bpm_t, "key": key_txt, "engine": "studio composer", "seed": best["seed"],
                "reference_note": ref_note or None,                       # 22 Dec: which song a 'like' beat followed
@@ -669,9 +710,11 @@ def generate_Instrumental_Track(
     _CUR_JOB.id = getattr(_CUR_JOB, "id", 0) or _JOB["id"]
     _WARNINGS.clear()
     _QUALITY["on"] = bool(re.search(r"(?i)best|high|max|hq|slow|full|quality", str(quality or "")))
+    best_q_ = bool(_QUALITY["on"])                                            # 23 Dec: "Best quality" = the team plays 3 of its drafts, his ears pick
     if _QUALITY["on"] and not _quality_model():
         _QUALITY["on"] = False
-        _warn(f"best quality needs the full model - double-click {os.path.join(STUDIO_DIR, 'add_best_quality.bat')} once; made it in fast mode")
+        if not _comp.genre_of(f"{genre} {prompt_tags}"):                      # (the old AI engine's full model: not needed for a composed beat)
+            _warn(f"best quality needs the full model - double-click {os.path.join(STUDIO_DIR, 'add_best_quality.bat')} once; made it in fast mode")
     _prune_cache()
     prompt_tags = _first_filled(prompt_tags, instruments, style) or genre
     reference_audio_path = _first_filled(reference_audio_path, reference)
@@ -780,7 +823,7 @@ def generate_Instrumental_Track(
             except ValueError:
                 vb_c = None
             a_txt = str(auditions or "").strip().lower()
-            n_c = 1 if re.search(r"quick|fast|none|no\b|off", a_txt) else (max(1, min(4, int(float(a_txt)))) if re.match(r"^\d", a_txt) else COMPOSE_AUDITIONS)
+            n_c = 1 if re.search(r"quick|fast|none|no\b|off", a_txt) else (max(1, min(4, int(float(a_txt)))) if re.match(r"^\d", a_txt) else 3 if best_q_ else COMPOSE_AUDITIONS)
             no_fx_ = bool(re.search(r"^(false|0|no|off|none)$|\bno\b|without|plain|clean", str(dj_fx).strip().lower()))
             words_ = f"{tags_str} {' '.join(map(str, instruments)) if isinstance(instruments, list) else instruments}"
             song_ref_ = None

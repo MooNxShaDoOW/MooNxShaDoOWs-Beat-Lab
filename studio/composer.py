@@ -1583,7 +1583,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 13):
+            hooks_pick: int = None, variety: int = 14):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2403,6 +2403,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.feel = F_
     S.extras = XL_
     if variety >= 12 and not plan:
+        if variety >= 14 and not (follow or {}).get("like"):
+            open_verses(S, seed)
+            second_hook(S, seed)
         if not (follow or {}).get("like"):                                    # (a beat like a song keeps the song's own places)
             if variety >= 13:
                 in_range(S)
@@ -2524,6 +2527,8 @@ def session_player_note(S) -> str:
         if bd_["phrases"]:
             bits.append(f"{bd_['phrases']} phrases shaped, each return played differently")
         bits.append(f"held chords breathed {bd_['breaths']} times" if bd_["breaths"] else "")
+    if getattr(S, "hook_news", None):
+        bits.append("; ".join(S.hook_news))
     bk_ = getattr(S, "book", None) or {}
     if bk_.get("rolled"):
         bits.append(f"long notes on wood or steel held by rolls ({bk_['rolled']})")
@@ -2638,6 +2643,101 @@ def guitar_lines(S, rh):
         S.player = dict(getattr(S, "player", None) or {})
         S.player[part] = {"slurs": sum(1 for a in art.values() if a.get("h")), "vibrato": sum(1 for a in art.values() if a.get("vib")),
                           "notes": len(out)}
+
+
+def open_verses(S, seed):
+    """23 Dec (variety 14 - the team room measured it in every genre): verses had as many parts as hooks, mixed too low to hear. A
+    verse now keeps only what its genre needs under a voice (team_room.EXPERT), and which part steps out rotates every 8 bars."""
+    import team_room as TR
+    most = int((TR.EXPERT.get(S.genre) or TR.EXPERT["hip hop"])["verse"][1])
+    rv = random.Random(((seed or 0) * 9973 + 3) & 0xFFFFFFFF)
+    pf = max(1, int(round(S.bpm / S.felt)))
+    order = ["double", "arp", "pad", "counter"]
+    rv.shuffle(order)
+    k, out_ = 0, 0
+    for name, b0, nb in S.sections:
+        if not name.startswith("verse"):
+            continue
+        for a in range(b0, b0 + nb, 8 if pf > 1 else 4):
+            t0, t1 = a * S.bar_s, min(b0 + nb, a + (8 if pf > 1 else 4)) * S.bar_s
+            on = [p for p in ("lead", "counter", "arp", "chords", "double", "pad") if any(t0 - 0.02 <= n[0] < t1 - 0.02 for n in S.notes.get(p) or [])]
+            turn = order[k % 4:] + order[:k % 4]
+            k += 1
+            for p in turn:
+                if len(on) <= most:
+                    break
+                if p in on:
+                    S.notes[p] = [n for n in S.notes[p] if not t0 - 0.02 <= n[0] < t1 - 0.02]
+                    on.remove(p)
+                    out_ += 1
+    S.opened = out_
+
+
+def second_hook(S, seed):
+    """23 Dec (variety 14): Hook 2 was note for note Hook 1, in every beat. The song has been somewhere since: the same hook comes back
+    with one or two new things - a harmony under the melody, the arp an octave up, an ending that goes somewhere else, or the
+    chords holding back for four bars and returning."""
+    hooks = [(b0, nb) for n, b0, nb in S.sections if n.startswith("hook")]
+    if len(hooks) < 2:
+        return
+    import instrument_book as IB
+    r2 = random.Random(((seed or 0) * 3313 + 19) & 0xFFFFFFFF)
+    pf = max(1, int(round(S.bpm / S.felt)))
+    said = []
+    for h, (b0, nb) in enumerate(hooks[1:], start=2):
+        t0, t1, mid = b0 * S.bar_s - 0.02, (b0 + nb) * S.bar_s - 0.02, (b0 + nb // 2) * S.bar_s - 0.02
+        inside = lambda n, a=t0, b=t1: a <= n[0] < b
+        L = sorted(n for n in S.notes.get("lead") or [] if inside(n))
+        can = []
+        scale = sorted({(S.tonic + d) % 12 for d in next((c[1] for c in S.chords if c[1]), [0, 2, 3, 5, 7, 8, 10])})
+        if L and S.inst.get("counter") and (IB.entry(S.inst["counter"]) or {}).get("lo", 0) <= min(n[1] for n in L) - 9:
+            can.append("harmony")
+        if [n for n in S.notes.get("arp") or [] if inside(n)]:
+            can.append("arp")
+        if len(L) >= 6:
+            can.append("ending")
+        if nb >= 8 and [n for n in S.notes.get("chords") or [] if inside(n)] and sum(bool([n for n in S.notes.get(p) or [] if inside(n)]) for p in S.notes if p != "bass") >= 3:
+            can.append("hold")
+        for what in r2.sample(can, min(len(can), r2.choice((1, 2, 2)))):
+            if what == "harmony":                                             # a third or a sixth below, softer, second half
+                def below(m, w):
+                    for d in ((3, 4) if w == 3 else (8, 9)):
+                        if (m - d) % 12 in scale:
+                            return m - d
+                    return None
+                w = 3 if (IB.entry(S.inst["counter"]) or {}).get("lo", 0) <= min(n[1] for n in L) - 4 and r2.random() < 0.5 else 6
+                add = [(n[0], below(n[1], w), n[2], n[3] * 0.72) for n in L if n[0] >= mid and below(n[1], w)]
+                S.notes["counter"] = sorted([n for n in S.notes.get("counter") or [] if not mid <= n[0] < t1] + add)
+                said.append(f"Hook {h}: a harmony under the melody")
+            elif what == "arp":
+                hi = (IB.entry(S.inst.get("arp")) or {"hi": 96})["hi"]
+                up = 12 if max(n[1] for n in S.notes["arp"] if inside(n)) + 12 <= hi else -12
+                S.notes["arp"] = [(n[0], n[1] + up) + tuple(n[2:]) if inside(n) else n for n in S.notes["arp"]]
+                said.append(f"Hook {h}: the arp moves {'up' if up > 0 else 'down'} an octave")
+            elif what == "ending":                                            # the last phrase answers instead of repeating
+                a = (b0 + nb - 2 * pf) * S.bar_s - 0.02
+                tail = [n for n in L if n[0] >= a]
+                if len(tail) >= 2:
+                    move = r2.choice((-2, -1, 1, 2))
+                    def step(m, k):
+                        x = m
+                        while k:
+                            x += 1 if k > 0 else -1
+                            if x % 12 in scale:
+                                k -= 1 if k > 0 else -1
+                        return x
+                    new = {id(n): (n[0], step(n[1], move)) + tuple(n[2:]) for n in tail[len(tail) // 3:-1]}
+                    root = S.tonic % 12
+                    z = tail[-1]
+                    new[id(z)] = (z[0], min((m for m in range(z[1] - 7, z[1] + 8) if m % 12 == root), key=lambda m: abs(m - z[1]))) + tuple(z[2:])
+                    S.notes["lead"] = [new.get(id(n), n) for n in S.notes["lead"]]
+                    said.append(f"Hook {h}: a new ending")
+            else:                                                             # the chords hold back, then everything returns
+                a, b = t0, (b0 + 4) * S.bar_s - 0.02
+                for p in ("chords", "double"):
+                    S.notes[p] = [n for n in S.notes.get(p) or [] if not a <= n[0] < b]
+                said.append(f"Hook {h}: the chords hold back for 4 bars, then come in")
+    S.hook_news = said
 
 
 def in_range(S):
@@ -2872,6 +2972,7 @@ def humanize(S, seed):
     S.v6 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 6
     S.v7 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 7   # the rebuilt modelled instruments
     S.v12 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 12   # the bass breathes (render: mix + release)
+    S.v14 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 14   # verses you can hear, hooks that lift
     S.v13 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 13   # played by the instrument book
     S.v8 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 8   # the instruments keep their air (render)
     if S.v6:                                                                  # the mood he asked for shapes how it's played
@@ -3497,6 +3598,34 @@ def _make_room(bass, melody, tm_, deep=0.45):
     ub = bass - _onepole(_onepole(bass, 180.0, "lp"), 180.0, "lp")
     busy = norm(lev(melody - low(melody)))[:, None].astype(np.float32)
     return (bass - ub * deep * busy).astype(np.float32), mel_, out
+
+
+def _lift_hooks(S, drums, bass, melody):
+    """The producer's last move on the mix (variety 14): mastering takes 2-3 dB off the step from verse to hook, so if the mix itself
+    lifts less than 4.5 dB (3 dB in the smooth genres), the verses come down for it - 2.5 dB at most. None = no need."""
+    if (getattr(S, "feel", None) or {}).get("hook_drop") == "off" and S.genre not in SMOOTH_GENRES:
+        want = 3.0
+    else:
+        want = 3.0 if S.genre in SMOOTH_GENRES else 4.5
+    mix = (drums + bass + melody).mean(1)
+    pw = {"hook": [], "verse": []}
+    for name, b0, nb in S.sections:
+        for k in pw:
+            if name.startswith(k):
+                pw[k].append(mix[int(b0 * S.bar_s * SR):int((b0 + nb) * S.bar_s * SR)])
+    if not pw["hook"] or not pw["verse"]:
+        return None
+    db = lambda v: 10 * np.log10(float(np.mean(np.concatenate(v) ** 2)) + 1e-12)
+    have = db(pw["hook"]) - db(pw["verse"])
+    cut = min(2.5, max(0.0, want - have))
+    S.lift_note = {"mix": round(have, 1), "verses_down": round(cut, 1)}
+    if cut < 0.2:
+        return None
+    g = np.ones(len(mix), np.float32)
+    for name, b0, nb in S.sections:
+        if name.startswith("verse"):
+            g[int(b0 * S.bar_s * SR):int((b0 + nb) * S.bar_s * SR)] = 10 ** (-cut / 20)
+    return _movavg(g, int(0.12 * SR)).astype(np.float32)
 
 
 def _bass_on(S, n):
@@ -4409,7 +4538,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             tm_ = {k: x_ * g_ for k, x_ in tm_.items()}
         melody = _glue(melody, 75, 3.0, 0.006, 0.12)
     # 4) section automation (after the glue, so the compressor cannot flatten it) - verses sit back so the hooks hit (a release moves ~3 dB between verse and hook)
-    SEC_G = {"intro": (0.8, 0.85), "verse": (0.5, 0.7), "hook": (1.0, 1.0), "bridge": (0.8, 0.75), "outro": (0.8, 0.8)}
+    SEC_G = {"intro": (0.8, 0.85), "verse": (0.68 if getattr(S, "v14", False) else 0.5, 0.7), "hook": (1.0, 1.0), "bridge": (0.8, 0.75), "outro": (0.8, 0.8)}   # (v14: the verse's tune is heard - it was 9 dB down)
     if S.genre in ("r&b", "lo-fi"):   # MooNxShaDoOW 17 Dec: 'volume not stable' - laid-back genres move gently between parts
         SEC_G = {"intro": (0.85, 0.9), "verse": (0.75, 0.85), "hook": (1.0, 1.0), "bridge": (0.85, 0.85), "outro": (0.85, 0.85)}
     n_ = len(drums)
@@ -4451,6 +4580,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
         melody = (melody * (r_m / r_d)).astype(np.float32)
         bass = (bass * (U_.get("bass", 1.0) / r_d)).astype(np.float32)
         S.mix_used = {k_: round(20 * np.log10(v), 1) if v > 0 else "muted" for k_, v in U_.items() if v != 1.0}
+    lift_ = _lift_hooks(S, drums, bass, melody) if getattr(S, "v14", False) and not getattr(S, "remix", False) else None
     L = int(S.duration * SR)
     parts_ = {}
     if stems:                                                                 # the last moves on the melody: one gain for its
@@ -4463,6 +4593,9 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
         _settle_stems(tm_, melody)
         _settle_stems(td_, drums)
         parts_ = {**{k: x_[:L] for k, x_ in td_.items()}, "bass": bass[:L].copy(), **{k: x_[:L] for k, x_ in tm_.items()}}
+    if lift_ is not None:                                                     # one gain over everything: the balance stays
+        drums, bass, melody = ((x_ * lift_[:len(x_), None]).astype(np.float32) for x_ in (drums, bass, melody))
+        parts_ = {k: (x_ * lift_[:len(x_), None]).astype(np.float32) for k, x_ in parts_.items()}
     out = {"drums": drums[:L], "bass": bass[:L], "melody": melody[:L]}
     mix = out["drums"] + out["bass"] + out["melody"]
     f = int(4.0 * SR)                                                       # a clean fade at the very end
