@@ -37,7 +37,9 @@ what you picked. Your recent beats are remembered, so the next one uses a differ
 The team's <b>Session Player</b> plays every part the way musicians play that instrument in that genre: strings and winds legato
 (winds breathe), guitar chords strummed and its lines fretted with hammer-ons, keys rolled and touched lightly, the g-funk whistle gliding;
 drill, trap and pop on the grid, boom bap, lo-fi, r&b and g-funk laid back behind it; each genre's colour on its instruments.
-His line in the report says how he played the beat. (His knowledge comes from producers' and players' own guides - the sources are
+The piano is re-pedalled as the harmony moves (with the real key-release sound), strings, winds and voices sit a
+few cents off like real players, a soft note on a one-layer sound is darker than a hard one, and recorded sounds come before
+modelled ones. <b>Human feel</b> in the Mixer (Sound & feel) makes him tighter or looser. His line in the report says how he played the beat. (His knowledge comes from producers' and players' own guides - the sources are
 kept with it in <code>session_player.py</code>.)
 It auditions several drum kits and 808s and keeps the one the team likes best.</li>
 <li><b>The mix and master</b>: each instrument is balanced and EQ'd on its own (never the whole mix), aimed at the genre's
@@ -228,7 +230,9 @@ ar: [
 <li><b>آلات حقيقية تعزفه</b>: مكتبات سامبل مجانية CC0 (Versilian و Karoryfer) وسنثات الاستوديو نفسه.
 <b>العازف</b> في الفريق يعزف كل جزء مثل ما يعزفه الموسيقيين بهالآلة في هالنوع: الوتريات والنفخ متصلة (والنفخ يتنفس)، كوردات الجيتار
 بالريشة ونغماته على الدساتين مع الهامر-أون، الكيبورد متدحرج ولمسته خفيفة، وصفّارة الـg-funk تنزلق؛ الدريل والتراب والبوب على الشبكة،
-والبوم باب واللوفاي والآر أند بي والـg-funk متأخرة شوي ورا الإيقاع؛ ولكل نوع لونه على آلاته. سطره في التقرير يقول كيف عزف اللحن.
+والبوم باب واللوفاي والآر أند بي والـg-funk متأخرة شوي ورا الإيقاع؛ ولكل نوع لونه على آلاته. البيانو يغيّر الدواسة مع تغيّر الهارموني (مع صوت رفع المفتاح الحقيقي)، والوتريات والنفخ والأصوات تنحرف كم سنت مثل العازفين
+الحقيقيين، والنغمة الخفيفة أغمق من القوية، والأصوات المسجّلة قبل المصنوعة بالكود. <b>الإحساس البشري</b> في المكسر (الصوت والإحساس) يخليه
+أضبط أو أرخى. سطره في التقرير يقول كيف عزف اللحن.
 (معرفته من أدلة المنتجين والعازفين أنفسهم - مصادرها محفوظة معها في <code>session_player.py</code>.)
 يجرب كذا كيت درامز و808 ويختار اللي يعجب الفريق أكثر.</li>
 <li><b>المكس والماستر</b>: كل آلة تنضبط وتتعدل لحالها (ما يلمس المكس كامل)، على مستوى تسجيلات النوع الحقيقية،

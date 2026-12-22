@@ -917,6 +917,7 @@ FEEL_OPTS = {
     "scratch": ("off", "less", "normal", "more"),
     "cowbell": ("off", "less", "normal", "more"),
     "groove": ("off", "less", "normal", "more"),
+    "player": ("tight", "natural", "loose"),                                  # 22 Dec: how the Session Player plays
 }
 # 22 Dec (the Mixer's sound controls): each melodic instrument's own tone, touch and note length, on top of the above.
 # Default = the studio's own choice for every beat (it varies them).
@@ -981,7 +982,7 @@ def feel_defaults(genre) -> dict:
             "tone": "varies", "space": "varies", "width": "varies", "punch": "normal",
             "drive": "dirty" if (D.get("bass") or {}).get("distort") or g == "trap" else "normal",
             "vinyl": "off" if tx <= 0 else ("light" if tx < 0.9 else "heavy"),
-            "drum_variety": "normal", **{k: extra_default(g, k) for k in EXTRAS},
+            "drum_variety": "normal", "player": "natural", **{k: extra_default(g, k) for k in EXTRAS},
             **{k_ + "_" + p_: "varies" for p_ in SOUND_PARTS for k_ in ("tone", "touch", "notes")}}
 
 
@@ -1504,7 +1505,7 @@ def _follow_form(layout, song_bpm, fb, duration):
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 3):
+            hooks_pick: int = None, variety: int = 4):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -1636,7 +1637,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                 or [x for x in o if x not in last1_] or [x for x in o if x != last_i.get(role)] or o
             # the genre's signature stays the most likely, its own sounds next, the rest of its palette gets turns (its
             # identity stays: 'trap shouldn't drift toward plugg'); his Mixer weights multiply
-            ws = [(4.0 if x == sig_ else 2.0 if x in core else 0.6) * _wnum(w.get(x, 1)) for x in fresh]
+            ws = [(4.0 if x == sig_ else 2.0 if x in core else 0.6) * _wnum(w.get(x, 1))
+                  * (0.5 if variety >= 4 and x in MODELLED_ACOUSTIC and _wnum(w.get(x, 1)) <= 1 else 1.0)   # v4: recorded first
+                  for x in fresh]
             return rng_i.choices(fresh, weights=ws)[0]
         o = [x for x in opts if x in avail and x not in avoid and x not in not_]
         o += [x for x, wt in w.items() if _wnum(wt) > 0 and x in avail and x not in avoid and x not in o]   # his additions
@@ -2196,6 +2199,14 @@ def session_player_note(S) -> str:
             bits.append(f"{p_}: fretted {NAMES_EN.get(x_, x_)}, {pl_['slurs']} hammer-ons / pull-offs, vibrato on {pl_['vibrato']} long notes")
         elif _held(x_) and S.notes.get(p_):
             bits.append(f"{p_}: {NAMES_EN.get(x_, x_)} legato, swelling in")
+    if getattr(S, "v4", False):
+        bits.append("piano re-pedalled with the harmony (dampers + key release)" if any(
+            _sp_family(S.inst.get(p_)) == "keys" for p_ in ("chords", "lead", "counter", "arp")) else "")
+        bits.append("strings / winds / voices a few cents off like real players" if any(
+            _sp_family(S.inst.get(p_)) in ("strings", "winds", "choir") for p_ in ("chords", "lead", "counter", "pad", "double", "arp")) else "")
+        if getattr(S, "player_mode", "natural") != "natural":
+            bits.append(f"human feel: {S.player_mode}")
+        bits = [b_ for b_ in bits if b_]
     pf_ = getattr(S, "player_feel", None) or {}
     if pf_:
         lm_ = pf_.get("late_ms", 0)
@@ -2214,6 +2225,10 @@ def _held(x) -> bool:
         return x in PAD_SOUNDS
 
 
+# 22 Dec (variety 4, MooNxShaDoOW: "make every sound more natural and human"): acoustic instruments the studio models
+# in code (no recording of a real one exists in its free libraries) - still played, but a recorded sound comes first
+MODELLED_ACOUSTIC = ("music_box", "celesta", "toy_piano", "steel_drum", "hang_drum", "banjo", "accordion", "harmonica",
+                     "pan_flute", "koto", "sitar", "oud", "qanun", "balalaika", "ney", "duduk")
 REAL_FOR = {"nylon_guitar": "guitar_acoustic"}   # a modelled sound -> the recorded one the studio picks instead
 GUITARS = ("guitar", "nylon_guitar", "guitar_acoustic", "guitar_hollow", "guitar_rock", "banjo", "balalaika", "oud")
 
@@ -2252,7 +2267,8 @@ def guitar_lines(S, rh):
             nxt = ns[i + 1] if i + 1 < len(ns) else None
             a = {}
             gap_in = t - prev[0] if prev else 9.0
-            if prev and 0.03 < gap_in <= beat / 2 + 0.02 and 1 <= abs(m - prev[1]) <= 3 and slurs < 2 and part != "arp":
+            if prev and 0.03 < gap_in <= beat / 2 + 0.02 and 1 <= abs(m - prev[1]) <= 3 and slurs < 2 and part != "arp" \
+                    and (not getattr(S, "v4", False) or rh.random() < 0.5):  # v4: a player picks about half of them anyway
                 a["h"] = True
                 slurs += 1
                 v *= 0.82                                                     # a slur is softer than a pick
@@ -2292,8 +2308,12 @@ def humanize(S, seed):
     import session_player as SP
     rh = random.Random(((seed or 0) * 40503 + 11) & 0xFFFFFFFF)
     F = SP.feel(S.genre)
-    late, loose = F["late_ms"] / 1000.0, F["loose_ms"] / 1000.0
-    vc, vs = F["vel"]
+    S.v4 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 4
+    hum_ = (getattr(S, "feel", None) or {}).get("player") if S.v4 else None      # his Mixer: Human feel
+    k_loose, k_late, k_vel = {"tight": (0.4, 0.5, 0.6), "loose": (1.8, 1.4, 1.4)}.get(hum_, (1.0, 1.0, 1.0))
+    late, loose = F["late_ms"] / 1000.0 * k_late, F["loose_ms"] / 1000.0 * k_loose
+    vc, vs = F["vel"][0], F["vel"][1] * k_vel
+    S.player_mode = hum_ or "natural"
     beat = S.bar_s / 4
     step16 = S.bar_s / 16
     swing_ = float(getattr(S, "swing", 0.0) or 0.0) if F.get("swing") else 0.0
@@ -2312,7 +2332,8 @@ def humanize(S, seed):
                     n = (n[0] + swing_ * step16 * 0.5,) + tuple(n[1:])
                 new.append(n)
             out = sorted(new, key=lambda n: (n[0], n[1]))
-        if (held or T.get("legato")) and part in ("lead", "counter", "arp"):
+        stab_ = S.v4 and F.get("staccato", 1.0) < 1.0 and SP.family(inst) == "synth_lead"   # rage: short stabs, never legato
+        if (held or T.get("legato")) and part in ("lead", "counter", "arp") and not stab_:
             # legato: each note sustains until the next one starts (a phrase ends at a gap of more than 2 beats)
             starts = sorted({n[0] for n in out})
             nxt = {t: (starts[i + 1] if i + 1 < len(starts) else None) for i, t in enumerate(starts)}
@@ -2388,8 +2409,9 @@ def humanize(S, seed):
         x_ = S.inst.get(p_)
         if not x_:
             continue
-        if _held(x_) or SP.technique(x_).get("legato"):                       # a bow / breath swells in - no click
-            if p_ != "chords":
+        if (_held(x_) or SP.technique(x_).get("legato")) and not (getattr(S, "v4", False) and F.get("staccato", 1.0) < 1.0
+                                                                  and SP.family(x_) == "synth_lead"):
+            if p_ != "chords":                                                # a bow / breath swells in - no click
                 sh_.setdefault(p_, {"att": 0.0, "len": 1.0})
                 sh_[p_]["att"] = max(sh_[p_].get("att", 0.0), 0.012)
                 sh_[p_]["len"] = max(sh_[p_].get("len", 1.0), 1.0)          # (and never cut back into chops)
@@ -2411,6 +2433,13 @@ def player_art(S, F, rh):
     S.art = dict(getattr(S, "art", None) or {})
     beat = S.bar_s / 4
     wow = float(F.get("wow", 0) or 0)
+    pedal_ = []                                                               # where the harmony changes (a pianist re-pedals)
+    prev_set = None
+    for t_, g_ in sorted(_chord_groups(S.notes.get("chords") or []).items()):
+        set_ = frozenset(n[1] % 12 for n in g_)
+        if prev_set is not None and set_ != prev_set:
+            pedal_.append(t_)
+        prev_set = set_
     for part in ("lead", "counter", "arp", "chords", "double", "pad"):
         inst, notes = S.inst.get(part), S.notes.get(part) or []
         if not inst or not notes:
@@ -2433,6 +2462,14 @@ def player_art(S, F, rh):
                 a["swell"] = True                                             # the bow / breath grows into the note and eases off
             if wow and fam in ("keys", "guitar", "mallets", "winds"):
                 a["wow"] = (wow, rh.uniform(0.0, 6.28))                       # tape: a slow drift of a few cents
+            if getattr(S, "v4", False):
+                if fam in ("strings", "winds", "choir") or inst in ("ney", "duduk", "harmonica"):
+                    a["tune"] = max(-6.0, min(6.0, rh.gauss(0.0, 3.0)))       # a bow / breath / voice is never exactly in tune
+                if fam == "keys" and pedal_:
+                    up_ = next((c_ for c_ in pedal_ if c_ > t + d * 0.98 + 0.02), None)   # the pedal lifts as the harmony moves
+                    if up_ is not None:
+                        a["cut"] = min(a.get("cut", 9e9), up_ + 0.03 - t)
+                        a["damp"] = True                                      # the dampers come down (+ the key's own release)
             if a:
                 art[round(t, 3)] = a
         if art:
@@ -2997,6 +3034,14 @@ def own_drum_choice(S, samples_dir) -> dict:
     return out
 
 
+def _sp_family(x) -> str:
+    try:
+        import session_player as SP_
+        return SP_.family(x)
+    except Exception:
+        return ""
+
+
 def _articulate(y, a, real_hammer=False):
     """The Session Player's touch on one rendered note: a slur without a real hammer recording loses the pick's click
     (12 ms swell from 25%), a glide / scoop into the pitch, vibrato after the note has rung a moment, the bow / breath
@@ -3091,6 +3136,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
         used[part] = name
         lo, hi = inst.range()
         art_ = (getattr(S, "art", None) or {}).get(part) or {}
+        bright_ = bool(getattr(S, "v4", False) and getattr(inst, "layers", 2) <= 1
+                       and _sp_family(name) in ("keys", "mallets", "guitar", "short_strings"))
         ham_ = INS.get(name + "_hammer", samples_dir, ffmpeg) if art_ and (name + "_hammer") in INS.SPECS else None
         for t, m, d, v in notes:
             a_ = art_.get(round(t, 3)) if art_ else None
@@ -3100,12 +3147,20 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
                 m -= 12
             m_ = m + (de_["oct"].get(part, 0) if part in ("lead", "counter") and lo <= m + de_["oct"].get(part, 0) <= hi else 0)
             sh_ = (de_.get("shape") or {}).get(part)
+            if a_ and a_.get("tune"):
+                m_ = m_ + a_["tune"] / 100.0
             if a_ and a_.get("h") and ham_ is not None:                     # the real hammer-on recording
                 y = ham_.render(m_, v, d * sh_["len"] if sh_ else d, rng)
             else:
                 y = inst.render(m_, v, d * sh_["len"] if sh_ else d, rng)
             if a_ and y is not None:
                 y = _articulate(y, a_, ham_ is not None)
+            if bright_ and y is not None:                                     # one recorded strength only: a harder hit is brighter
+                y = _onepole(y, 2500.0 + 12000.0 * float(v) ** 1.5)
+            if a_ and a_.get("damp") and y is not None and hasattr(inst, "release_note"):
+                yr_ = inst.release_note(m_, v, rng)                           # the key's own release (felt and dampers)
+                if yr_ is not None:
+                    _place(mel[part], yr_, t + a_.get("cut", d), pans[part])
             if sh_ and y is not None and sh_["att"] > 0:                      # a softer start for this part (this beat)
                 a_ = min(len(y), int(sh_["att"] * SR))
                 if a_ > 1:

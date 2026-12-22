@@ -24,6 +24,7 @@ const MX_FEEL = [
     ["swing", "Swing", "Straight 16ths, or a laid-back shuffle (boom bap / lo-fi feel)", [["none", "None"], ["light", "Light"], ["heavy", "Heavy"]]],
     ["drums", "Drum moments", "The fills and switch-ups the producer adds - strict keeps the loop steady", [["strict", "Strict"], ["normal", "Normal"], ["wild", "Wild"]]],
     ["punch", "Drum punch", "How hard the kick and snare hit", [["soft", "Soft"], ["normal", "Normal"], ["hard", "Hard"]]],
+    ["player", "Human feel", "How the Session Player plays every instrument: Natural = each genre's own feel (on the grid in drill and trap, laid back in boom bap and lo-fi); Tight = closer to the grid and more even; Loose = more laid back, more human push and pull", [["tight", "Tight"], ["natural", "Natural"], ["loose", "Loose"]]],
     ["drum_variety", "Drum variety", "How different the drums sound: each beat tunes and colours its kit its own way, and no two hits are exactly alike. Same = the kit exactly as it is", [["same", "Same"], ["normal", "Normal"], ["wide", "Wide"]]],
     ["hat_rolls", "Hi-hat rolls", "Fast hi-hat rolls in some bars (trap / drill)", ONOFF],
     ["skips", "Beat skips", "The drums and 808 cut out for half a bar now and then (plugg style)", ONOFF],

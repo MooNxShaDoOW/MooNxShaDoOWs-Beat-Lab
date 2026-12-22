@@ -303,6 +303,55 @@ class Instrument:
     def ok(self):
         return bool(self.zones)
 
+    @property
+    def layers(self) -> int:
+        """How many recorded strengths (velocity layers) this instrument has."""
+        return len({round(z["dyn"], 3) for z in self.zones})
+
+    def release_note(self, midi: float, vel: float, rng=random):
+        """The key-release sound for this note (None when the instrument has none): the nearest recorded release, at the
+        same loudness scale as its notes (scaled by the note's own sustain sample) and a little softer for soft notes."""
+        if self.name not in RELEASES or not self.zones:
+            return None
+        if not hasattr(self, "_rel"):
+            self._rel = []
+            try:
+                off = 0
+                z0 = self.zones[0]
+                pm, _ = parse_note(z0["file"])
+                off = int(round(z0["midi"] - pm)) if pm is not None else 0     # the same octave numbering as its notes
+                for g in RELEASES[self.name]:
+                    for p in sorted(glob.glob(os.path.join(self.root, g, "*.*"))):
+                        if p.lower().endswith((".wav", ".flac")):
+                            m_, _ = parse_note(p)
+                            if m_ is not None:
+                                self._rel.append({"file": p, "midi": m_ + off})
+            except Exception:
+                self._rel = []
+        if not self._rel:
+            return None
+        dmin = min(abs(z["midi"] - midi) for z in self._rel)
+        z = rng.choice([z for z in self._rel if abs(z["midi"] - midi) <= dmin + 1e-6])
+        key = ("rel", z["file"])
+        if key not in self.cache:
+            try:
+                x = _decode(z["file"], self.ffmpeg)
+            except Exception:
+                return None
+            if x.shape[1] == 1:
+                x = np.repeat(x, 2, axis=1)
+            # the same gain its notes got: the nearest sustain sample's normalisation
+            zs = min(self.zones, key=lambda q: (abs(q["midi"] - z["midi"]), abs(q["dyn"] - 0.6)))
+            raw = _decode(zs["file"], self.ffmpeg)
+            r = float(np.sqrt(np.mean(raw[: int(0.6 * SR)] ** 2))) + 1e-9
+            self.cache[key] = (x[:, :2] * (0.1 / r)).astype(np.float32)
+        y = self.cache[key]
+        ratio = 2 ** ((midi - z["midi"]) / 12.0)
+        if abs(ratio - 1.0) > 1e-4:
+            pos = np.arange(0, len(y) - 1, ratio)
+            y = np.stack([np.interp(pos, np.arange(len(y)), y[:, c]) for c in (0, 1)], 1).astype(np.float32)
+        return (y * (0.5 + 0.5 * float(min(1.0, max(0.05, vel))))).astype(np.float32)
+
     def range(self):
         ms = [z["midi"] for z in self.zones]
         return (min(ms), max(ms)) if ms else (0, 0)
@@ -706,7 +755,10 @@ def get(name, samples_dir, ffmpeg="ffmpeg"):
     return _POOL[key]
 
 
-ARTICULATIONS = ("guitar_hollow_hammer",)   # playing techniques of another instrument - not pickable on their own
+ARTICULATIONS = ("guitar_hollow_hammer",)
+# 22 Dec: the pianos' own RELEASE recordings (the felt dampers coming down as a key is let go) - the Session Player
+# plays them when he lifts the pedal, so a chord change sounds like a real piano, not a sample being cut
+RELEASES = {"piano": ["_packs/VCSL_Keys/Upright Piano, Y/Releases"], "grand_piano": ["_packs/VCSL_Keys/Grand Piano, K/Releases"]}   # playing techniques of another instrument - not pickable on their own
 
 
 def available(samples_dir, ffmpeg="ffmpeg"):

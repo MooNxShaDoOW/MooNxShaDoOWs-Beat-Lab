@@ -87,7 +87,7 @@ class InstrumentVariety(unittest.TestCase):
     def test_old_beats_replay_exactly(self):
         """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
         S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
-        self.assertEqual(S.replay["variety"], 3)
+        self.assertEqual(S.replay["variety"], 4)
         src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('variety=rp.get("variety", 1)', src)
         a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)
@@ -344,3 +344,86 @@ class SessionPlayerKnowledge(unittest.TestCase):
         line = next(c[1] for c in S.checks if c[1].startswith("Session Player"))
         self.assertIn("laid back", line)
         self.assertIn("tape wow", line)
+
+
+class SessionPlayerV4(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "make sure the Session Player has more control to make every sound more natural and human
+    and refined ... fix all our instruments"). Variety 4 = new beats; variety 3 beats (made earlier tonight) re-play exactly."""
+    AV = InstrumentVariety.AV
+    FH = {"all1": [], "g3": [], "seen": []}
+
+    def beat(self, g, seed=3, variety=4, **kw):
+        return C.compose(g, seed=seed, duration=120.0, available=self.AV, recent=[], form_hist=self.FH, variety=variety,
+                         prefs=kw.pop("prefs", {}), **kw)
+
+    def test_variety_3_beats_replay_exactly(self):
+        import importlib.util
+        ref = "/tmp/oldc/composer_v3ref.py"
+        if not os.path.exists(ref):
+            self.skipTest("no reference composer")
+        spec = importlib.util.spec_from_file_location("composer_v3ref", ref)
+        old = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(old)
+        old.HISTORY_FILE = C.HISTORY_FILE
+        for g in ("drill", "rage", "r&b", "pop"):
+            a = self.beat(g, seed=11, variety=3)
+            b = old.compose(g, seed=11, duration=120.0, available=self.AV, recent=[], form_hist=old_fh(), variety=3, prefs={})
+            self.assertEqual(a.inst, b.inst)
+            self.assertEqual(a.notes, b.notes)
+            self.assertEqual(a.art, b.art)
+
+    def test_piano_is_repedalled_and_strings_are_human(self):
+        S = self.beat("r&b", seed=2, prefs={"inst": {"chords": {"piano": 100}, "lead": {"strings": 100}}})
+        self.assertEqual(S.inst["chords"], "piano")
+        ch = S.art.get("chords") or {}
+        self.assertTrue(any(a.get("damp") for a in ch.values()))
+        tunes = [a["tune"] for a in (S.art.get("lead") or {}).values() if "tune" in a]
+        self.assertTrue(tunes and all(abs(x) <= 6.0 for x in tunes) and len(set(tunes)) > 3)
+
+    def test_rage_leads_stab(self):
+        S = self.beat("rage", seed=5)
+        if SP.family(S.inst["lead"]) != "synth_lead":
+            self.skipTest("lead is not a synth lead")
+        ns = sorted(S.notes["lead"])
+        joined = sum(1 for a, b in zip(ns, ns[1:]) if a[0] + a[2] >= b[0])
+        self.assertLess(joined, len(ns) * 0.5)
+
+    def test_human_feel_control(self):
+        def spread(mode):
+            S = self.beat("lo-fi", seed=7, prefs={"feel": {"player": mode}})
+            step = S.bar_s / 16
+            d = [((n[0] / step) - round(n[0] / step)) * step for n in S.notes["lead"]]
+            m = sum(d) / len(d)
+            return (sum((x - m) ** 2 for x in d) / len(d)) ** 0.5, S
+        tight, St = spread("tight")
+        loose, Sl = spread("loose")
+        self.assertLess(tight, loose)
+        self.assertEqual(Sl.player_mode, "loose")
+        self.assertIn("player", C.FEEL_OPTS)
+        self.assertEqual(C.feel_defaults("trap")["player"], "natural")
+
+    def test_recorded_sounds_come_first(self):
+        n_mod = {3: 0, 4: 0}
+        for v in (3, 4):
+            for sd in range(30):
+                S = self.beat("trap", seed=100 + sd, variety=v)
+                n_mod[v] += sum(1 for r in ("chords", "lead", "counter", "pad") if S.inst.get(r) in C.MODELLED_ACOUSTIC)
+        self.assertLessEqual(n_mod[4], n_mod[3])
+
+    def test_piano_release_sound(self):
+        import numpy as np, tempfile, wave
+        tmp = tempfile.mkdtemp()
+        def wav(p, f0, n=0.6):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            t = np.arange(int(44100 * n)) / 44100
+            y = (np.sin(2 * np.pi * f0 * t) * np.exp(-t * 3) * 0.3 * 32767).astype("<i2")
+            with wave.open(p, "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100); w.writeframes(y.tobytes())
+        for o in (3, 4, 5):
+            wav(f"{tmp}/_packs/VCSL_Keys/Upright Piano, Y/Sustains/Upright1_Sus_C{o}_vl2_rr1.wav", 440 * 2 ** ((12 * (o + 1) - 69) / 12), 2.0)
+            wav(f"{tmp}/_packs/VCSL_Keys/Upright Piano, Y/Releases/Upright1_Rel_C{o}_vl2_rr1.wav", 80, 0.3)
+        inst = I.Instrument("piano", tmp)
+        r = inst.release_note(60, 0.6, __import__("random").Random(1))
+        self.assertIsNotNone(r)
+        self.assertTrue(np.isfinite(r).all() and 0 < float(np.abs(r).max()) < 2.0)
+        self.assertEqual(inst.layers, 1)
