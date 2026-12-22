@@ -578,10 +578,14 @@ def _mix_notes(bp, target, what):
             big.append(t)
     hr = (bp["high"] + 0.002) / (target["high"] + 0.002)
     by_design = hr > 1 and target["high"] < 0.028 and bp["high"] <= 0.08   # a dark upload: release-clear on purpose
+    # 22 Dec (MooNxShaDoOW: keep the hats quiet and soft - they clicked - and stop marking it): a composed beat's darker
+    # top comes from the hats he asked for, so it is his choice (like his Mixer settings) - said, never counted as a fault
+    his_hats = hr < 1 and bool(_STATE.get("composed")) and bool(target.get("genre_refs"))
     if (hr >= 2 or hr <= 0.5) and not by_design:
-        t = f"{'brighter' if hr > 1 else 'darker'} top ({bp['high'] * 100:.1f}% highs vs {target['high'] * 100:.1f}%)"
+        t = f"{'brighter' if hr > 1 else 'darker'} top ({bp['high'] * 100:.1f}% highs vs {target['high'] * 100:.1f}%)" \
+            + (" - your quiet, soft hats (your choice)" if his_hats else "")
         notes.append(t)
-        if hr >= 3.5 or hr <= 0.3:
+        if (hr >= 3.5 or hr <= 0.3) and not his_hats:
             big.append(t)
     dw = bp["width"] - target["width"]
     if abs(dw) >= 0.15 and not (dw > 0 and target["width"] < 0.22 and bp["width"] <= 0.5):   # release width on purpose

@@ -59,6 +59,8 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
   your NVIDIA card's temperature: when the PC is busy or the card is hot (80 C+) it does one thing at a time and lets the
   card cool first. **Settings -> Performance -> Light** never does two things at once (older PCs, or while you game).
   Same beats either way - only the time changes.
+- **Your quiet, soft hats are your choice**: the team still mentions the darker top they give, but no longer marks a
+  beat down for it. The instruments also keep their own high end now.
 - **Beat like a song follows the song, not your Mixer**: your Mixer settings shape your own beats only; a beat like a
   song uses the genre's own sounds and the song's length. If the link can't be used, nothing is made and the app asks
   for the song another way.

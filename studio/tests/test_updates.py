@@ -207,3 +207,21 @@ class SpeedSameSound(unittest.TestCase):
         src = open(os.path.join(os.path.dirname(HERE), "studio_parts", "06_mastering.py"), encoding="utf-8").read()
         self.assertIn("asplit=2[o][m];[m]ebur128=peak=true", src)
         self.assertIn("got, tp = _limit(gain)", src)
+
+
+class QuietHatsAreHisChoice(unittest.TestCase):
+    """22 Dec: the darker top of composed beats comes from the quiet soft hats he asked for - noted, never a fault."""
+    def test_dark_top_not_a_fault_for_composed(self):
+        import critic as C
+        bp = {"bass": 0.62, "high": 0.009, "width": 0.25, "punch_db": 9.0}
+        tg = {"bass": 0.6, "high": 0.05, "width": 0.25, "punch_db": 9.0, "genre_refs": True}
+        old = C._STATE.get("composed")
+        try:
+            C._STATE["composed"] = True
+            notes, big = C._mix_notes(bp, tg, "the drill references")
+            self.assertTrue(any("your choice" in n for n in notes))
+            self.assertEqual(big, [])
+            C._STATE["composed"] = False
+            self.assertTrue(C._mix_notes(bp, tg, "x")[1])
+        finally:
+            C._STATE["composed"] = old
