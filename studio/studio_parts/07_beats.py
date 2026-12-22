@@ -130,7 +130,35 @@ def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm
     return st
 
 
-def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: float, n_aud: int = COMPOSE_AUDITIONS,
+def _composed_beat(*a, **kw) -> dict:
+    """22 Dec (MooNxShaDoOW: "optimize it for faster workloads, same quality"): measure before changing anything. When
+    <logs>/profile_on exists, each beat is timed function by function into <logs>/profile/ (off otherwise: no cost)."""
+    flag_ = os.path.join(LOG_DIR, "profile_on")
+    if not os.path.exists(flag_):
+        return _composed_beat_run(*a, **kw)
+    import cProfile, pstats, io as _io
+    pr_ = cProfile.Profile()
+    t0_ = time.time()
+    try:
+        return pr_.runcall(_composed_beat_run, *a, **kw)
+    finally:
+        try:
+            out_ = _io.StringIO()
+            st_ = pstats.Stats(pr_, stream=out_)
+            out_.write(f"beat: {a[0] if a else kw.get('genre_name')}  total {time.time() - t0_:.1f} s\n\n== by total time inside ==\n")
+            st_.sort_stats("tottime").print_stats(35)
+            out_.write("\n== by cumulative time ==\n")
+            st_.sort_stats("cumulative").print_stats(60)
+            d_ = os.path.join(LOG_DIR, "profile")
+            os.makedirs(d_, exist_ok=True)
+            with open(os.path.join(d_, time.strftime("%Y%m%d_%H%M%S") + f"_{a[0] if a else 'beat'}.txt".replace("&", "n").replace(" ", "")),
+                      "w", encoding="utf-8") as fh_:
+                fh_.write(out_.getvalue())
+        except Exception:
+            pass
+
+
+def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: float, n_aud: int = COMPOSE_AUDITIONS,
                    ref_note: str = "", no_fx: bool = False, project: dict = None, follow: dict = None, like: bool = False) -> dict:
     """THE STUDIO COMPOSES AND PLAYS (no AI audio): the composer writes the beat, the real instruments play it, the
     signature kit + 808 variant drive it, then the studio's own mastering, check and critique finish it. ~1 minute."""
