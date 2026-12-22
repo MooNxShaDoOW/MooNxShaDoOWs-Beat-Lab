@@ -51,6 +51,82 @@ class TeamDensityV11(unittest.TestCase):
         rv_ = C.producer_review(S11)
         self.assertTrue(any("the team" in t and ok for ok, t in rv_), rv_)
 
+
+class BassBreathesV12(unittest.TestCase):
+    """23 Dec (MooNxShaDoOW: "whats that sound that keep playing constantly" / "i hear this sound ... alot in our beats in all
+    genres im getting bored of it" / "it dosent fit every genre also its always constant")."""
+    def make(self, g, sd, **k):
+        import instruments as I
+        return C.compose(g, None, None, sd, "", None, 180.0, set(I.SPECS) | set(I.SYNTHS), prefs={}, recent=k.pop("recent", []), **k)
+
+    def full_bars(self, S):
+        c = {}
+        for n in S.notes["bass"]:
+            b = int(n[0] / S.bar_s + 1e-6)
+            c[b] = c.get(b, 0) + n[2]
+        return sum(v > 0.95 * S.bar_s for v in c.values()) / max(1, len(c))
+
+    def test_never_a_constant_hum(self):
+        for g in ("trap", "phonk", "rage", "plugg", "hip hop", "r&b", "drill"):
+            for sd in range(1, 9):
+                self.assertLess(self.full_bars(self.make(g, sd)), 0.3, (g, sd))
+        self.assertGreater(self.full_bars(self.make("trap", 3, variety=11)), 0.8)   # (an old beat re-plays as it was)
+
+    def test_hooks_play_another_line_and_it_listens(self):
+        for sd in range(1, 12):
+            S = self.make("trap", sd)
+            self.assertNotEqual(S.design["bass_line"], S.design["bass_line_hook"])
+            self.assertEqual(len(S.design["bass_listens"]), 2)
+            self.assertGreater(len({round(n[3], 2) for n in S.notes["bass"]}), 2)
+
+    def test_every_player_listens_and_shapes(self):
+        tot = {"stepped_back": 0, "answered": 0, "phrases": 0, "breaths": 0}
+        for g in ("trap", "r&b", "lo-fi", "g-funk", "pop"):
+            for sd in range(1, 5):
+                S, T = self.make(g, sd), self.make(g, sd)
+                self.assertEqual(S.notes, T.notes)                             # the same seed plays the same
+                self.assertFalse(getattr(self.make(g, sd, variety=11), "band", None))
+                self.assertTrue(all(n[2] > 0 and 0 < n[3] <= 1 for ns in S.notes.values() for n in ns))
+                for k in tot:
+                    tot[k] += S.band[k]
+        self.assertGreater(min(tot.values()), 5, tot)
+
+    def test_every_player_on_his_own_floor(self):
+        import numpy as np, session_player as SP
+        near = {11: 0, 12: 0}
+        for g in ("trap", "r&b", "lo-fi", "pop", "plugg"):
+            for sd in range(1, 9):
+                for v in near:
+                    S = self.make(g, sd, variety=v)
+                    md = {p: np.median([n[1] for n in S.notes[p]]) for p in ("lead", "arp") if S.notes.get(p)}
+                    near[v] += len(md) == 2 and abs(md["lead"] - md["arp"]) <= 3
+                for p, x in S.inst.items():
+                    if p != "bass" and x in SP.ONE_NOTE and p not in ("lead",):
+                        self.assertTrue(all(len(g_) == 1 for g_ in C._chord_groups(S.notes.get(p) or []).values()), (g, sd, p, x))
+        self.assertLess(near[12], 0.6 * near[11], near)
+
+    def test_808_and_instruments_share_the_space(self):
+        import numpy as np
+        t = np.arange(C.SR * 4) / C.SR
+        two = lambda x: np.repeat(x[:, None], 2, 1).astype(np.float32)
+        on = (t < 2).astype(float)
+        bass, mel = two(np.sin(2 * np.pi * 50 * t) * on), two(0.3 * np.sin(2 * np.pi * 80 * t))
+        b, m, tm = C._make_room(bass, mel, {"pad": mel.copy()})
+        rms = lambda x, a, z: float(np.sqrt(np.mean(x[int(a * C.SR):int(z * C.SR)] ** 2)))
+        self.assertLess(rms(m, 0.5, 1.5), 0.75 * rms(m, 2.5, 3.5))            # room for the 808 only while it plays
+        self.assertTrue(np.allclose(tm["pad"], m, atol=1e-4))                 # the exported parts still add up
+
+    def test_the_next_beat_gets_another_line(self):
+        for sd in range(1, 20):
+            a = self.make("trap", sd, recent=[{"design": {"bass_line": "bounce"}}, {"design": {"bass_line": "stab"}}])
+            self.assertNotIn(a.design["bass_line"], ("bounce", "stab"))
+
+    def test_the_808_stays_where_it_belongs(self):
+        n = {g: sum(self.make(g, sd).inst["bass"] == "808" for sd in range(1, 31)) for g in ("trap", "drill", "phonk", "r&b", "hip hop")}
+        self.assertEqual((n["trap"], n["drill"], n["phonk"]), (30, 30, 30))
+        self.assertLess(max(n["r&b"], n["hip hop"]), 18)
+        self.assertGreater(min(n["r&b"], n["hip hop"]), 1)
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -102,7 +178,7 @@ class InstrumentVariety(unittest.TestCase):
     def test_old_beats_replay_exactly(self):
         """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
         S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
-        self.assertEqual(S.replay["variety"], 11)
+        self.assertEqual(S.replay["variety"], 12)
         src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('variety=rp.get("variety", 1)', src)
         a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)

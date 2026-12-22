@@ -6,6 +6,7 @@ render(song, samples_dir, out_dir)  -> mix.wav + stems (drums / bass / melody) f
 MooNxShaDoOW's rules built in: 3:30 beats, Hook 1 between 0:30 and ~1:00 (verse length in FELT bars, 16 for rap),
 Hook 2 after the second verse, room for a voice in the verses, the hooks full; every note is the studio's own
 (copyright-free); a reference song only sets tempo / key / energy - never its notes."""
+import bisect
 import math
 import os
 import re
@@ -534,7 +535,7 @@ def remember(S):
         h.append({"genre": S.genre, "shape": getattr(S, "form", ""), "sig": _sig(S.sections, S.bar_s),
                   "bpm": round(float(S.bpm)), "key": S.key, "prog": getattr(S, "prog", None),
                   "inst": {k: v for k, v in (getattr(S, "inst", None) or {}).items() if k != "bass"},
-                  "design": {k: (getattr(S, "design", None) or {}).get(k) for k in ("chords", "arp", "space", "hats")}})
+                  "design": {k: (getattr(S, "design", None) or {}).get(k) for k in ("chords", "arp", "space", "hats", "bass_line")}})
         os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
         tmp = HISTORY_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -1511,6 +1512,56 @@ def _follow_form(layout, song_bpm, fb, duration):
     return named
 
 
+# 23 Dec (variety 12, MooNxShaDoOW: "whats that sound that keep playing constantly" / "i hear this sound ... alot in our beats in
+# all genres im getting bored of it"): the 808 was held until the next kick, on the chord's root, in 97% of all bars. Each
+# beat now gets its own bass line - never the last beats' one - and it always breathes.
+BASS_LINES = {"held": "long notes that let go before the next one", "bounce": "short bouncing notes", "call": "a bar of bass, a bar of space",
+              "walk": "a line that moves between the chord's notes", "stab": "one long note, then quick ones", "few": "few notes, a lot of room"}
+BASS_FOR = {"drill": ("held", "call", "walk"), "rage": ("bounce", "stab", "call", "held"), "phonk": ("bounce", "stab", "walk", "call", "held")}
+BASS_GROOVES = {   # bass guitar / upright / moog: (place in the bar, strength, interval)
+    "funk": ([(0, 0.9, 0), (0.375, 0.6, 0), (0.5, 0.75, 7), (0.875, 0.55, 12)], [(0, 0.9, 0), (0.1875, 0.55, 0), (0.625, 0.75, 0), (0.8125, 0.55, 7)],
+             [(0, 0.9, 0), (0.25, 0.5, 12), (0.4375, 0.7, 0), (0.6875, 0.6, 7)], [(0, 0.9, 0), (0.5625, 0.7, 0), (0.75, 0.6, 7)]),
+    "laid": ([(0, 0.9, 0), (0.625, 0.65, 0)], [(0, 0.9, 0), (0.4375, 0.6, 0), (0.6875, 0.6, 7)], [(0, 0.9, 0), (0.75, 0.6, 7)],
+             [(0, 0.9, 0), (0.3125, 0.5, 0), (0.5, 0.7, 0)])}
+
+
+def bass_bar(line, kicks, bar_s, in_sec, kind, chord, rng, keep_last=False):
+    """One bar of the beat's 808 line: [(start s, length s, interval over the root, strength)]. It starts on kicks (the 808
+    and the kick are one hit), always lets go before the next note, and rests at the end of every second bar.
+    keep_last: this bar's last note slides into the next bar, so it has to reach it."""
+    beat, n, out = bar_s / 4, len(kicks), []
+    third, fifth = chord
+    odd = in_sec % 2 == 1
+    use = list(range(n))
+    if line == "call" and odd:
+        use = use[:1]
+    elif line == "few":
+        use = use[:1] if odd or n < 3 else [0, n - 1]
+    if keep_last and n - 1 not in use:
+        use.append(n - 1)
+    for j, i in enumerate(use):
+        k = kicks[i]
+        room = (kicks[use[j + 1]] if j + 1 < len(use) else bar_s) - k
+        last = i == n - 1
+        if keep_last and last:
+            out.append((k, room, 0, 0.82))
+            continue
+        d = room - min(0.35 * room, beat * 0.3)                               # it always lets go before the next one
+        cap = {"held": 2.0, "bounce": 0.6, "call": 1.0 if odd else 1.4, "walk": 0.9, "stab": 1.6 if i == 0 else 0.35, "few": 1.5}[line] * beat
+        if kind == "hook":
+            cap *= 1.25                                                       # the hooks carry more weight
+        d = min(d, cap)
+        if odd and j == len(use) - 1 and kind != "hook":
+            d = min(d, 0.55 * beat)                                           # the phrase breathes
+        iv = 0
+        if line == "walk" and i > 0:
+            iv = (fifth, 0, third, fifth, 12)[(i + in_sec) % 5]
+        elif line == "stab" and last and odd:
+            iv = 12
+        out.append((k, max(0.08, d), iv, 0.9 if i == 0 else 0.82))
+    return out
+
+
 DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, "medium": {"hook": 4, "verse": 2},
            "full": {"hook": 5, "verse": 3}, "lush": {"hook": 6, "verse": 4}}   # melodic layers (the order matters: replays draw from it)
 
@@ -1518,7 +1569,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 11):
+            hooks_pick: int = None, variety: int = 12):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -1827,6 +1878,15 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         S.design["shape"] = {p_: {"att": rng_i.choice((0.0, 0.0, 0.003, 0.008, 0.015)),      # (punch .. soft) and how long
                                   "len": round(rng_i.uniform(0.85, 1.15), 3)}                # its notes are held
                              for p_ in ("chords", "lead", "counter", "pad", "double", "arp")}
+    if variety >= 12 and not plan:                                            # this beat's own bass line (its own dice)
+        rng_b = random.Random(((seed or 0) * 6007 + 29 + int(alt or 0)) & 0xFFFFFFFF)
+        used_b = [((r_ or {}).get("design") or {}).get("bass_line") for r_ in (recent_ or [])[:2]]
+        pool_b = BASS_FOR.get(g, ("bounce", "call", "walk", "stab", "few", "held"))
+        S.design["bass_line"] = rng_b.choice([x for x in pool_b if x not in used_b] or list(pool_b))
+        S.design["bass_line_hook"] = rng_b.choice([x for x in pool_b if x not in (S.design["bass_line"], "few")])   # the hooks play another
+        gv_ = BASS_GROOVES["funk" if g in ("g-funk", "r&b", "pop") else "laid"]
+        S.design["bass_groove"] = rng_b.sample(range(len(gv_)), 2)            # one for the verses, one for the hooks
+        S.design["bass_len"] = round(rng_b.uniform(0.13, 0.24), 3)
     if F_.get("tone"):                                                        # his colour for every part
         S.design["tone"] = {p_: {"dark": "dark", "warm": "warm", "bright": "open"}[F_["tone"]] for p_ in S.design.get("tone", {})}
     for p_ in SOUND_PARTS:                                                    # his per-instrument sound (more specific wins)
@@ -1855,6 +1915,14 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.inst["bass"] = P["bass"] if P["bass"] == "808" else (P["bass"] if P["bass"] in avail else ("bass_guitar" if "bass_guitar" in avail else "808"))
     if g == "r&b" and "fm_bass" in avail and "fm_bass" not in not_ and rng.random() < 0.35:   # 90s R&B: the FM 'slap' bass
         S.inst["bass"] = "fm_bass"
+    if variety >= 12 and not plan and S.inst["bass"] == "808" and g in ("r&b", "hip hop"):
+        # 23 Dec (MooNxShaDoOW: "it dosent fit every genre"): the 808 belongs to trap, drill, phonk, rage and plugg - r&b and
+        # hip hop mostly get a played bass
+        real_ = [x for x in (("fm_bass", "bass_guitar", "moog_bass") if g == "r&b" else ("bass_guitar", "upright_bass", "moog_bass"))
+                 if x in avail and x not in not_]
+        rng_k = random.Random(((seed or 0) * 3571 + 41) & 0xFFFFFFFF)
+        if real_ and rng_k.random() < 0.7:
+            S.inst["bass"] = rng_k.choice(real_)
     wb_ = W_.get("bass") or {}
     if wb_:                                                                   # his bass: 808 / bass guitar / upright / ...
         ob_ = [x for x in dict.fromkeys([S.inst["bass"]] + list(BASS_SOUNDS) + list(wb_))
@@ -1961,6 +2029,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     swing = lambda st: (sw_ * step_s * 0.5) if st % 2 == 1 else 0.0
     prev_v = None
     slide_bars = {}
+    rng_bl = random.Random(((seed or 0) * 4441 + 17) & 0xFFFFFFFF)
     phrase_bars = 4 * pf
 
     for si, (name, b0, nb) in enumerate(S.sections):
@@ -2183,6 +2252,22 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                         cands_ = [3, 7, 5, 1, 6, 2] if nsl else []
                         slide_bars[blk] = {blk * 8 + c for c in rng.sample(cands_[:4], min(nsl, 4))} if nsl else set()
                     short = BD.get("verse_short", 1.0) if kind == "verse" else 1.0
+                    line_ = (S.design or {}).get("bass_line_hook" if kind == "hook" else "bass_line") if variety >= 12 and not plan else None
+                    if line_ and L["drums"] == 2:
+                        tri_ = [(p_ - root) % 12 for p_ in pcs[:3]] + [0, 0]
+                        for k, dur_, iv_, vv_ in bass_bar(line_, kicks, S.bar_s, in_sec, kind, (tri_[1], tri_[2]), rng_bl, b in slide_bars[blk]):
+                            sl = None
+                            if b in slide_bars[blk] and k == kicks[-1]:
+                                nd, nsc = S.chords[min(b + 1, S.n_bars - 1)]
+                                sl = chord_notes(nsc, tonic, nd, False)[1] + 24
+                                while sl > 35:
+                                    sl -= 12
+                                sl += rng_bl.choice(BD.get("slide_to") or [12])
+                                if sl == base:
+                                    sl = base + 12
+                            m_ = base + iv_ if base + iv_ <= 40 or iv_ == 12 else base + iv_ - 12
+                            S.notes["bass"].append((t0 + k, m_, dur_, vv_, sl))
+                        kicks = []
                     for i_, k in enumerate(kicks):
                         end = kicks[i_ + 1] if i_ + 1 < len(kicks) else S.bar_s
                         sl = None
@@ -2199,9 +2284,14 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                         S.notes["bass"].append((t0 + k, base, dur_, 0.9 if i_ == 0 else 0.82, sl))
                 elif new_chord:
                     pat = [(0, 0.9, 0), (0.375, 0.6, 0), (0.5, 0.75, 7), (0.875, 0.55, 12)] if g in ("g-funk", "r&b", "pop") else [(0, 0.9, 0), (0.625, 0.65, 0)]
+                    len_ = 0.24
+                    if variety >= 12 and not plan and S.design.get("bass_groove"):
+                        gv_ = BASS_GROOVES["funk" if g in ("g-funk", "r&b", "pop") else "laid"]
+                        pat = gv_[S.design["bass_groove"][1 if kind == "hook" else 0]]
+                        len_ = S.design["bass_len"]
                     for k in range(chord_len):
                         for frac, vv, iv in pat:
-                            S.notes["bass"].append((t0 + (k + frac) * S.bar_s + swing(int(frac * 16)), base + iv, S.bar_s * 0.24, vv, None))
+                            S.notes["bass"].append((t0 + (k + frac) * S.bar_s + swing(int(frac * 16)), base + iv, S.bar_s * len_, vv, None))
     if (D.get("beat_skips") and F_.get("skips") != "off") or F_.get("skips") == "on":   # 'beat skips': drums + 808 out for half a bar
         beat_ = S.bar_s / 4
         for name, b0, nb in S.sections:
@@ -2234,6 +2324,10 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.texture = {"off": 0.0, "light": 0.55, "heavy": 1.0}.get(F_.get("vinyl"), S.texture)
     S.feel = F_
     S.extras = XL_
+    if variety >= 12 and not plan:
+        if not (follow or {}).get("like"):                                    # (a beat like a song keeps the song's own places)
+            own_floor(S)
+        bass_listens(S)
     if variety >= 3 and not plan:
         humanize(S, seed)
     S.checks = producer_review(S)
@@ -2245,6 +2339,29 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
 DAMPED_MALLETS = ("vibraphone", "celesta", "toy_piano")        # mallet instruments with a damper pedal
 SLIDERS = ("oud", "qanun", "sitar", "koto", "balalaika", "ney", "duduk", "pan_flute")   # traditions built on slides
 TREMOLO = ("oud", "balalaika", "qanun", "banjo")                 # long notes are sustained by fast repeated picking
+
+
+def bass_listens(S):
+    """23 Dec (variety 12, MooNxShaDoOW: "make 808 when they play to act differently and make it blend in better with rest of all
+    instruments"): the 808 plays WITH the others. While the melody is busy its notes are shorter and softer; when the melody
+    rests, the 808 answers - a little longer and stronger. A note that slides into the next one is left alone."""
+    if S.inst.get("bass") != "808" or not S.notes.get("bass"):
+        return
+    beat = S.bar_s / 4
+    top = sorted(n[0] for p in ("lead", "counter", "arp") for n in S.notes.get(p) or [])
+    ns, out, busy_, free_ = sorted(S.notes["bass"], key=lambda n: n[0]), [], 0, 0
+    for i, (t, m, d, v, sl) in enumerate(ns):
+        gap = (ns[i + 1][0] if i + 1 < len(ns) else t + d + beat) - t
+        n_ = bisect.bisect_left(top, t + 1.5 * beat) - bisect.bisect_left(top, t + 0.02)
+        if sl is None and top:
+            if n_ >= 3:
+                d, v, busy_ = max(min(d, 0.12), d * 0.7), v * 0.86, busy_ + 1
+            elif n_ == 0:
+                d, v, free_ = max(d, min(d * 1.3, gap - 0.3 * beat)), min(1.0, v * 1.06), free_ + 1
+        out.append((t, m, d, v, sl))
+    S.notes["bass"] = out
+    S.design = dict(getattr(S, "design", None) or {})
+    S.design["bass_listens"] = [busy_, free_]
 
 
 def bass_player(S, F, rh, late, loose, vc, vs):
@@ -2319,6 +2436,15 @@ def session_player_note(S) -> str:
             bits.append(f"{p_}: fretted {NAMES_EN.get(x_, x_)}, {pl_['slurs']} hammer-ons / pull-offs, vibrato on {pl_['vibrato']} long notes")
         elif _held(x_) and S.notes.get(p_):
             bits.append(f"{p_}: {NAMES_EN.get(x_, x_)} legato, swelling in")
+    bd_ = getattr(S, "band", None) or {}
+    if bd_:
+        bits.append(f"the band listened: {bd_['stepped_back']} notes stepped back for the lead, {bd_['answered']} answered it")
+        if bd_["phrases"]:
+            bits.append(f"{bd_['phrases']} phrases shaped, each return played differently")
+        bits.append(f"held chords breathed {bd_['breaths']} times" if bd_["breaths"] else "")
+    fl_ = getattr(S, "floors", None) or {}
+    if fl_.get("moved"):
+        bits.append(f"moved {' and '.join(fl_['moved'])} an octave out of the lead's way")
     if getattr(S, "v4", False):
         bits.append("piano re-pedalled with the harmony (dampers + key release)" if any(
             _sp_family(S.inst.get(p_)) == "keys" for p_ in ("chords", "lead", "counter", "arp")) else "")
@@ -2425,6 +2551,112 @@ def guitar_lines(S, rh):
                           "notes": len(out)}
 
 
+def own_floor(S):
+    """23 Dec (variety 12): every player on his own floor, so they blend instead of fighting. Measured on 330 beats: the arp
+    sat on the lead's notes in 37%, the counter in 18%. When a part sits within 4 semitones of the lead it moves an octave
+    - up for an arp / bells, down for a counter / chords - if its instrument can play there (session_player.PLAY_RANGE).
+    A flute, a sax or a trumpet is one player: a chord becomes its top note."""
+    import session_player as SP
+    oct_ = (getattr(S, "design", None) or {}).get("oct") or {}
+    mid = lambda p: float(np.median([n[1] for n in S.notes[p]])) + (oct_.get(p, 0) if p in ("lead", "counter") else 0)
+    moved, single = [], []
+    for p in ("double", "counter", "arp", "chords", "pad"):
+        ns = S.notes.get(p)
+        if ns and S.inst.get(p) in SP.ONE_NOTE:
+            tops = [max(g_, key=lambda n: n[1]) for _, g_ in sorted(_chord_groups(ns).items())]
+            if len(tops) < len(ns):
+                S.notes[p] = tops
+                single.append(p)
+    if S.notes.get("lead"):
+        L_ = mid("lead")
+        for p, ways in (("counter", (-12, 12)), ("arp", (12, -12)), ("chords", (-12,))):
+            ns = S.notes.get(p)
+            if not ns or not S.inst.get(p) or abs(mid(p) - L_) > 4:
+                continue
+            lo, hi = SP.play_range(S.inst[p])
+            o_ = oct_.get(p, 0) if p == "counter" else 0
+            for w in ways:
+                if lo <= min(n[1] for n in ns) + w + o_ and max(n[1] for n in ns) + w + o_ <= hi and not (p == "chords" and min(n[1] for n in ns) + w < 48):
+                    S.notes[p] = [(n[0], n[1] + w) + tuple(n[2:]) for n in ns]
+                    moved.append(p)
+                    break
+    S.floors = {"moved": moved, "one_note": single}
+
+
+def session_band(S, seed, loose, k_vel=1.0):
+    """23 Dec (variety 12, MooNxShaDoOW: "make that apply for every instrument make ours authentic and give session player more
+    control to make it feel human"): the players hear each other and shape what they play.
+      - they LISTEN: while the lead is busy the others play softer; when it rests they come forward and answer
+      - a melody has a SHAPE: it grows toward the phrase's highest note and eases off at its end, whose last note is let go
+      - a line that comes back is not a copy: each return is played a little differently
+      - time DRIFTS the way people drift (slowly, a whole chord together), on top of the small slips
+      - a pianist's chord sings on top, its inner notes softer; held chords lift for a breath instead of ringing nonstop
+    The Mixer's 'Human feel' (tight / natural / loose) scales it. Same seed = same playing."""
+    rb = random.Random(((seed or 0) * 7727 + 101) & 0xFFFFFFFF)
+    beat = S.bar_s / 4
+    lead = sorted(n[0] for n in S.notes.get("lead") or [])
+    lead_bars = {int(t / S.bar_s) for t in lead}
+    count = lambda a, z: bisect.bisect_left(lead, z) - bisect.bisect_left(lead, a)
+    k = 0.6 + 0.4 * k_vel
+    stat = {"stepped_back": 0, "answered": 0, "phrases": 0, "breaths": 0}
+    for part in ("lead", "counter", "arp", "chords", "double", "pad"):
+        inst, notes = S.inst.get(part), S.notes.get(part) or []
+        if not inst or not notes:
+            continue
+        fam, held = _sp_family(inst), _held(inst)
+        ns = sorted(notes, key=lambda n: (n[0], n[1]))
+        walk, x = [], 0.0                                                      # this player's own slow drift, a step per beat
+        for _ in range(int(S.bar_s * S.n_bars / beat) + 8):
+            x = 0.82 * x + rb.gauss(0.0, 0.3)
+            walk.append(max(-1.0, min(1.0, x)))
+        drift = lambda t: walk[min(len(walk) - 1, max(0, int(t / beat)))] * loose * 0.8
+        gain, cut = {}, {}
+        if part in ("lead", "counter"):                                       # phrases: a gap of a beat starts a new one
+            phr = [[0]]
+            for i in range(1, len(ns)):
+                (phr.append([i]) if ns[i][0] - (ns[i - 1][0] + ns[i - 1][2]) > 0.75 * beat or ns[i][0] - ns[phr[-1][0]][0] > 2 * S.bar_s
+                 else phr[-1].append(i))
+            seen = {}
+            for ph in phr:
+                if len(ph) < 3:
+                    continue
+                stat["phrases"] += 1
+                top = max(range(len(ph)), key=lambda q: ns[ph[q]][1])
+                key_ = tuple(ns[i][1] for i in ph)
+                back = seen[key_] = seen.get(key_, -1) + 1                    # how many times he has played it already
+                lift = (0.0, -0.06, 0.05, -0.03)[back % 4] * k
+                lean = rb.choice(range(len(ph))) if back else None            # a return leans on another note
+                for q, i in enumerate(ph):
+                    up = q / top if q <= top and top else (1.0 if q == top else 1.0 - (q - top) / max(1, len(ph) - 1 - top))
+                    gain[i] = 1.0 + k * (0.16 * up - 0.09) + lift + (0.08 * k if q == lean else 0.0)
+                if not held:
+                    cut[ph[-1]] = rb.uniform(0.75, 0.95)                      # the last note is let go
+        groups = _chord_groups(ns) if part == "chords" and fam == "keys" else {}
+        voice = {}
+        for g_ in groups.values():
+            if len(g_) > 2:
+                o_ = sorted(g_, key=lambda n: n[1])
+                for n in o_[1:-1]:
+                    voice[id(n)] = 1.0 - 0.12 * k
+                voice[id(o_[-1])] = 1.0 + 0.06 * k
+        out = []
+        for i, n in enumerate(ns):
+            t, m, d, v = n[0], n[1], n[2], n[3]
+            v *= gain.get(i, 1.0) * voice.get(id(n), 1.0)
+            if part != "lead" and int(t / S.bar_s) in lead_bars | {b + 1 for b in lead_bars}:
+                c_ = count(t - 0.25 * beat, t + 1.5 * beat)
+                if c_ >= 3:
+                    v, stat["stepped_back"] = v * (1.0 - 0.15 * k), stat["stepped_back"] + 1
+                elif c_ == 0:
+                    v, stat["answered"] = v * (1.0 + 0.07 * k), stat["answered"] + 1
+            d *= cut.get(i, 1.0)
+            if held and part in ("chords", "pad", "double") and d >= 0.9 * S.bar_s and int((t + d) / S.bar_s + 0.1) % 2 == 0:
+                d, stat["breaths"] = d - beat * (0.3 + 0.5 * walk[int(t / beat) % len(walk)] ** 2), stat["breaths"] + 1
+            out.append((max(0.0, t + drift(t)), m, max(0.05, d), max(0.08, min(1.0, v))) + tuple(n[4:]))
+        S.notes[part] = sorted(out, key=lambda n: n[0])
+    S.band = stat
+
+
 def humanize(S, seed):
     """The Session Player (22 Dec, MooNxShaDoOW: "make our instruments sound believable and natural - as if a human
     played them as intended ... act like real artists would, with knowledge and references, true to each genre").
@@ -2442,6 +2674,7 @@ def humanize(S, seed):
     S.v5 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 5
     S.v6 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 6
     S.v7 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 7   # the rebuilt modelled instruments
+    S.v12 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 12   # the bass breathes (render: mix + release)
     S.v8 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 8   # the instruments keep their air (render)
     if S.v6:                                                                  # the mood he asked for shapes how it's played
         F, S.moods = SP.with_mood(F, getattr(S, "words", "") or "")
@@ -2537,6 +2770,8 @@ def humanize(S, seed):
                 new.append((max(0.0, t + dt), n[1], n[2], max(0.08, min(1.0, v))) + tuple(n[4:]))
             out = new
         S.notes[part] = sorted(out, key=lambda n: n[0])
+    if S.v12:
+        session_band(S, seed, loose, k_vel)
     if getattr(S, "v5", False):
         bass_player(S, F, rh, late, loose, vc, vs)
         world_players(S, rh)
@@ -2795,6 +3030,9 @@ def producer_review(S):
         if de_:
             room_ = {0.6: "small", 0.7: "tight", 0.8: "tight", 1.0: "normal", 1.3: "wide"}.get(de_.get("space"), "normal")
             hr_ = {"light": ", light quarter-note hats in the verses", "soft8": ", soft 8th hats in the verses"}.get(de_.get("hats"), "")
+            if de_.get("bass_line") and S.inst.get("bass") == "808":
+                out.append((True, f"808 line: verses {BASS_LINES[de_['bass_line']]}; hooks {BASS_LINES[de_.get('bass_line_hook') or de_['bass_line']]}; "
+                                  "it steps back while the melody is busy and answers when it rests"))
             out.append((True, f"sound design: {CHORD_STYLES[de_['chords']][0]}{hr_}, arp {de_['arp']}, {room_} room, "
                               f"colours " + ", ".join(f"{p} {t}" for p, t in de_["tone"].items() if S.inst.get(p))))
     # silence check: any gap > 2 beats with nothing playing (except the planned pre-hook drop)
@@ -2980,6 +3218,61 @@ def _mix_read(drums, bass, melody):
             "punch_db": float(np.median(20 * np.log10(np.abs(blk).max(1)[loud] / rms[loud]))) if loud.any() else 0.0}
 
 
+def _hand(y, v, vmid, fam, has_bright, rng):
+    """No two notes alike (variety 12): blown, bowed or struck harder an instrument gets brighter, not just louder (keys and
+    guitars already do), and the same note twice in a row is never the same sample twice. Around the part's own middle, so
+    its tone stays what it was."""
+    if len(y) < 256:
+        return y
+    tilt = rng.uniform(-0.07, 0.07)
+    if not has_bright:
+        tilt += {"winds": 1.1, "strings": 0.8, "choir": 0.8, "synth_lead": 0.5, "organ": 0.0}.get(fam, 0.5) * (v - vmid)
+    tilt = max(-0.4, min(0.35, tilt))
+    return (y + (y - _onepole(y, 1800.0, "lp")) * tilt).astype(np.float32)
+
+
+def _touch_808(y, m, d, v, slide):
+    """Each 808 note has its own touch (variety 12), so a line never sounds like one sample repeated: a hard note opens bright,
+    a soft one is round; the tone closes while it rings, the way a real bass string does; a short note is a pluck that
+    dies away, not a chopped hum."""
+    x = y[:, None]
+    dark = _onepole(_onepole(x, 90.0 + 60.0 * v, "lp"), 420.0, "lp")[:, 0]
+    tt = np.arange(len(y), dtype=np.float32) / SR
+    ring = 0.09 + 0.35 * max(0.0, min(1.0, (v - 0.55) / 0.45))
+    open_ = np.exp(-tt / ring) * (0.55 + 0.45 * v) + 0.25
+    if slide is not None:
+        open_ = np.maximum(open_, 0.7)                                        # a slide has to be heard
+    lvl = float(np.sqrt(np.mean(y ** 2))) / (float(np.sqrt(np.mean(dark ** 2))) + 1e-9)
+    out = dark * min(lvl, 1.6) + (y - dark) * np.minimum(1.0, open_)
+    if slide is None and d < 0.45:
+        out = out * np.exp(-tt / max(0.10, 0.9 * d))
+    return out.astype(np.float32)
+
+
+def _make_room(bass, melody, tm_):
+    """The 808 and the instruments share the space (variety 12). Below ~160 Hz the instruments step back only WHILE the 808
+    sounds; above ~180 Hz the 808 steps back while they play and comes forward when they rest."""
+    w = int(0.05 * SR)
+    lev = lambda x: np.sqrt(np.maximum(_movavg(x.mean(1) ** 2, w), 0.0)).astype(np.float32)
+    norm = lambda e: np.clip(e / (float(np.percentile(e, 90)) + 1e-9), 0.0, 1.0)
+    room = (0.7 * norm(lev(bass)))[:, None].astype(np.float32)
+    low = lambda x: _onepole(_onepole(x, 160.0, "lp"), 160.0, "lp")
+    thin = lambda x: (x + (_onepole(_onepole(x, 120.0, "hp"), 120.0, "hp") - x) * room).astype(np.float32)   # (toward its
+    out = {k: thin(x) for k, x in (tm_ or {}).items()}                        # high-passed self: a real cut, not a phase shift)
+    mel_ = thin(melody)
+    ub = bass - _onepole(_onepole(bass, 180.0, "lp"), 180.0, "lp")
+    busy = norm(lev(melody - low(melody)))[:, None].astype(np.float32)
+    return (bass - ub * 0.45 * busy).astype(np.float32), mel_, out
+
+
+def _bass_on(S, n):
+    """The samples of the bars where the bass plays (a mask), or None when that's nearly the whole song or almost nothing."""
+    on = np.zeros(n, bool)
+    for b in {int(x[0] / S.bar_s + 1e-6) for x in S.notes.get("bass") or []}:
+        on[int(b * S.bar_s * SR):int((b + 1) * S.bar_s * SR)] = True
+    return on if n and on.sum() > 20 * SR and on.mean() < 0.98 else None
+
+
 def aim_at_refs(S, drums, bass, melody):
     """Moves this beat's balance toward its genre's references. Returns (drums, bass, melody, note)."""
     song_ = getattr(S, "like_aim", None) or {}                                # 22 Dec: a beat like a song aims at THAT song
@@ -3004,13 +3297,16 @@ def aim_at_refs(S, drums, bass, melody):
     # 2) the bass share (808 / bass vs everything else), at most +-5 dB
     if "bass" in T:
         g_tot = 1.0
-        for _ in range(6):
-            r_ = _mix_read(drums, bass, melody)["bass"]
+        on_ = _bass_on(S, len(bass)) if getattr(S, "v12", False) else None    # 23 Dec: measured where the bass PLAYS - a long
+        rd_ = (lambda b_: _mix_read(drums[on_], b_[on_], melody[on_])) if on_ is not None else (lambda b_: _mix_read(drums, b_, melody))
+        lo_g = 0.36 if on_ is not None else 0.56                              # part without bass made it 93% of the verse
+        for _ in range(10 if on_ is not None else 6):
+            r_ = rd_(bass)["bass"]
             t_ = min(0.85, max(0.3, T["bass"]))
             if abs(r_ - t_) < 0.02:
                 break
             g_ = float(np.clip(np.sqrt((t_ / (1 - t_)) / max(1e-3, r_ / max(1e-3, 1 - r_))), 0.75, 1.33))
-            g_ = float(np.clip(g_tot * g_, 0.56, 3.2)) / g_tot                      # -5 / +10 dB in all (low end only)
+            g_ = float(np.clip(g_tot * g_, lo_g, 3.2)) / g_tot                      # -5 / +10 dB in all (low end only)
             g_tot *= g_
             lo_b = _onepole(_onepole(bass, 120.0, "lp"), 120.0, "lp").astype(np.float32)   # only the LOW end moves:
             bass = (bass + lo_b * (g_ - 1.0)).astype(np.float32)                           # the bass's tone stays
@@ -3428,6 +3724,9 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
         bright_ = bool(getattr(S, "v4", False) and getattr(inst, "layers", 2) <= 1
                        and _sp_family(name) in ("keys", "mallets", "guitar", "short_strings"))
         ham_ = INS.get(name + "_hammer", samples_dir, ffmpeg) if art_ and (name + "_hammer") in INS.SPECS else None
+        v12_ = bool(getattr(S, "v12", False)) and not getattr(S, "remix", False)
+        vmid_ = float(np.median([n[3] for n in notes]))
+        rng_h = random.Random(zlib.crc32(f"{part}|{name}|{len(notes)}".encode()))   # (its own dice)
         for t, m, d, v in notes:
             a_ = art_.get(round(t, 3)) if art_ else None
             reach_ = 2 if getattr(S, "v6", False) and hi - lo >= 14 else 7    # v6: stay where it was recorded (no chipmunk stretch)
@@ -3447,6 +3746,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
                 y = _articulate(y, a_, ham_ is not None)
             if bright_ and y is not None:                                     # one recorded strength only: a harder hit is brighter
                 y = _onepole(y, (4500.0 + 16000.0 * float(v) ** 1.5) if v8_ else (2500.0 + 12000.0 * float(v) ** 1.5))
+            if v12_ and y is not None:
+                y = _hand(y, v, vmid_, _sp_family(name), bright_, rng_h)
             if a_ and a_.get("damp") and y is not None and hasattr(inst, "release_note"):
                 yr_ = inst.release_note(m_, v, rng)                           # the key's own release (felt and dampers)
                 if yr_ is not None:
@@ -3508,9 +3809,11 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             pos = np.cumsum(ratio) - ratio[0]
             pos = pos[pos < len(base) - 1]
             y = np.interp(pos, np.arange(len(base)), base).astype(np.float32)
-            f = min(len(y), int(0.015 * SR))
+            f = min(len(y), int((0.05 if getattr(S, "v12", False) else 0.015) * SR))   # v12: a note let go early ends softly
             if f:
                 y[-f:] *= np.linspace(1, 0, f)
+            if getattr(S, "v12", False) and len(y) > 200:
+                y = _touch_808(y, m, d, v, slide)
             _place(bass, np.repeat(y[:, None], 2, 1) * v * 0.9, t)
         used["bass"] = f"808 '{flav}'"
         if S.genre == "phonk":   # a reese layer under the 808: the slow-beating, gritty low-mid phonk carries
@@ -3828,6 +4131,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
                 seg = gk[i:i + len(shape)]
                 np.minimum(seg, shape[:len(seg)], out=seg)
         bass *= gk[:, None] if bass.ndim == 2 else gk
+        if getattr(S, "v12", False) and not getattr(S, "remix", False):
+            bass, melody, tm_ = _make_room(bass, melody, tm_)
     # 2) drum clipping: the kit is soft-clipped so its peaks sit in the mix (hip hop drums are clipped, not limited);
     #    harder for trap/drill, gentle for boom bap / lo-fi / r&b
     if KNOBS["glue"]:
