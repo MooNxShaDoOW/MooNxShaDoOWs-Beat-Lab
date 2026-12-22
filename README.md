@@ -46,6 +46,8 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   numbers - write 16 drafts on paper, mark every one, and only the one they agree on is played. Verses leave room for a
   voice, the second hook always brings something new, and hooks lift more. "Best quality" plays three drafts and keeps the
   one that sounds best.
+- **Faster while you play a game**: the optional "second ear" steps aside when the graphics card is busy, instead of making
+  every beat wait up to 3 minutes for a number that is only reported.
 - **A new 808 in every beat**: instead of five recordings, each beat builds its own 808 - 16 kinds (round, punchy, knocking,
   booming, tape, fuzzy, growling, hollow, rubbery, glassy...), every setting varied. About a third of trap, phonk, rage and
   plugg beats use another bass altogether. Your own 808s and your Mixer choices still win.

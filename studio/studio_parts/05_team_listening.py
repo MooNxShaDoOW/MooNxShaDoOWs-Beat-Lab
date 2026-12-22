@@ -626,8 +626,25 @@ def _in_lineup(core: list, lineup) -> list:
     return keep
 
 
+def _sounding(notes, t0: float, t1: float) -> bool:
+    """Is a part clearly playing between t0 and t1? notes: [(start, length)] - 3+ notes, or 3+ seconds of sound."""
+    ov = [min(t1, a + d) - max(t0, a) for a, d in notes if a < t1 and a + d > t0]
+    return len(ov) >= 3 or sum(ov) >= 3.0
+
+
+def _plays(S, core) -> dict:
+    """{instrument name: [(start, length)]} - when each of the beat's instruments really plays (from the arrangement)."""
+    out = {}
+    for c in core or []:
+        if _is_bass_part(c):
+            continue
+        out[c] = sorted((float(n[0]), float(n[2])) for p, i in (getattr(S, "inst", None) or {}).items()
+                        if i and _in_lineup([c], [i]) for n in (S.notes.get(p) or []))
+    return out
+
+
 def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: str = "", genre: str = "",
-                 backing_segs=None) -> dict:
+                 backing_segs=None, plays=None) -> dict:
     """The four specialists, for every mode, after the team's review. Each listens to the finished track SECTION BY
     SECTION (10 s) and reports one clear finding; the Head of Quality turns everything into ONE grade + ONE fix.
       Arranger (Mode 2): does the remix follow the song's arrangement (its quiet and loud parts) - Mode 1 moves the
@@ -671,8 +688,20 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
                 T_ = dict(zip([c for c in ear], _cr.embed_text([_cr.INSTRUMENTS[c] for c in ear])))
             except Exception:
                 T_ = {}
+        all_heard, all_body = heard, body
         for c in core:
             how_ = ""
+            heard, body = all_heard, all_body
+            if (plays or {}).get(c) is not None and not _is_bass_part(c):   # 23 Dec: the drill piano was "missing in 18 of 19
+                on_ = plays[c]                                             # sections" - it answers the lead in a few places only
+                keep_ = [_sounding(on_, t, t + 10.0) for t, _ in all_body]
+                heard = [h for h, k in zip(all_heard, keep_) if k]
+                body = [b for b, k in zip(all_body, keep_) if k]
+                if len(heard) < 6:
+                    out["lines"].append(f"OK     Instrument Specialist: {c} - plays in {len(heard)} of {len(all_heard)} sections on purpose "
+                                        "(not judged: too little to go by)")
+                    continue
+                how_ = ""
             if _is_bass_part(c) and low_by_t:
                 miss = [t for t, _ in heard if low_by_t.get(t, 0.0) < BASS_PRESENT_SHARE]
                 how_ = " (measured in the low end)"
@@ -759,11 +788,18 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
             why.append(("song", f"doesn't sound like the linked song yet ({sm_['score']:g}/10 - less like it than a typical "
                                  f"{sm_['genre']} song)"))
     aes_b = None
+    aes_no = ""
     if _aes_ready():   # the second ear (Meta Audiobox Aesthetics) - an independent quality rating
+        bp_ = _STAGE.get("aes_beat_path")
+        aes_no = "" if bp_ and bp_[0] == mp3 else _aes_wait()
+        if aes_no:
+            out["lines"].append(f"OK     Head of Quality's second ear: not asked this time - {aes_no}"
+                                + ("" if _aes_votes() else "; it only reports, the grade is the same without it"))
+    if _aes_ready() and not aes_no:
         try:
             bp_ = _STAGE.get("aes_beat_path")
             aes_b = (_STAGE["aes_beat"] if bp_ and bp_[0] == mp3 and os.path.exists(mp3) and bp_[1] == os.path.getmtime(mp3)
-                     else _aes_score([mp3])[mp3]["avg"])
+                     else _aes_score([mp3], 75)[mp3]["avg"])
             at_ = _STAGE.get("aes_take") if mode == "beat" else None
             ok_ = aes_b.get("PQ", 0) >= (at_.get("PQ", 0) - 0.3 if at_ else 6.5)
             out["lines"].append(f"{'OK    ' if ok_ else 'MISSED'} Head of Quality's second ear (Meta Audiobox, 1-10): production quality "
@@ -778,7 +814,10 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
                 if at_ and aes_b.get("PQ", 0) < at_.get("PQ", 0) - 0.5:
                     why.append(("quality", f"the master lowered production quality (take {at_['PQ']:.1f} -> beat {aes_b['PQ']:.1f})"))
         except Exception as e:
-            _warn(f"second ear skipped ({str(e)[-60:]})")
+            if isinstance(e, subprocess.TimeoutExpired):
+                out["lines"].append("OK     Head of Quality's second ear: gave up after 75 s (the PC is busy) - it rests for half an hour")
+            else:
+                _warn(f"second ear skipped ({str(e)[-60:]})")
     tb, bb = _STAGE.get("take_body_cl"), _STAGE.get("beat_body_cl")
     cc = _STAGE.get("control_body_cl")
     biased = cc is not None and bb is not None and cc <= bb + 0.05   # the control (only louder) scored as low: loudness bias

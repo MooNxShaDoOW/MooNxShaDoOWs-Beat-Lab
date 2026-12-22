@@ -84,6 +84,31 @@ def gpu_temp():
         return None
 
 
+def gpu_load():
+    """(how busy the NVIDIA card is in %, free video memory in MB) - (None, None) when it can't be read (AMD, Intel, no card)."""
+    import subprocess
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.free", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=4,
+                           creationflags=0x08000000 if os.name == "nt" else 0)
+        a, b = r.stdout.strip().splitlines()[0].split(",")
+        return float(a), float(b)
+    except Exception:
+        return None, None
+
+
+def gpu_taken(max_busy: float = 60.0, min_free_mb: float = 1500.0) -> str:
+    """Why an EXTRA model shouldn't start on the graphics card right now (a game is running), "" when there's room.
+    Looks twice: the studio's own last step can still show for a moment."""
+    for i in range(2):
+        busy, free = gpu_load()
+        if busy is None or (busy < max_busy and free >= min_free_mb):
+            return ""
+        if i == 0:
+            time.sleep(1.0)
+    return f"the graphics card is busy ({busy:.0f}%, {free / 1024:.1f} GB free)"
+
+
 GPU_HOT = 80.0      # from here: one thing at a time
 GPU_COOL = 75.0     # a cool-down pause waits for this
 

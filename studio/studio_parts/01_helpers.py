@@ -288,9 +288,29 @@ def _aes_votes() -> bool:
     return _aes_ready() and bool(_aes_cfg().get("use"))
 
 
-def _aes_score(paths: list) -> dict:
+_AES_REST = {"until": 0.0}      # after a time-out the second ear rests: waiting for it again on every beat only costs time
+AES_REST_S = 1800.0
+
+
+def _aes_wait() -> str:
+    """Why the second ear isn't asked right now ("" = ask it). 23 Dec: with a game running it couldn't get the graphics card and
+    every beat waited its full 3 minutes for a number that is only reported."""
+    if time.time() < _AES_REST["until"]:
+        return "it was too slow on the last beat (the PC is busy)"
+    try:
+        import speed as _spd
+        return _spd.gpu_taken()
+    except Exception:
+        return ""
+
+
+def _aes_score(paths: list, timeout: int = 0) -> dict:
     """{path: {"avg": {PQ, CE, CU, PC}, "slices": [[t, {...}], ...]}} - 1-10, higher PQ/CE/CU = better."""
-    return _addon_run(AES_PY, "aes_worker.py", ["--score"] + list(paths), 120 + 60 * len(paths))["files"]
+    try:
+        return _addon_run(AES_PY, "aes_worker.py", ["--score"] + list(paths), timeout or 120 + 60 * len(paths))["files"]
+    except subprocess.TimeoutExpired:
+        _AES_REST["until"] = time.time() + AES_REST_S
+        raise
 
 
 MEL_REL_MIN_DB = -6.0     # melodic genres: the lead instruments (melody part) at least this loud vs the drums...
