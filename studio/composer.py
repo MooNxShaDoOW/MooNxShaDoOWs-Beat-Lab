@@ -1505,7 +1505,7 @@ def _follow_form(layout, song_bpm, fb, duration):
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 5):
+            hooks_pick: int = None, variety: int = 6):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2269,6 +2269,8 @@ def session_player_note(S) -> str:
                 bits.append("long notes held by tremolo picking")
             if any(S.inst.get(p_) in DAMPED_MALLETS for p_ in ("chords", "lead", "counter", "arp", "double")):
                 bits.append("vibraphone / celesta pedal follows the harmony")
+        if getattr(S, "v6", False) and getattr(S, "moods", None):
+            bits.append("played " + " and ".join(S.moods))
         if getattr(S, "player_mode", "natural") != "natural":
             bits.append(f"human feel: {S.player_mode}")
         bits = [b_ for b_ in bits if b_]
@@ -2375,6 +2377,9 @@ def humanize(S, seed):
     F = SP.feel(S.genre)
     S.v4 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 4
     S.v5 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 5
+    S.v6 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 6
+    if S.v6:                                                                  # the mood he asked for shapes how it's played
+        F, S.moods = SP.with_mood(F, getattr(S, "words", "") or "")
     hum_ = (getattr(S, "feel", None) or {}).get("player") if S.v4 else None      # his Mixer: Human feel
     k_loose, k_late, k_vel = {"tight": (0.4, 0.5, 0.6), "loose": (1.8, 1.4, 1.4)}.get(hum_, (1.0, 1.0, 1.0))
     late, loose = F["late_ms"] / 1000.0 * k_late, F["loose_ms"] / 1000.0 * k_loose
@@ -3307,6 +3312,9 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
             continue
         name = S.inst.get(part)
         inst = INS.get(name, samples_dir, ffmpeg) if name else None
+        if inst is not None and getattr(S, "v6", False) and name in getattr(INS, "UPGRADE", {}):
+            up_ = INS.get(INS.UPGRADE[name], samples_dir, ffmpeg)            # the better recording of the same instrument
+            inst = up_ if up_ is not None else inst
         if inst is None:
             continue
         used[part] = name
@@ -3317,9 +3325,10 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
         ham_ = INS.get(name + "_hammer", samples_dir, ffmpeg) if art_ and (name + "_hammer") in INS.SPECS else None
         for t, m, d, v in notes:
             a_ = art_.get(round(t, 3)) if art_ else None
-            while m < lo - 7:
+            reach_ = 2 if getattr(S, "v6", False) and hi - lo >= 14 else 7    # v6: stay where it was recorded (no chipmunk stretch)
+            while m < lo - reach_:
                 m += 12
-            while m > hi + 7:
+            while m > hi + reach_:
                 m -= 12
             m_ = m + (de_["oct"].get(part, 0) if part in ("lead", "counter") and lo <= m + de_["oct"].get(part, 0) <= hi else 0)
             sh_ = (de_.get("shape") or {}).get(part)
@@ -3348,6 +3357,10 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
             col_ = (SP_.feel(S.genre).get("colour") or {}).get(SP_.family(name))
             if col_:
                 mel[part] = _colour(mel[part], *col_)
+            if getattr(S, "v6", False) and getattr(S, "moods", None):
+                mc_ = SP_.mood_colour(S.moods, SP_.family(name))
+                if mc_:
+                    mel[part] = _colour(mel[part], *mc_)
         fc_ = TONES.get(de_["tone"].get(part, "open"))
         if fc_:                                                               # this beat's colour for the part
             r0_ = float(np.sqrt(np.mean(mel[part] ** 2))) + 1e-9

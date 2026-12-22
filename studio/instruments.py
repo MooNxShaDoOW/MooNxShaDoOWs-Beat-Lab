@@ -109,6 +109,8 @@ SPECS = {
     "guitar_hollow_hammer": (["_packs/Karoryfer_Black_And_Green_Guitars/*/green/hammer", "_packs/Karoryfer_Black_And_Green_Guitars/Samples/green/hammer"],
                        "decay", 0.15, None, 0),
     "guitar_rock":    (["_packs/Karoryfer_Emilyguitar/*/notes"], "decay", 0.12, None, 0),
+    "piano_knight":   (["_packs/VCSL_Keys/Upright Piano, Knight/Sustains"], "decay", 0.25, None, 0),          # (see UPGRADE)
+    "tenor_sax_nv":   (["_packs/VCSL_More/*/*/Tenor Saxophone/Non-Vibrato"], "sustain", 0.15, None, 0),       # (see UPGRADE)
     "bass_guitar":    (["_packs/Karoryfer_Fashionbass/*/notes"], "decay", 0.08, None, 0),
     "bass_pick":      (["_packs/Karoryfer_Black_And_Blue_Basses/*/babyblue/reg", "_packs/Karoryfer_Black_And_Blue_Basses/Samples/babyblue/reg"],
                        "decay", 0.08, None, 0),
@@ -130,7 +132,7 @@ BUILT_ONLY = {k for k, v in SPECS.items() if all(g.startswith("studio_built/") f
 # overtones fool the pitch measure (it read the kalimba 3 octaves low), so all VCSL_More packs use the known +12.
 FIXED_OCTAVE = {"vibraphone": 12, "tenor_sax": 12, "tubular_bells": 12, "kalimba": 0,
                 "ocarina": 12, "pipe_organ": 12, "saxello": 12, "balafon": 12, "psaltery": 12,
-                "trumpet_muted": 12, "horn_muted": 12, "tuba": 12, "strings_trem": 12, "bass_bowed": 12, "upright_piano": 0}   # measured 19 Dec   # (fm_piano: measured as usual)
+                "trumpet_muted": 12, "horn_muted": 12, "tenor_sax_nv": 12, "piano_knight": 12, "tuba": 12, "strings_trem": 12, "bass_bowed": 12, "upright_piano": 0}   # measured 19 Dec   # (fm_piano: measured as usual)
 FINE_TUNE = {"kalimba"}   # a Kenyan mbira is tuned its own way (~half a semitone flat): each file's real pitch is used
 
 
@@ -758,7 +760,16 @@ def get(name, samples_dir, ffmpeg="ffmpeg"):
 ARTICULATIONS = ("guitar_hollow_hammer",)
 # 22 Dec: the pianos' own RELEASE recordings (the felt dampers coming down as a key is let go) - the Session Player
 # plays them when he lifts the pedal, so a chord change sounds like a real piano, not a sample being cut
-RELEASES = {"piano": ["_packs/VCSL_Keys/Upright Piano, Y/Releases"], "grand_piano": ["_packs/VCSL_Keys/Grand Piano, K/Releases"]}   # playing techniques of another instrument - not pickable on their own
+RELEASES = {"piano": ["_packs/VCSL_Keys/Upright Piano, Y/Releases"], "grand_piano": ["_packs/VCSL_Keys/Grand Piano, K/Releases"],
+            "piano_knight": ["_packs/VCSL_Keys/Upright Piano, Knight/Releases"]}
+# 22 Dec (variety 6, MooNxShaDoOW: "make the instruments sound real and better"): the same instrument from a BETTER
+# recording already on this PC - new beats play these (old beats keep theirs, so they re-play exactly):
+#   piano / upright piano -> the Knight upright: a sample every 2 semitones (was 7: every note was stretched up to
+#                            3.5 semitones and sounded dull and boxy), 2 strengths, its own key-release recordings
+#   tenor sax             -> the non-vibrato recordings (46 files, was 19 with a baked-in vibrato on every note): the
+#                            Session Player adds vibrato only where a player would - long notes, after they've rung
+UPGRADE = {"piano": "piano_knight", "upright_piano": "piano_knight", "tenor_sax": "tenor_sax_nv"}
+ARTICULATIONS = ARTICULATIONS + tuple(UPGRADE.values())                  # hidden: reached through their instrument
 
 
 def available(samples_dir, ffmpeg="ffmpeg"):

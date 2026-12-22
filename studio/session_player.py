@@ -172,3 +172,61 @@ PRODUCER = {
 def producer(genre) -> dict:
     g = PRODUCER.get(genre) or {}
     return {"levels": {**_LEVELS, **(g.get("levels") or {})}, "lowcut": {**_LOWCUT, **(g.get("lowcut") or {})}}
+
+
+# ---- the MOOD he asks for (22 Dec, variety 6): the same genre, played and coloured for that feeling.
+#   vel    the touch moves this much          late  ms further behind (+) / ahead (-) of the beat
+#   att    a softer start (s)                  stac  synth leads / stabs shorter (< 1)
+#   colour {family: (hp, lp, drive)}           the producer's EQ for that mood (applied after the genre's)
+MOODS = {
+    "dark":       dict(vel=-0.03, late=2, colour={"keys": (0, 5200, 0.0), "mallets": (0, 6000, 0.0), "strings": (0, 6000, 0.0)}),
+    "sad":        dict(vel=-0.05, late=4, att=0.006, colour={"keys": (0, 6000, 0.0)}),
+    "emotional":  dict(vel=-0.04, late=3, att=0.005),
+    "chill":      dict(vel=-0.04, late=4, att=0.006, colour={"keys": (0, 6500, 0.0), "guitar": (0, 6500, 0.0)}),
+    "smooth":     dict(vel=-0.03, late=3, att=0.005),
+    "dreamy":     dict(vel=-0.05, late=4, att=0.010, colour={"mallets": (0, 7000, 0.0), "keys": (0, 6500, 0.0)}),
+    "ambient":    dict(vel=-0.06, late=3, att=0.012),
+    "melodic":    dict(vel=0.0, late=0),
+    "happy":      dict(vel=0.03, late=-1),
+    "uplifting":  dict(vel=0.04, late=-1),
+    "bouncy":     dict(vel=0.03, late=-2, stac=0.9),
+    "energetic":  dict(vel=0.05, late=-2, stac=0.9),
+    "hype":       dict(vel=0.06, late=-2, stac=0.85, colour={"synth_lead": (0, 0, 0.15)}),
+    "aggressive": dict(vel=0.07, late=-2, stac=0.85, colour={"synth_lead": (0, 0, 0.2), "keys": (0, 0, 0.08)}),
+    "hard":       dict(vel=0.06, late=-1, stac=0.9, colour={"keys": (0, 0, 0.06)}),
+    "gritty":     dict(vel=0.04, late=0, colour={"keys": (0, 0, 0.12), "synth_lead": (0, 0, 0.15), "mallets": (0, 0, 0.1)}),
+    "epic":       dict(vel=0.04, late=0, att=0.004),
+    "cinematic":  dict(vel=0.02, late=0, att=0.006),
+}
+
+
+def moods_in(words: str) -> list:
+    import re as _re
+    w = (words or "").lower()
+    return [m for m in MOODS if _re.search(rf"\b{m}\b", w)][:2]
+
+
+def with_mood(F: dict, words: str):
+    """The genre's feel moved by the mood(s) in his words (at most two). Returns (feel, moods)."""
+    ms = moods_in(words)
+    F = dict(F)
+    for m in ms:
+        M = MOODS[m]
+        c, s = F["vel"]
+        F["vel"] = (max(0.3, min(0.85, c + M.get("vel", 0.0))), s)
+        F["late_ms"] = max(-4, F["late_ms"] + M.get("late", 0))
+        F["soft_att"] = max(F.get("soft_att", 0.0), M.get("att", 0.0))
+        F["staccato"] = min(F.get("staccato", 1.0), M.get("stac", 1.0))
+    return F, ms
+
+
+def mood_colour(moods, fam):
+    """(hp, lp, drive) for this kind of instrument under the mood(s), or None."""
+    hp = lp = drive = 0.0
+    for m in moods or ():
+        c = (MOODS.get(m, {}).get("colour") or {}).get(fam)
+        if c:
+            hp = max(hp, c[0])
+            lp = min(lp, c[1]) if lp and c[1] else (c[1] or lp)
+            drive = max(drive, c[2])
+    return (hp, lp, drive) if (hp or lp or drive) else None

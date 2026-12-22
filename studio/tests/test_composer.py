@@ -87,7 +87,7 @@ class InstrumentVariety(unittest.TestCase):
     def test_old_beats_replay_exactly(self):
         """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
         S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
-        self.assertEqual(S.replay["variety"], 5)
+        self.assertEqual(S.replay["variety"], 6)
         src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('variety=rp.get("variety", 1)', src)
         a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)
@@ -500,3 +500,76 @@ class ProducerAndPlayerV5(unittest.TestCase):
         y = (np.sin(np.arange(C.SR) * 0.01)[:, None].repeat(2, 1) * 0.3).astype(np.float32)
         z = C._articulate(y, {"glide": (2.0, 60), "cut": 0.3})
         self.assertTrue(np.isfinite(z).all() and len(z) < len(y))
+
+
+class RealerInstrumentsV6(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "make instruments sound real and better ... updated for each genre's limits and mood").
+    Variety 6 = new beats; variety 5 beats re-play exactly."""
+    AV = InstrumentVariety.AV
+    FH = {"all1": [], "g3": [], "seen": []}
+
+    def beat(self, g, seed=3, variety=6, words="", **kw):
+        return C.compose(g, seed=seed, words=words, duration=120.0, available=self.AV, recent=[], form_hist=self.FH,
+                         variety=variety, prefs=kw.pop("prefs", {}), **kw)
+
+    def test_variety_5_beats_replay_exactly(self):
+        import importlib.util
+        ref = "/tmp/oldc/composer_v5ref.py"
+        if not os.path.exists(ref):
+            self.skipTest("no reference composer")
+        spec = importlib.util.spec_from_file_location("composer_v5ref", ref)
+        old = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(old)
+        old.HISTORY_FILE = C.HISTORY_FILE
+        for g, w in (("lo-fi", "a dark lo-fi beat"), ("trap", "an aggressive trap beat"), ("r&b", "")):
+            a = self.beat(g, seed=31, variety=5, words=w)
+            b = old.compose(g, seed=31, words=w, duration=120.0, available=self.AV, recent=[], form_hist=old_fh(), variety=5, prefs={})
+            self.assertEqual((a.inst, a.notes, a.art), (b.inst, b.notes, b.art))
+
+    def test_mood_moves_the_playing(self):
+        def touch(words):
+            S = self.beat("trap", seed=9, words=words)
+            vs = [n[3] for n in S.notes["chords"]]
+            return sum(vs) / len(vs), S
+        soft, Ss = touch("a sad trap beat")
+        hard, Sh = touch("an aggressive trap beat")
+        self.assertLess(soft, hard)
+        self.assertEqual(Ss.moods, ["sad"])
+        self.assertIn("played aggressive", next(c[1] for c in Sh.checks if c[1].startswith("Session Player")))
+
+    def test_better_recordings_are_hidden_upgrades(self):
+        self.assertEqual(I.UPGRADE["piano"], "piano_knight")
+        for x in I.UPGRADE.values():
+            self.assertIn(x, I.SPECS)
+            self.assertIn(x, I.ARTICULATIONS)              # never offered as an instrument of its own
+        self.assertIn("piano_knight", I.RELEASES)
+
+    def test_upgrade_used_only_by_new_beats(self):
+        import numpy as np, tempfile, wave, collections
+        tmp = tempfile.mkdtemp()
+        def wav(p, f0, n=1.0):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            t = np.arange(int(44100 * n)) / 44100
+            y = (np.sin(2 * np.pi * f0 * t) * np.exp(-t * 3) * 0.3 * 32767).astype("<i2")
+            with wave.open(p, "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100); w.writeframes(y.tobytes())
+        for o in range(1, 7):
+            for nm, k in (("C", 0), ("E", 4), ("G#", 8)):
+                f = 440 * 2 ** ((12 * (o + 1) + k - 69) / 12)
+                wav(f"{tmp}/_packs/VCSL_Keys/Upright Piano, Y/Sustains/Upright1_Sus_{nm}{o}_vl2_rr1.wav", f)
+                wav(f"{tmp}/_packs/VCSL_Keys/Upright Piano, Knight/Sustains/Player_vl2_rr1_{nm}{o}.wav", f)
+        seen = collections.Counter()
+        orig = I.Instrument.render
+        def spy(self_, *a, **k):
+            seen[self_.name] += 1
+            return orig(self_, *a, **k)
+        I.Instrument.render = spy
+        try:
+            for v in (5, 6):
+                S = C.compose("r&b", seed=2, duration=30.0, available=self.AV, recent=[], form_hist=self.FH, variety=v,
+                              prefs={"inst": {"chords": {"piano": 100}}})
+                seen.clear()
+                C.render(S, tmp)
+                self.assertTrue(seen["piano_knight" if v == 6 else "piano"] > 0, (v, dict(seen)))
+        finally:
+            I.Instrument.render = orig
