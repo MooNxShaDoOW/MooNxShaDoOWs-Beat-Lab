@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 import _setup  # noqa: F401
+import maker_808  # noqa: F401  (loads scipy before the studio puts a stand-in torch in place)
 import speed
 
 try:
