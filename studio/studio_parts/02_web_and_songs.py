@@ -289,6 +289,15 @@ def _detect_genre(title: str, audio_path: str, url: str = "") -> tuple:
             return " ".join(fam_agreed[:2]), f"from the title (AI hears the same family: {heard[0][0]})"
     if named and beat_title:
         return " ".join(named[:2]), "from the beat title"
+    if heard and re.search(r"(?i)\b(ft\.?|feat\.?|featuring)\s|official\s+(audio|video|music\s+video)|\blyrics?\b", str(title or "")):
+        # 22 Dec fail-safe (MooNxShaDoOW: "lofi again" - 'Prznt - Rollie Ft. Watrcup', no catalogue knew it): a released song
+        # with a featured artist / an official audio is a VOCAL song - the ear's 'lo-fi' (an instrumental style) is wrong
+        # for it; the ear's best vocal genre is used instead
+        vocal_ = [(g_, p_) for g_, p_ in heard if g_ in ("trap", "drill", "hip hop", "plugg", "rage", "r&b", "phonk", "boom bap",
+                                                         "g-funk", "pop", "rap")]
+        if vocal_ and heard[0][0] not in dict(vocal_):
+            g_v, p_v = vocal_[0]
+            return g_v, f"AI listened: {heard[0][0]} {heard[0][1] * 100:.0f}% - but it's a vocal song (title), so its best vocal genre: {g_v} {p_v * 100:.0f}%"
     if heard:
         (g1, p1), (g2, p2) = heard[0], heard[1]
         try:   # the rough label has no reference songs? the library's ear decides among the same family
