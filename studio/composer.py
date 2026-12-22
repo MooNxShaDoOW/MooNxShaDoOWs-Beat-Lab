@@ -555,6 +555,11 @@ CHORD_STYLES = {   # name: (what it is, the genres it suits - empty = any)
     "broken": ("broken (rolled) chords, note by note", ("r&b", "lo-fi", "boom bap", "hip hop", "trap", "drill", "plugg", "g-funk")),
 }
 ARP_MOVES = ("up-down", "up", "down", "pairs", "random")
+# 22 Dec (variety 8, MooNxShaDoOW: "fix it" - every beat measured ~1% highs vs ~5% in the references): the hats stay quiet
+# and soft as he asked (17-18 Dec), so the air comes from the INSTRUMENTS - their stacked low-passes (genre colour 5.5-9.5
+# kHz, mood 6.5-8 kHz, the touch filter) had taken everything above ~5 kHz off them. New beats keep the top of each sound.
+AIR_LP8 = 13000.0
+AIR_LP8_MOOD = 9500.0
 TONES = {"dark": 2400.0, "warm": 4200.0, "soft": 6500.0, "open": None}   # each part's brightness (a low-pass, or none)
 
 
@@ -1505,7 +1510,7 @@ def _follow_form(layout, song_bpm, fb, duration):
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 7):
+            hooks_pick: int = None, variety: int = 8):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2382,6 +2387,7 @@ def humanize(S, seed):
     S.v5 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 5
     S.v6 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 6
     S.v7 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 7   # the rebuilt modelled instruments
+    S.v8 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 8   # the instruments keep their air (render)
     if S.v6:                                                                  # the mood he asked for shapes how it's played
         F, S.moods = SP.with_mood(F, getattr(S, "words", "") or "")
     hum_ = (getattr(S, "feel", None) or {}).get("player") if S.v4 else None      # his Mixer: Human feel
@@ -3311,6 +3317,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
     prod_ = {"levels": {}, "lowcut": {}, "carve": None}                       # what the producer did (the report)
     e_mel, e_drm = {}, [0.0, 0.0]                                             # part energies: his changes survive the balance
     drum_edit_ = any(U_.get(k_, 1.0) != 1.0 for k_ in ("kick", "snare", "hats", "perc", "crash"))
+    v8_ = bool(getattr(S, "v8", False))
     for part, notes in S.notes.items():
         if part == "bass" or not notes or U_.get(part, 1.0) <= 0.0:          # muted by him: not even played
             continue
@@ -3348,7 +3355,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
             if a_ and y is not None:
                 y = _articulate(y, a_, ham_ is not None)
             if bright_ and y is not None:                                     # one recorded strength only: a harder hit is brighter
-                y = _onepole(y, 2500.0 + 12000.0 * float(v) ** 1.5)
+                y = _onepole(y, (4500.0 + 16000.0 * float(v) ** 1.5) if v8_ else (2500.0 + 12000.0 * float(v) ** 1.5))
             if a_ and a_.get("damp") and y is not None and hasattr(inst, "release_note"):
                 yr_ = inst.release_note(m_, v, rng)                           # the key's own release (felt and dampers)
                 if yr_ is not None:
@@ -3363,10 +3370,14 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
             import session_player as SP_
             col_ = (SP_.colour6(S.genre, SP_.family(name)) if getattr(S, "v6", False)
                     else (SP_.feel(S.genre).get("colour") or {}).get(SP_.family(name)))
+            if col_ and v8_ and col_[1]:                                      # v8: the genre's grit and low cut stay,
+                col_ = (col_[0], max(col_[1], AIR_LP8), col_[2])              # its top no longer dulls the instrument
             if col_:
                 mel[part] = _colour(mel[part], *col_)
             if getattr(S, "v6", False) and getattr(S, "moods", None):
                 mc_ = SP_.mood_colour(S.moods, SP_.family(name))
+                if mc_ and v8_ and mc_[1]:
+                    mc_ = (mc_[0], max(mc_[1], AIR_LP8_MOOD), mc_[2])           # a dark mood: darker, never dull
                 if mc_:
                     mel[part] = _colour(mel[part], *mc_)
         fc_ = TONES.get(de_["tone"].get(part, "open"))
