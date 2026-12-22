@@ -18,7 +18,7 @@ A beat that should follow a song is never swapped for a generic genre beat - if 
 <table class="g-t">
 <tr><td><b>New beat</b></td><td>Up to 3 genres at once (one beat each), or up to 3 beats of one genre. Add a mood, up to 3 instruments,
 a tempo and key, "Hook early", "Best quality". 11 genres: drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop.</td></tr>
-<tr><td><b>Beat like a song</b></td><td>Paste a YouTube link: a NEW beat with the song's tempo, key and feel. Turn on <b>Follow it closely</b> and it also plays the song's chords and follows its layout (where the verses and hooks fall). Its melody is never copied.</td></tr>
+<tr><td><b>Beat like a song</b></td><td>Paste a YouTube link: a NEW beat with the song's tempo, key and feel. Turn on <b>Follow it closely</b> and it also plays the song's chords and follows its layout (where the verses and hooks fall). Its melody is never copied. Your Mixer settings are left out - the song decides. If the link can't be used, nothing is made and the app asks for the song another way.</td></tr>
 <tr><td><b>Remix a song</b> <em class="b-exp">Experimental</em></td><td>The singer's vocal stays; the studio plays a new genre on the song's own tempo, chords and structure.
 Up to 3 genres in one go.</td></tr>
 <tr><td><b>Swap instruments</b> <em class="b-exp">Experimental</em></td><td>The song's drums and vocal stay; the instruments you pick replay its chords and melody.</td></tr>
@@ -41,6 +41,8 @@ The piano is re-pedalled as the harmony moves (with the real key-release sound),
 few cents off like real players, a soft note on a one-layer sound is darker than a hard one, and recorded sounds come before
 modelled ones. <b>Human feel</b> in the Mixer (Sound & feel) makes him tighter or looser. His line in the report says how he played the beat. (His knowledge comes from producers' and players' own guides - the sources are
 kept with it in <code>session_player.py</code>.)
+The <b>Producer</b> works with him: each melodic part is placed by how loud it really sounds, a low cut leaves the low end to the 808 and bass,
+and the other parts step aside where the lead sings. The <b>mood</b> you pick changes how he plays (touch, timing, colour).
 It auditions several drum kits and 808s and keeps the one the team likes best.</li>
 <li><b>The mix and master</b>: each instrument is balanced and EQ'd on its own (never the whole mix), aimed at the genre's
 real records, then mastered to a safe listening level (no louder than -10 LUFS, peaks under -2 dB).</li>
@@ -213,7 +215,7 @@ ar: [
 <table class="g-t">
 <tr><td><b>لحن جديد</b></td><td>لين 3 أنواع مرة وحدة (لحن لكل نوع)، أو لين 3 ألحان من نوع واحد. تقدر تضيف مود، لين 3 آلات، سرعة ومقام،
 "الكورس بدري"، "أعلى جودة". 11 نوع: drill، trap، phonk، rage، plugg، g-funk، boom bap، lo-fi، hip hop، r&b، pop.</td></tr>
-<tr><td><b>لحن مثل أغنية</b></td><td>الصق رابط يوتيوب: لحن جديد بسرعة الأغنية ومقامها وإحساسها. شغّل <b>اتبعها بالضبط</b> وبيعزف كمان كوردات الأغنية ويمشي على ترتيبها (وين تجي المقاطع والكورس). الميلودي حقها ما ينسخ أبداً.</td></tr>
+<tr><td><b>لحن مثل أغنية</b></td><td>الصق رابط يوتيوب: لحن جديد بسرعة الأغنية ومقامها وإحساسها. شغّل <b>اتبعها بالضبط</b> وبيعزف كمان كوردات الأغنية ويمشي على ترتيبها (وين تجي المقاطع والكورس). الميلودي حقها ما ينسخ أبداً. إعدادات المكسر حقك ما تدخل - الأغنية هي اللي تقرر. وإذا الرابط ما اشتغل، ما يتسوى شي والبرنامج يطلب الأغنية بطريقة ثانية.</td></tr>
 <tr><td><b>ريمكس أغنية</b> <em class="b-exp">تجريبي</em></td><td>صوت المغني يبقى؛ والاستوديو يعزف نوع جديد على سرعة الأغنية وكوردها وتركيبتها. لين 3 أنواع مرة وحدة.</td></tr>
 <tr><td><b>تبديل الآلات</b> <em class="b-exp">تجريبي</em></td><td>درامز الأغنية وصوتها يبقون؛ والآلات اللي تختارها تعيد عزف الكورد والميلودي.</td></tr>
 <tr><td><b>عدّل آخر لحن</b></td><td>نسخة ثانية، خلّه أحسن، أو أغمق / أفتح / باس أكثر / باس أقل / كورس أقوى / فيرس أفضى /
@@ -234,6 +236,8 @@ ar: [
 الحقيقيين، والنغمة الخفيفة أغمق من القوية، والأصوات المسجّلة قبل المصنوعة بالكود. <b>الإحساس البشري</b> في المكسر (الصوت والإحساس) يخليه
 أضبط أو أرخى. سطره في التقرير يقول كيف عزف اللحن.
 (معرفته من أدلة المنتجين والعازفين أنفسهم - مصادرها محفوظة معها في <code>session_player.py</code>.)
+و<b>المنتج</b> يشتغل معه: كل جزء ميلودي ينحط حسب علوّه الحقيقي، وقطع الترددات المنخفضة يخلي القاع للـ808 والبيس،
+والأجزاء الثانية توسّع مكان للميلودي الرئيسي. و<b>المود</b> اللي تختاره يغيّر طريقة عزفه (اللمسة، التوقيت، اللون).
 يجرب كذا كيت درامز و808 ويختار اللي يعجب الفريق أكثر.</li>
 <li><b>المكس والماستر</b>: كل آلة تنضبط وتتعدل لحالها (ما يلمس المكس كامل)، على مستوى تسجيلات النوع الحقيقية،
 وبعدين ماستر على مستوى استماع آمن (ما يتعدى -10 LUFS، والقمم تحت -2 dB).</li>

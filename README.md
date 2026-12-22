@@ -42,13 +42,25 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
   lines fretted with hammer-ons and pull-offs, keys rolled and touched lightly, the g-funk whistle gliding; drill, trap
   and pop on the grid, boom bap, lo-fi, r&b and g-funk laid back behind it with the counter-melody swinging with the
   drums; each genre's colour on its instruments. His knowledge and its sources live in `studio/session_player.py`.
+  Piano re-pedalled with each chord change (with real key-release sounds), strings and voices a few cents apart like
+  players, a bass player in the pocket with the kick (finger lifts, slides), oud / qanun / banjo tremolo. **Human feel**
+  in the Mixer: tight, natural or loose.
+- **The Producer** works with him: every melodic part is placed by how loud it really sounds, a proper low cut keeps the
+  low end for the 808 and bass, the other parts step aside where the lead sings - written on the beat's report.
+- **Realer instruments**: piano plays a sampled upright with a note every 2 semitones (was every 7), tenor sax plays
+  non-vibrato recordings (vibrato only where a player adds it), recorded instruments stay in the range they were
+  recorded in, and the **mood** you pick (dark, sad, chill, dreamy, hype, aggressive...) changes touch, timing and colour.
+- **Beat like a song follows the song, not your Mixer**: your Mixer settings shape your own beats only; a beat like a
+  song uses the genre's own sounds and the song's length. If the link can't be used, nothing is made and the app asks
+  for the song another way.
 - **Cleaner sounds**: the metal-ringing bells, the harpsichord and tremolo strings are never the studio's own pick, and
   the recorded acoustic guitar replaces the modelled nylon one - name them or turn them up in the Mixer and they play.
 - **More instrument variety**: every role draws from its genre's whole palette and the last 3 beats' sounds step aside.
 - **Change my last beat, with control**: pick several changes and how much of each (a little / normal / a lot), plus
   punchier drums and wider; the wand on any beat → More control; the Mixer one click away.
 - **Mixer sound controls** (tone, touch, note length per instrument), a drummer's ghost notes, a **rap writing pad**
-  per beat, every page in your language (dates and team notes too), and a once-a-day update notice (can be turned off).
+  per beat, every page in your language (dates and team notes too), and a **once-a-day update check** on GitHub (it only
+  tells you a new version is out - nothing is downloaded; turn it off in Settings).
 - Beats made before re-play exactly as they were.
 
 ## What's new in v1.2.1 (December 21)
@@ -123,7 +135,7 @@ Honest downsides: it needs an NVIDIA graphics card (6 GB recommended), about 25 
 (about 12 GB of downloads), and it makes instrumentals - it doesn't sing.
 
 ## Install
-1. Download **[MooNxShaDoOWs-Beat-Lab-v1.2.1.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
+1. Download **[MooNxShaDoOWs-Beat-Lab-v1.3.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
    e.g. `D:\MooNxShaDoOWs-Beat-Lab`. (Extract the zip first - Setup can't run from inside it.)
    Windows may show **"Windows protected your PC"** the first time (Setup isn't signed with a paid certificate):
    click **More info** -> **Run anyway**.
@@ -154,6 +166,11 @@ Your beats and what the studio learned about your taste are kept unless you tick
 
 [**Report it here**](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/issues/new/choose) - a short form, takes a minute.
 Feedback from real PCs is the fastest way to make the Beat Lab better.
+
+The Beat Lab is the first of my Labs to go public (the Mic Lab and Replay Lab are still being finished on my own PC)
+because it's the one that grows with every listener: a beat that sounds off on your speakers, a genre that doesn't feel
+right, a bug on a PC unlike mine - each report makes the next beats better for everyone. Try it, break it, tell me,
+and if you like it, leave a review or a star.
 
 ## Requirements
 - Windows 10/11 (64-bit), with the internet for the install
