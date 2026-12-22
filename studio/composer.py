@@ -2196,6 +2196,13 @@ def session_player_note(S) -> str:
             bits.append(f"{p_}: fretted {NAMES_EN.get(x_, x_)}, {pl_['slurs']} hammer-ons / pull-offs, vibrato on {pl_['vibrato']} long notes")
         elif _held(x_) and S.notes.get(p_):
             bits.append(f"{p_}: {NAMES_EN.get(x_, x_)} legato, swelling in")
+    pf_ = getattr(S, "player_feel", None) or {}
+    if pf_:
+        lm_ = pf_.get("late_ms", 0)
+        bits.append(("on the grid, tight" if lm_ <= 0 else f"laid back ~{lm_} ms behind the beat")
+                    + (", counter / arp swung with the drums" if pf_.get("swing") else "")
+                    + (f", tape wow {pf_['wow']} cents" if pf_.get("wow") else "")
+                    + (f", {S.genre} colour on " + ", ".join(sorted(pf_["colour"])) if pf_.get("colour") else ""))
     return "Session Player: " + "; ".join(bits) + "; timing and touch by hand, no two notes alike"
 
 
@@ -2273,27 +2280,42 @@ def guitar_lines(S, rh):
 
 
 def humanize(S, seed):
-    """22 Dec (MooNxShaDoOW: "make our instruments sound believable and natural - as if a human played them as intended").
-    Played the way each instrument is played:
-      - held sounds (strings, choir, organ, flute, horn, pads) play their lines LEGATO - one bow / one breath runs into
-        the next note - never 0.2 s chops; they start with a short swell instead of a click
-      - a guitar's chord is strummed (low to high, ~15-25 ms apart, down/up strokes alternating); a piano's is never
-        hit dead together (a few ms roll)
-      - no two notes land on the grid at the same strength: small timing (+-6 ms) and velocity (+-7%) differences,
-        an accent on the first note of each phrase
+    """The Session Player (22 Dec, MooNxShaDoOW: "make our instruments sound believable and natural - as if a human
+    played them as intended ... act like real artists would, with knowledge and references, true to each genre").
+    His knowledge lives in session_player.py (TECHNIQUE per kind of instrument, GENRE_FEEL per genre, with sources).
+      - held sounds (strings, choir, organ, winds, the g-funk whistle, pads) play their lines LEGATO; winds breathe
+      - a guitar's chord is strummed; a piano's is rolled by a few ms and touched lighter than a mouse would draw it
+      - the genre places the notes: drill / trap / rage / pop sit on the grid; boom bap, lo-fi, r&b, g-funk lay back
+        behind it (and the counter / arp swing with the drums); how hard he plays is the genre's touch
+      - every note a little different in time and strength, a phrase starts with a little more weight
     Seeded by the beat, so a re-play is identical."""
+    import session_player as SP
     rh = random.Random(((seed or 0) * 40503 + 11) & 0xFFFFFFFF)
+    F = SP.feel(S.genre)
+    late, loose = F["late_ms"] / 1000.0, F["loose_ms"] / 1000.0
+    vc, vs = F["vel"]
+    beat = S.bar_s / 4
+    step16 = S.bar_s / 16
+    swing_ = float(getattr(S, "swing", 0.0) or 0.0) if F.get("swing") else 0.0
     for part in ("lead", "counter", "arp", "chords", "double", "pad"):
         inst, notes = S.inst.get(part), S.notes.get(part) or []
         if not inst or not notes:
             continue
         held = _held(inst)
+        T = SP.technique(inst)
         out = sorted(notes, key=lambda n: (n[0], n[1]))
-        if held and part in ("lead", "counter", "arp"):
+        if swing_ > 0 and part in ("counter", "arp"):                       # the counter / arp swing WITH the drums
+            new = []
+            for n in out:
+                k_ = n[0] / step16
+                if abs(k_ - round(k_)) < 0.02 and int(round(k_)) % 2 == 1:     # an unswung off-16th
+                    n = (n[0] + swing_ * step16 * 0.5,) + tuple(n[1:])
+                new.append(n)
+            out = sorted(new, key=lambda n: (n[0], n[1]))
+        if (held or T.get("legato")) and part in ("lead", "counter", "arp"):
             # legato: each note sustains until the next one starts (a phrase ends at a gap of more than 2 beats)
             starts = sorted({n[0] for n in out})
             nxt = {t: (starts[i + 1] if i + 1 < len(starts) else None) for i, t in enumerate(starts)}
-            beat = S.bar_s / 4
             new = []
             for n in out:
                 t, m, d, v = n[0], n[1], n[2], n[3]
@@ -2304,6 +2326,23 @@ def humanize(S, seed):
                     d = max(d, beat)                                          # a phrase's last note rings at least a beat
                 new.append((t, m, d, v) + tuple(n[4:]))
             out = new
+            if T.get("breath_every_s"):                                       # a wind player has to breathe
+                new, run0 = [], None
+                for i, n in enumerate(out):
+                    t, m, d, v = n[0], n[1], n[2], n[3]
+                    nx = out[i + 1] if i + 1 < len(out) else None
+                    if run0 is None:
+                        run0 = t
+                    if nx is not None and nx[0] - t <= d + 0.02:              # joined to the next note
+                        if nx[0] - run0 >= T["breath_every_s"] and d > 3 * T["breath_s"]:
+                            d = nx[0] - t - T["breath_s"]                     # ... until he needs air: a breath before the next
+                            run0 = None
+                    else:
+                        run0 = None
+                    new.append((t, m, d, v) + tuple(n[4:]))
+                out = new
+        if F.get("staccato", 1.0) < 1.0 and SP.family(inst) in ("synth_lead",) and part in ("lead", "counter", "chords"):
+            out = [(n[0], n[1], max(0.06, n[2] * F["staccato"]), n[3]) + tuple(n[4:]) for n in out]   # short decay stabs
         if part == "chords" and inst in GUITARS:
             groups = _chord_groups(out)
             new, k = [], 0
@@ -2321,33 +2360,83 @@ def humanize(S, seed):
         elif part == "chords" and not held:
             groups = _chord_groups(out)
             new = []
+            lo_, hi_ = T.get("roll_ms") or (2, 6)
             for t, g_ in sorted(groups.items()):
                 g_ = sorted(g_, key=lambda n: n[1])
-                step = rh.uniform(0.002, 0.006) if len(g_) > 1 else 0.0
+                step = rh.uniform(lo_, hi_) / 1000.0 if len(g_) > 1 else 0.0
                 new += [(n[0] + i * step, n[1], n[2], n[3]) + tuple(n[4:]) for i, n in enumerate(g_)]
             out = new
-        if part in ("lead", "counter", "arp", "chords"):
+        if part in ("lead", "counter", "arp", "chords", "double", "pad"):
             prev_t, new = None, []
+            vscale = T.get("vel_scale", 1.0)
             for n in out:
                 t, v = n[0], n[3]
                 gap = prev_t is None or t - prev_t > S.bar_s / 2
                 prev_t = t
-                dt = rh.uniform(-0.006, 0.006) if part != "chords" else rh.uniform(-0.003, 0.003)
-                v = v * rh.uniform(0.93, 1.07) * (1.06 if gap else 1.0)       # a phrase starts with a little more weight
-                new.append((max(0.0, t + dt), n[1], n[2], min(1.0, v)) + tuple(n[4:]))
+                lz = loose * (0.5 if part in ("chords", "pad", "double") else 1.0)
+                dt = late + rh.uniform(-lz, lz)
+                v = vc + (v - 0.55) * 0.85                                    # the genre's touch (section dynamics kept)
+                v = v * vscale * rh.uniform(1 - vs, 1 + vs) * (1.06 if gap and part in ("lead", "counter", "arp") else 1.0)
+                new.append((max(0.0, t + dt), n[1], n[2], max(0.08, min(1.0, v))) + tuple(n[4:]))
             out = new
         S.notes[part] = sorted(out, key=lambda n: n[0])
     guitar_lines(S, rh)
-    if any(_held(S.inst.get(p_)) for p_ in ("lead", "counter", "arp")):
-        S.design = dict(getattr(S, "design", None) or {})
-        sh_ = {k_: dict(v_) for k_, v_ in (S.design.get("shape") or {}).items()}
-        for p_ in ("lead", "counter", "arp"):
-            if _held(S.inst.get(p_)):                                          # a bow / breath swells in - no click
+    player_art(S, F, rh)
+    S.design = dict(getattr(S, "design", None) or {})
+    sh_ = {k_: dict(v_) for k_, v_ in (S.design.get("shape") or {}).items()}
+    for p_ in ("lead", "counter", "arp", "chords"):
+        x_ = S.inst.get(p_)
+        if not x_:
+            continue
+        if _held(x_) or SP.technique(x_).get("legato"):                       # a bow / breath swells in - no click
+            if p_ != "chords":
                 sh_.setdefault(p_, {"att": 0.0, "len": 1.0})
                 sh_[p_]["att"] = max(sh_[p_].get("att", 0.0), 0.012)
                 sh_[p_]["len"] = max(sh_[p_].get("len", 1.0), 1.0)          # (and never cut back into chops)
-        S.design["shape"] = sh_
+        elif F.get("soft_att") and SP.family(x_) in ("keys", "mallets", "synth_lead", "guitar"):
+            sh_.setdefault(p_, {"att": 0.0, "len": 1.0})                      # drill's piano swells in; plugg's soft-attack bells
+            sh_[p_]["att"] = max(sh_[p_].get("att", 0.0), F["soft_att"])
+    S.design["shape"] = sh_
+    S.player_feel = {"genre": S.genre, "late_ms": F["late_ms"], "swing": swing_, "wow": F.get("wow", 0),
+                     "families": sorted({SP.family(S.inst.get(p_)) for p_ in ("chords", "lead", "counter", "pad", "double", "arp")
+                                         if SP.family(S.inst.get(p_))}),
+                     "colour": {k_: list(v_) for k_, v_ in (F.get("colour") or {}).items()}}
     S.human = True
+
+
+def player_art(S, F, rh):
+    """Per-note techniques the renderer performs (S.art[part][onset]): the g-funk whistle's glide, a sax's scoop into a
+    phrase, delayed vibrato and the bow / breath swell on long notes, lo-fi tape wow."""
+    import session_player as SP
+    S.art = dict(getattr(S, "art", None) or {})
+    beat = S.bar_s / 4
+    wow = float(F.get("wow", 0) or 0)
+    for part in ("lead", "counter", "arp", "chords", "double", "pad"):
+        inst, notes = S.inst.get(part), S.notes.get(part) or []
+        if not inst or not notes:
+            continue
+        fam, T = SP.family(inst), SP.technique(inst)
+        art = dict(S.art.get(part) or {})
+        ns = sorted(notes, key=lambda n: n[0])
+        for i, n in enumerate(ns):
+            t, m, d = n[0], n[1], n[2]
+            a = dict(art.get(round(t, 3)) or {})
+            prev = ns[i - 1] if i else None
+            joined = prev is not None and prev[0] + prev[2] >= t - 0.02 and part != "chords"
+            if T.get("glide_ms") and joined and prev[1] != m and abs(prev[1] - m) <= 12:
+                a["glide"] = (prev[1] - m, T["glide_ms"])                     # mono legato: it glides, never snaps
+            elif T.get("scoop") and inst in SP.SAX_LIKE and not joined and d >= beat and part in ("lead", "counter") and rh.random() < 0.4:
+                a["glide"] = (-1.0, 70)                                       # a sax / trumpet scoops up into a phrase
+            if T.get("vib_after") and part in ("lead", "counter") and d >= T["vib_after"] + 0.35 and "vib" not in a:
+                a["vib"] = {"after": T["vib_after"], "depth": 0.14 if fam == "winds" else 0.10, "rate": 5.4 if fam == "winds" else 5.8}
+            if T.get("swell") and d >= max(0.8, 2 * beat) and part != "pad":
+                a["swell"] = True                                             # the bow / breath grows into the note and eases off
+            if wow and fam in ("keys", "guitar", "mallets", "winds"):
+                a["wow"] = (wow, rh.uniform(0.0, 6.28))                       # tape: a slow drift of a few cents
+            if a:
+                art[round(t, 3)] = a
+        if art:
+            S.art[part] = art
 
 
 # ---------------------------------------------------------------- the producer's freedom with the drums
@@ -2910,19 +2999,40 @@ def own_drum_choice(S, samples_dir) -> dict:
 
 def _articulate(y, a, real_hammer=False):
     """The Session Player's touch on one rendered note: a slur without a real hammer recording loses the pick's click
-    (12 ms swell from 25%), the fretting finger lifting ends the note (35 ms), finger vibrato on long notes."""
+    (12 ms swell from 25%), a glide / scoop into the pitch, vibrato after the note has rung a moment, the bow / breath
+    swell, tape wow, and the fretting finger lifting ends the note (35 ms)."""
     y = y.copy()
+    n = len(y)
     if a.get("h") and not real_hammer:
-        k = min(len(y), int(0.012 * SR))
+        k = min(n, int(0.012 * SR))
         y[:k] *= np.linspace(0.25, 1.0, k, dtype=np.float32)[:, None]
-    if a.get("vib"):
-        n = len(y)
+    vib, glide, wow = a.get("vib"), a.get("glide"), a.get("wow")
+    if (vib or glide or wow) and n > 64:
         t = np.arange(n) / SR
-        dep = 0.12 * np.clip((t - 0.22) / 0.25, 0.0, 1.0)                   # +-0.12 semitone, coming in after ~0.2 s
-        rate = 2 ** (dep * np.sin(2 * np.pi * 5.2 * t) / 12.0)
+        semi = np.zeros(n)
+        if vib:
+            v_ = vib if isinstance(vib, dict) else {"after": 0.22, "depth": 0.12, "rate": 5.2}
+            dep = v_["depth"] * np.clip((t - v_["after"]) / 0.25, 0.0, 1.0)
+            semi += dep * np.sin(2 * np.pi * v_["rate"] * t)
+        if glide:
+            g_, ms_ = glide
+            gl = max(1e-3, ms_ / 1000.0)
+            semi += g_ * np.clip(1.0 - t / gl, 0.0, 1.0) ** 2                 # from the old pitch, settling on the new
+        if wow:
+            c_, ph_ = wow
+            semi += (c_ / 100.0) * np.sin(2 * np.pi * 0.7 * t + ph_)
+        rate = 2 ** (semi / 12.0)
         pos = np.cumsum(rate) - rate[0]
         pos = np.minimum(pos, n - 1)
         y = np.stack([np.interp(pos, np.arange(n), y[:, c]) for c in range(y.shape[1])], 1).astype(np.float32)
+    if a.get("swell"):
+        k = n
+        env = np.ones(k, np.float32)
+        r_ = int(min(0.35 * k, 0.4 * SR))
+        if r_ > 8:
+            env[:r_] = np.linspace(0.82, 1.0, r_)
+            env[-r_:] *= np.linspace(1.0, 0.88, r_)
+        y *= env[:, None]
     if a.get("cut"):
         end = int((a["cut"] + 0.035) * SR)
         if end < len(y):
@@ -2930,6 +3040,23 @@ def _articulate(y, a, real_hammer=False):
             y = y[:end]
             y[-f:] *= np.linspace(1.0, 0.0, f, dtype=np.float32)[:, None]
     return y
+
+
+def _colour(x, hp, lp, drive):
+    """The genre's colour for one part: high-pass, low-pass, a touch of grit - at the same level."""
+    r0 = float(np.sqrt(np.mean(x ** 2))) + 1e-9
+    if r0 < 1e-7:
+        return x
+    y = x
+    if hp:
+        y = (y - _onepole(_onepole(y, hp), hp * 1.2)).astype(np.float32)
+    if lp:
+        y = _onepole(_onepole(y, lp), lp * 1.3)
+    if drive:
+        pk = float(np.max(np.abs(y))) + 1e-9
+        k_ = 1.0 + 4.0 * drive
+        y = (np.tanh(y / pk * k_) / np.tanh(k_) * pk * drive + y * (1 - drive)).astype(np.float32)
+    return (y * min(1.6, r0 / (float(np.sqrt(np.mean(y ** 2))) + 1e-9))).astype(np.float32)
 
 
 def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
@@ -2985,6 +3112,11 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
                     y = y.copy()
                     y[:a_] *= np.linspace(0.0, 1.0, a_, dtype=np.float32)[:, None]
             _place(mel[part], y, t + rng.uniform(-0.004, 0.004) if part != "chords" else t, pans[part])
+        if getattr(S, "human", False):                                        # the genre's colour for this kind of instrument
+            import session_player as SP_
+            col_ = (SP_.feel(S.genre).get("colour") or {}).get(SP_.family(name))
+            if col_:
+                mel[part] = _colour(mel[part], *col_)
         fc_ = TONES.get(de_["tone"].get(part, "open"))
         if fc_:                                                               # this beat's colour for the part
             r0_ = float(np.sqrt(np.mean(mel[part] ** 2))) + 1e-9

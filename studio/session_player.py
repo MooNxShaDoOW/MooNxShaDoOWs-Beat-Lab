@@ -1,0 +1,143 @@
+"""The Session Player's knowledge (MooNxShaDoOW 22 Dec: "I want him to act like real artists would - provide him with
+knowledge and make him use it as references ... my instruments should play as intended so we stay truthful to each
+genre ... modify any instrument that needs it to fit each genre's sound and way").
+
+Two kinds of knowledge, both gathered from producers' and players' own write-ups (SOURCES below):
+
+  TECHNIQUE  - how each kind of instrument is PLAYED, in any genre: a bow, a breath, a pick, a pedal, a glide
+  GENRE_FEEL - how each genre's players PLACE and TOUCH their notes: ahead / behind the beat, swing, how hard,
+               how soft the attack, tape wobble - and the COLOUR its instruments are given (the producer's EQ / grit)
+
+The composer's humanize() reads these; render() applies the colour. Numbers are deliberately conservative: the
+sources give ranges (e.g. 'a 10-20 ms delay makes a groove heavier', 'detune keys 5-10 cents') and we sit inside them.
+"""
+
+# where each rule comes from - kept with the knowledge so the team report can say why
+SOURCES = {
+    "drill": ["https://mixelite.com/?p=25216 (UK drill piano: slowed, swells in softly instead of hitting hard; mids only)",
+              "https://violetrecording.com/how-to-make-uk-drill-beats/ (sparse mournful line, let notes ring, leave silence)",
+              "https://www.audeobox.com/learn/fl-studio/how-to-make-drill-beats-in-fl-studio/ (melody C3-C5, low end left to the 808)",
+              "https://articles.roland.com/?p=29732 (hook strings in 4ths / 5ths, dark texture)"],
+    "trap": ["https://blog.soundtrap.com/?p=2118 (clean, moody lead that cuts through; velocity + timing for a human touch)",
+             "https://musicproductionwiki.com/articles/how-to-use-groove-and-swing-in-music (trap / modern hip-hop: 52-54% swing at most)"],
+    "plugg": ["https://output.com/blog/best-plugins-for-pluggnb (soft-attack bells, plucks with long releases, hazy)",
+              "https://www.reasonstudios.com/news/post/how-to-make-plugg-beats (dreamy, laid-back, built on space)"],
+    "rage": ["https://www.melodigging.com/genre/rage-rap (detuned supersaw, short decay, minimal release)",
+             "https://musicproductionwiki.com/articles/how-to-make-rage-beats (distortion is the instrument; harsh saw stabs)"],
+    "phonk": ["https://audio.com/blog/what-is-phonk-music (the short metallic 808 cowbell pitched as the lead)",
+              "https://output.com/blog/best-plugins-for-phonk (detuned, distorted cowbell hook; lo-fi grit)"],
+    "boom bap": ["https://www.musicradar.com/how-to/how-to-program-an-old-school-hip-hop-beat-in-your-daw (MPC swing 66% at 90 BPM)",
+                 "https://samplefocus.com/blog/swing-shuffle-and-humanization-how-to-program-grooves.md (10-20 ms behind = heavier, laid back)",
+                 "https://www.attackmagazine.com/features/interview/roger-linn-swing-groove-magic-mpc-timing/ (54% loosens straight 16ths)"],
+    "hip hop": ["https://flypaper.soundfly.com/play/three-examples-of-dilla-swing/ (laid-back hats, snares ahead)"],
+    "lo-fi": ["https://audio.com/blog/how-to-make-lofi-music (swung and a little late; low-pass, saturation, wow and flutter)",
+              "https://unison.audio/making-lofi-beats/ (detune keys about 5-10 cents for the tape feel)"],
+    "g-funk": ["https://www.syntorial.com/preset-recipe/dr-dre-nuthin-but-a-g-thang-lead/ (Minimoog whistle: mono legato, glide)",
+               "https://www.musicradar.com/tuition/tech/how-to-make-a-dr-dre-gin-juice-style-lead-sound-211693 (silky portamento between notes)",
+               "https://laughingsquid.com/whistle-synth-hip-hop-sound/ (monophonic, glides rather than snaps, legato lines)"],
+    "r&b": ["https://output.com/blog/best-plugins-for-rnb-neo-soul (Rhodes / Wurlitzer, extended voicings, velocity layers)",
+            "https://www.audeobox.com/learn/fl-studio/how-to-make-rnb-beats-in-fl-studio/ (main pulse 70-80%, in-betweens 30-50%)"],
+    "pop": ["https://blog.landr.com/how-to-make-midi-instruments-sound-real/ (intention: who could play this, and how)"],
+    "strings": ["https://beatkitchen.io/guides/orchestral/06-programming-strings/ (overlap legato notes; a gap = a new bow stroke)",
+                "https://www.sonarworks.com/blog/learn/how-to-bring-your-string-mock-ups-to-life (velocity starts the note, expression shapes it)",
+                "https://publish.obsidian.md/arendleejessurun/Atlas/Music+production/Programming+realistic+MIDI+strings (natural fade in and out)"],
+    "keys": ["https://www.soundonsound.com/techniques/better-midi-pianos (velocities usually too high; believable parts use the pedal)",
+             "https://www.musicradar.com/tuition/tech/how-to-make-a-programmed-piano-part-sound-more-realistic-632299 (pedal lets chords flow)"],
+    "guitar": ["https://splice.com/blog/make-guitar-patterns (strums up and down, the pick travels across the strings)",
+               "https://www.kvraudio.com/forum/viewtopic.php?p=2480643 (hammer-ons / pull-offs softer than the picked note)"],
+    "winds": ["https://myweb.liu.edu/jmeschi/f20/tech/breathe.php (make lines breathe: phrases and pauses)",
+              "https://discuss.cakewalk.com/topic/8445-how-best-to-produce-wind-vibrato-with-a-midi-instrument (pitch + breath vibrato)",
+              "https://www.pressreader.com/uk/icreate-uk/20200521/284644669497235 (brass is monophonic - no notes cross over)",
+              "https://help.apple.com/logicpro/mac/10.4/en.lproj/lgcp882983f2.html (sax scoops, falls)"],
+}
+
+# ---- what kind of player each sound needs
+FAMILIES = {
+    "keys": ("piano", "grand_piano", "upright_piano", "epiano", "epiano_soft", "epiano_bell", "epiano_trem", "wurli", "fm_piano",
+             "dark_keys", "clavinet", "harpsichord", "toy_piano"),
+    "organ": ("organ", "organ_soft", "pipe_organ", "accordion"),
+    "strings": ("strings", "strings_trem", "bass_bowed"),
+    "short_strings": ("strings_pizz", "strings_stac", "harp"),
+    "guitar": ("guitar", "guitar_acoustic", "nylon_guitar", "guitar_hollow", "guitar_rock", "wah_guitar", "banjo", "balalaika", "oud",
+               "koto", "sitar", "psaltery", "qanun"),
+    "winds": ("flute", "pan_flute", "ocarina", "ney", "duduk", "clarinet", "alto_sax", "tenor_sax", "bari_sax", "saxello", "harmonica",
+              "trumpet", "trumpet_muted", "horn", "horn_muted", "trombone", "tuba"),
+    "mallets": ("bell", "glock", "marimba", "xylo", "vibraphone", "kalimba", "tubular_bells", "hand_chimes", "music_box", "celesta",
+                "steel_drum", "hang_drum", "balafon", "cowbell808"),
+    "glide_lead": ("gfunk_whistle", "theremin", "talkbox"),
+    "synth_lead": ("synth_lead", "square_lead", "supersaw_lead", "dist_lead", "chip_lead", "pluck", "brass_stab", "brass_stac"),
+    "pad": ("synth_pad", "analog_pad", "glass_pad", "supersaw_pad"),
+    "choir": ("choir", "choir_aah"),
+}
+_FAM = {x: f for f, xs in FAMILIES.items() for x in xs}
+SAX_LIKE = ("alto_sax", "tenor_sax", "bari_sax", "saxello", "trumpet", "trumpet_muted", "trombone", "harmonica")
+
+
+def family(x) -> str:
+    return _FAM.get(x, "")
+
+
+# ---- how each kind of instrument is played (any genre)
+TECHNIQUE = {
+    "keys":       dict(pedal=True, roll_ms=(2, 6), vel_scale=0.9),          # a pianist pedals; velocities sit lower than a mouse draws
+    "organ":      dict(legato=True),
+    "strings":    dict(legato=True, overlap_ms=15, swell=True, vib_after=0.3),   # one bow runs into the next; long notes breathe in & out
+    "short_strings": dict(),
+    "guitar":     dict(strum=True, fret=True, slurs=True, vib_after=0.22),
+    "winds":      dict(legato=True, mono=True, breath_every_s=4.0, breath_s=0.14, swell=True, vib_after=0.28, scoop=True),
+    "mallets":    dict(ring=True),
+    "glide_lead": dict(legato=True, mono=True, glide_ms=45),                # the Minimoog whistle: mono legato, it glides, never snaps
+    "synth_lead": dict(),
+    "pad":        dict(legato=True),
+    "choir":      dict(legato=True, swell=True),
+}
+
+# ---- how each genre places and touches its notes, and colours its instruments
+#   late_ms   the players sit this far behind the grid (melodic parts); negative = pushing ahead
+#   loose_ms  how far each note may wander around that (tight genres small)
+#   vel       (centre, spread) the touch - velocities are pulled toward the centre, then spread
+#   soft_att  a softer start (seconds) for keys / mallets / plucks ('swells in softly', 'soft-attack bells')
+#   swing     follow the drums' swing on the counter / arp lines too
+#   wow       tape wow in cents (lo-fi), 0 = none
+#   staccato  note-length factor for synth leads / stabs (< 1 = shorter, rage's short decay)
+#   colour    {family: (high-pass Hz, low-pass Hz, drive)} - the producer's EQ / grit for that genre's instruments
+GENRE_FEEL = {
+    "drill":    dict(late_ms=0, loose_ms=3, vel=(0.52, 0.06), soft_att=0.012, swing=False, wow=0, staccato=1.0,
+                     colour={"keys": (180, 5200, 0.0), "mallets": (220, 7000, 0.0), "strings": (150, 7000, 0.0)}),
+    "trap":     dict(late_ms=0, loose_ms=3, vel=(0.58, 0.06), soft_att=0.0, swing=False, wow=0, staccato=1.0,
+                     colour={"keys": (120, 9000, 0.0)}),
+    "plugg":    dict(late_ms=6, loose_ms=5, vel=(0.48, 0.05), soft_att=0.010, swing=False, wow=0, staccato=1.0,
+                     colour={"mallets": (200, 8000, 0.0), "keys": (150, 7000, 0.0), "synth_lead": (200, 7500, 0.0)}),
+    "rage":     dict(late_ms=0, loose_ms=2, vel=(0.70, 0.05), soft_att=0.0, swing=False, wow=0, staccato=0.75,
+                     colour={"synth_lead": (150, 12000, 0.35), "pad": (150, 12000, 0.2)}),
+    "phonk":    dict(late_ms=0, loose_ms=3, vel=(0.66, 0.06), soft_att=0.0, swing=False, wow=0, staccato=1.0,
+                     colour={"mallets": (250, 9000, 0.3), "keys": (120, 6000, 0.1)}),
+    "boom bap": dict(late_ms=12, loose_ms=7, vel=(0.55, 0.08), soft_att=0.0, swing=True, wow=0, staccato=1.0,
+                     colour={"keys": (90, 6500, 0.08), "winds": (120, 7000, 0.05), "guitar": (90, 6500, 0.05)}),
+    "hip hop":  dict(late_ms=7, loose_ms=5, vel=(0.56, 0.07), soft_att=0.0, swing=True, wow=0, staccato=1.0,
+                     colour={"keys": (90, 8000, 0.04)}),
+    "lo-fi":    dict(late_ms=15, loose_ms=9, vel=(0.46, 0.07), soft_att=0.006, swing=True, wow=7, staccato=1.0,
+                     colour={"keys": (90, 4200, 0.1), "guitar": (90, 4500, 0.08), "mallets": (120, 5000, 0.05), "winds": (120, 5000, 0.05)}),
+    "g-funk":   dict(late_ms=8, loose_ms=5, vel=(0.60, 0.07), soft_att=0.0, swing=True, wow=0, staccato=1.0,
+                     colour={"keys": (90, 8000, 0.05)}),
+    "r&b":      dict(late_ms=8, loose_ms=6, vel=(0.50, 0.07), soft_att=0.004, swing=True, wow=0, staccato=1.0,
+                     colour={"keys": (80, 7500, 0.03)}),
+    "pop":      dict(late_ms=0, loose_ms=4, vel=(0.60, 0.07), soft_att=0.0, swing=False, wow=0, staccato=1.0, colour={}),
+}
+DEFAULT_FEEL = dict(late_ms=3, loose_ms=5, vel=(0.56, 0.07), soft_att=0.0, swing=False, wow=0, staccato=1.0, colour={})
+
+
+def feel(genre) -> dict:
+    return dict(GENRE_FEEL.get(genre) or DEFAULT_FEEL)
+
+
+def technique(x) -> dict:
+    return dict(TECHNIQUE.get(family(x)) or {})
+
+
+def why(genre, families=()) -> list:
+    """The sources behind this beat's playing - for the team report."""
+    out = list(SOURCES.get(genre, []))
+    for f in families:
+        out += SOURCES.get({"short_strings": "strings", "organ": "keys", "glide_lead": "g-funk"}.get(f, f), [])
+    return list(dict.fromkeys(out))

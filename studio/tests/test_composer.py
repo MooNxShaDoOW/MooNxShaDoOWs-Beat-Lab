@@ -8,6 +8,7 @@ import _setup
 import composer as C
 import genre_dna as GD
 import instruments as I
+import session_player as SP
 
 C.HISTORY_FILE = os.path.join(os.environ["BEATLAB_DATA"], "beat_history.json")   # never the real history
 GENRES = ["trap", "drill", "rage", "plugg", "phonk", "boom bap", "hip hop", "g-funk", "lo-fi", "r&b"]
@@ -205,7 +206,8 @@ class PlayedLikeAHuman(unittest.TestCase):
                     seen += 1
                     ns = sorted(S.notes[p])
                     # one note runs into the next: no tiny chops inside a phrase
-                    short = [a for a, b in zip(ns, ns[1:]) if b[0] - a[0] <= S.bar_s / 2 and a[0] + a[2] < b[0] - 0.01]
+                    short = [a for a, b in zip(ns, ns[1:]) if b[0] - a[0] <= S.bar_s / 2 and a[0] + a[2] < b[0] - 0.01
+                             and not (SP.family(S.inst[p]) == "winds" and b[0] - (a[0] + a[2]) <= 0.2)]   # (a wind player's breath)
                     self.assertEqual(short, [], (S.genre, p, S.inst[p]))
         self.assertGreater(seen, 5)
 
@@ -268,3 +270,77 @@ class SessionPlayerGuitar(unittest.TestCase):
 
     def test_the_hammer_is_not_an_instrument(self):
         self.assertIn("guitar_hollow_hammer", I.ARTICULATIONS)
+
+
+class SessionPlayerKnowledge(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "act like real artists would - knowledge and references ... true to each genre")."""
+    AV = InstrumentVariety.AV
+    FH = {"all1": [], "g3": [], "seen": []}
+
+    def beat(self, g, seed=3, **kw):
+        return C.compose(g, seed=seed, duration=120.0, available=self.AV, recent=[], form_hist=self.FH, variety=3,
+                         prefs=kw.pop("prefs", {}), **kw)
+
+    def lateness(self, g):
+        d = []
+        for sd in (3, 4, 5, 6):
+            S = self.beat(g, seed=sd)
+            step = S.bar_s / 16
+            for t in sorted(C._chord_groups(S.notes["chords"])):           # each chord's first note
+                k = t / step
+                d.append((k - round(k)) * step)
+        return sum(d) / len(d) * 1000.0
+
+    def test_genres_place_their_notes(self):
+        tight = self.lateness("drill")                               # drill sits on the grid (the composer's own few-ms spread)
+        self.assertLess(abs(tight), 9.0)
+        self.assertGreater(self.lateness("lo-fi") - tight, 9.0)      # lo-fi lays back behind it
+        self.assertGreater(self.lateness("boom bap") - tight, 6.0)
+
+    def test_every_genre_has_knowledge_and_sources(self):
+        for g in GENRES + ["pop"]:
+            self.assertIn(g, SP.GENRE_FEEL)
+            self.assertTrue(SP.SOURCES.get(g), g)
+        for f in SP.TECHNIQUE:
+            self.assertIn(f, SP.FAMILIES)
+
+    def test_gfunk_whistle_glides(self):
+        S = self.beat("g-funk", seed=2)
+        if S.inst["lead"] != "gfunk_whistle":
+            self.skipTest("no whistle lead")
+        gl = [a for a in (S.art.get("lead") or {}).values() if "glide" in a]
+        self.assertTrue(gl)
+        import numpy as np
+        w = I.get("gfunk_whistle", "/nonexistent")
+        a = next(iter(gl))
+        y = C._articulate(w.render(72, 0.6, 0.5, __import__("random").Random(1)), a)
+        self.assertTrue(np.isfinite(y).all() and float(np.abs(y).max()) > 0)
+
+    def test_winds_breathe(self):
+        S = self.beat("boom bap", seed=8, prefs={"inst": {"lead": {"flute": 100}}})
+        if S.inst["lead"] != "flute":
+            self.skipTest("no flute")
+        ns = sorted(S.notes["lead"])
+        run, longest = ns[0][0], 0.0
+        for a, b in zip(ns, ns[1:]):
+            if b[0] - (a[0] + a[2]) > 0.1:
+                run = b[0]
+            longest = max(longest, b[0] - run)
+        self.assertLess(longest, 6.0)
+
+    def test_articulations_render_cleanly(self):
+        import numpy as np
+        y = (np.sin(np.arange(C.SR) * 0.06)[:, None].repeat(2, 1) * 0.3).astype(np.float32)
+        for a in ({"glide": (-2.0, 45)}, {"vib": {"after": 0.3, "depth": 0.14, "rate": 5.4}}, {"swell": True}, {"wow": (7, 1.0)},
+                  {"glide": (-1.0, 70), "vib": True, "swell": True, "wow": (7, 0.3), "cut": 0.5}):
+            z = C._articulate(y, a)
+            self.assertTrue(np.isfinite(z).all() and len(z) > 0, a)
+        x = (np.random.RandomState(1).randn(C.SR, 2) * 0.1).astype(np.float32)
+        z = C._colour(x, 180, 5200, 0.3)
+        self.assertAlmostEqual(float(np.sqrt(np.mean(z ** 2))), float(np.sqrt(np.mean(x ** 2))), delta=0.02)
+
+    def test_the_report_says_how_he_played(self):
+        S = self.beat("lo-fi")
+        line = next(c[1] for c in S.checks if c[1].startswith("Session Player"))
+        self.assertIn("laid back", line)
+        self.assertIn("tape wow", line)
