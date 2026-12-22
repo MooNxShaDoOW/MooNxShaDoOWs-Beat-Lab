@@ -242,7 +242,7 @@ class Setup(tk.Tk):
     def page_welcome(self):
         self.clear()
         can_move = RELEASE and not any(k_ for k_ in _state() if k_ != "finished")   # nothing installed here yet
-        self.h1("Install " + NAME, "A local AI music studio: it composes beats on your PC (plus experimental remixes and instrument swaps), "
+        self.h1("Install " + NAME, "A local AI-assisted music studio: it composes beats on your PC (plus experimental remixes and instrument swaps), "
                 "and a team of AI ears reviews every beat. Everything goes into one folder"
                 + (" - choose where below." if can_move else ":\n" + S))
         if can_move:   # MooNxShaDoOW 19 Dec: 'make users select a path where to install the app'

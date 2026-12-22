@@ -637,6 +637,7 @@ def generate_Instrumental_Track(
             ref_note = ""
             follow_ = None
             song_len_ = None
+            song_src_ = None
             if reference_audio_path:   # a reference only MEASURES: tempo + key (never its notes) - copyright-safe
                 try:
                     if ref_src_:
@@ -645,6 +646,7 @@ def generate_Instrumental_Track(
                         q_ = _pick_query(reference_audio_path)
                         src_, title_ = (resolve_audio(reference_audio_path), os.path.basename(str(reference_audio_path))) \
                             if resolve_audio(reference_audio_path) else _download_yt_audio(q_)
+                    song_src_ = src_
                     with GPU_LOCK:
                         a_ = _build_clean_ref_and_analyze(src_)
                     if _STAGE.get("pre_marks"):
@@ -680,6 +682,14 @@ def generate_Instrumental_Track(
             n_c = 1 if re.search(r"quick|fast|none|no\b|off", a_txt) else (max(1, min(4, int(float(a_txt)))) if re.match(r"^\d", a_txt) else COMPOSE_AUDITIONS)
             no_fx_ = bool(re.search(r"^(false|0|no|off|none)$|\bno\b|without|plain|clean", str(dj_fx).strip().lower()))
             words_ = f"{tags_str} {' '.join(map(str, instruments)) if isinstance(instruments, list) else instruments}"
+            if song_src_ and not _comp.asked_instruments(words_):   # his named instruments win
+                try:   # a beat like a song: the song's own kinds of instruments (read about + heard), on the studio's sounds
+                    s_ins_, s_how_ = _song_instruments(song_src_)
+                    if s_ins_:
+                        words_ += " " + " ".join(s_ins_)
+                        ref_note += f"\nthe song's instruments, played on the studio's own sounds: {s_how_}"
+                except Exception as e:
+                    _warn(f"the song's instruments couldn't be found ({str(e)[-60:]}) - the genre's usual ones were used")
             outs = []
             plan_g = tg_comp[:3] if multi_c else [comp_g] * max(1, min(3, int(float(takes)) if str(takes).strip() else 1))
             _PREFETCH.clear()

@@ -2,7 +2,7 @@
 
 [![Download](https://img.shields.io/github/v/release/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab?label=download&color=8b5cf6)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest) [![Downloads](https://img.shields.io/github/downloads/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/total?color=22d3ee)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest) [![Tests](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/actions/workflows/tests.yml/badge.svg)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A local AI music studio for Windows: it **composes and plays** beats with real recorded instruments and its own synths
+A local AI-assisted music studio for Windows: it **composes and plays** beats with real recorded instruments and its own synths
 (plus experimental remixes and instrument swaps) - then a team of AI ears reviews every beat against real reference songs.
 
 ![MooNxShaDoOW's Beat Lab - Create](studio/docs/screenshots/create.png)

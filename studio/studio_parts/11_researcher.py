@@ -478,3 +478,51 @@ def _research_style(text: str) -> dict:
     if out["sounds"]:
         out["notes"].append("signature sounds added to the prompt: " + ", ".join(out["sounds"]))
     return out
+
+
+# 22 Dec (MooNxShaDoOW: "did it research instruments used in the song or did it try to identify it using available tools ??
+# i didnt hear piano like original !" - Still D.R.E.: the Researcher read 'keyboard' on Wikipedia, but the beat was composed
+# with the genre's default guitar + harp). A beat like a song now plays the song's own kinds of instruments: what the
+# Researcher read about it AND what the listening model hears in its instrumental (Demucs' melodic parts).
+_READ_TO_STUDIO = {"keyboard": "piano", "synthesizer": "synth", "electric guitar": "electric guitar", "rhodes": "rhodes",
+                   "horns": "horns", "brass": "brass", "trumpet": "brass", "orchestra": "strings", "violin": "violin",
+                   "cello": "strings", "bells": "bells", "talk box": "synth lead", "whistle": "synth lead"}
+_EAR_TO_STUDIO = {"electric piano": "rhodes", "whistle synth": "synth lead", "distorted synth": "synth lead",
+                  "skank guitar": "clean electric guitar", "distorted guitar": "electric guitar"}
+_NOT_MELODIC = {"808", "bassline", "bass guitar", "drum machine", "turntable", "scratching", "808 bass", "sub bass",
+                "synth bass", "upright bass", "trap hi-hats", "live drums", "sampled breakbeat", "drill drums",
+                "one drop drums", "claps"}
+
+
+def _song_instruments(src: str, wait: float = 60.0) -> tuple:
+    """The linked song's melodic instruments as words the composer plays (['piano', 'strings']), and how they were found.
+    Read (Wikipedia, by the Researcher) + heard (the listening model on the song's instrumental); both agreeing come first."""
+    th = _RESEARCH.get("thread")
+    if th is not None:
+        th.join(timeout=wait)
+    read = []
+    for w in (_RESEARCH.get("song") or {}).get("instruments") or []:
+        w = _READ_TO_STUDIO.get(w, w)
+        if w not in _NOT_MELODIC and w not in read:
+            read.append(w)
+    heard = []
+    try:
+        stems_ = _cached_split(src)
+        part_ = stems_.get("harmony_all") or src
+        for w in (_cr.instruments_of(part_, FFMPEG, top=6) if _cr is not None else {}):
+            w = _EAR_TO_STUDIO.get(w, w)
+            if w not in _NOT_MELODIC and w not in heard:
+                heard.append(w)
+    except Exception:
+        pass
+    playable = lambda w: bool(_comp.asked_instruments(w)) if _comp is not None else False
+    both = [w for w in read if w in heard]
+    order = both + [w for w in read if w not in both] + [w for w in heard[:3] if w not in both]
+    out, how = [], []
+    for w in order:
+        if playable(w) and w not in out:
+            out.append(w)
+            how.append(w + (" (read + heard)" if w in both else " (read about it)" if w in read else " (heard)"))
+        if len(out) >= 4:
+            break
+    return out, ", ".join(how)

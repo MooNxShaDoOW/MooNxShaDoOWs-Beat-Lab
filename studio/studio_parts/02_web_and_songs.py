@@ -122,7 +122,7 @@ def _web_genres(title: str, url: str = "") -> tuple:
     metadata only) and MusicBrainz's community genres. Returns ([library genre names, best first], source text).
     Cached per song; any network problem -> ([], "") and the studio just listens instead."""
     key = f"{title}|{url}".strip("|")
-    cache_f = os.path.join(REF_CACHE_DIR, "web_genres.json")
+    cache_f = os.path.join(REF_CACHE_DIR, "web_genres2.json")   # 2: Wikipedia added (old answers lacked it)
     try:
         with open(cache_f, encoding="utf-8") as fh:
             cache = _json.load(fh)
@@ -188,6 +188,18 @@ def _web_genres(title: str, url: str = "") -> tuple:
                         found.append(g)
             if found:
                 how.append("MusicBrainz")
+        except Exception:
+            pass
+    # 1a) 22 Dec (MooNxShaDoOW: "thats g funk why it went with hip hop?" / "make sure it can look up a song's genre
+    # correctly"): the song's Wikipedia article - its infobox names the exact genres in the editors' order
+    # ('G-funk', 'West Coast hip hop'), where catalogues only say 'Hip-Hop/Rap'. Asked even when MusicBrainz answered.
+    if artist and track:
+        try:
+            wiki = _wiki_song_genres(artist, track)
+            new_ = [g for g in wiki if g not in found]
+            if new_:
+                found = new_ + found if not found or all(_gs_broad(g) for g in found) else found + new_
+                how.append("Wikipedia")
         except Exception:
             pass
     # 1b) 22 Dec (MooNxShaDoOW: "Prznt - Rollie" came out lo-fi - MusicBrainz was down (503) and the listening model guessed):
@@ -268,8 +280,12 @@ def _detect_genre(title: str, audio_path: str, url: str = "") -> tuple:
             agreed = [g for g in web if ranks.get(g, 99) < 10]
             if agreed:
                 pick = agreed[0]
-                if pick == _gs_fam(pick):   # a broad family name ('rock') - a named sub-genre the ear also hears is more exact
-                    sub = [g for g in agreed[1:] if _gs_fam(g) == pick and g != pick]
+                if _gs_broad(pick):   # a broad family name ('rock', 'hip hop') - a named sub-genre is more exact
+                    # 22 Dec (MooNxShaDoOW: "thats g funk why it went with hip hop?" - Still D.R.E.: MusicBrainz said
+                    # 'hip hop' AND 'g-funk'; 'hip hop' was never seen as broad because its family is spelled 'hiphop')
+                    sub = [g for g in agreed[1:] if _gs_fam(g) == _gs_fam(pick) and g != pick]
+                    if not sub and strong:   # people named the sub-genre (MusicBrainz / Apple / Deezer): trust them
+                        sub = [g for g in web if _gs_fam(g) == _gs_fam(pick) and g != pick and not _gs_broad(g)]
                     if sub:
                         return sub[0], f"internet ({web_src}) + AI listening agree ({pick} -> the more exact {sub[0]})"
                 return pick, f"internet ({web_src}) + AI listening agree"
@@ -301,7 +317,7 @@ def _detect_genre(title: str, audio_path: str, url: str = "") -> tuple:
     if heard:
         (g1, p1), (g2, p2) = heard[0], heard[1]
         try:   # the rough label has no reference songs? the library's ear decides among the same family
-            broad = g1 == _gs_fam(g1)   # 'rock', 'pop', 'jazz': the ear only knows the family - the library knows the songs
+            broad = _gs_broad(g1)   # 'rock', 'pop', 'jazz': the ear only knows the family - the library knows the songs
             lib = dict(_library_genre_rank(_cr.embed_audio(audio_path, FFMPEG))) if (g1 not in _genre_lib() or broad) else {}
         except Exception:
             lib = {}
@@ -318,6 +334,44 @@ def _detect_genre(title: str, audio_path: str, url: str = "") -> tuple:
 
 def _gs_fam(name: str) -> str:
     return next((g["family"] for g in _gs.GENRES if g["name"] == name), "")
+
+
+def _wiki_song_genres(artist: str, track: str) -> list:
+    """The genres in a song's Wikipedia infobox (free, no account): '| genre = [[G-funk]] ...' -> ['g-funk', 'hip hop'].
+    Only an article whose title holds the track's words and whose infobox text names the artist is used."""
+    tw = set(re.findall(r"[a-z0-9]+", track.lower()))
+    if not tw:
+        return []
+    res = _web_json("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=5&srsearch="
+                    + _uparse.quote(f"{track} {artist} song"), timeout=8)
+    a_key = re.sub(r"[^a-z0-9]", "", artist.lower())   # the whole name ("Dr. Dre" -> drdre, not "dr")
+    for hit in (res.get("query") or {}).get("search", []):
+        title = hit.get("title", "")
+        if not tw <= set(re.findall(r"[a-z0-9]+", title.lower())):
+            continue
+        pg = _web_json("https://en.wikipedia.org/w/api.php?action=parse&prop=wikitext&section=0&redirects=1&format=json&page="
+                       + _uparse.quote(title), timeout=8)
+        wt = str(((pg.get("parse") or {}).get("wikitext") or {}).get("*", ""))
+        box = wt[:6000]
+        if a_key and a_key not in re.sub(r"[^a-z0-9]", "", box.lower()):
+            continue   # another song with the same name
+        m = re.search(r"(?is)\|\s*genre\s*=(.*?)(?:\n\s*\|\s*[a-z_ ]+\s*=|\n\}\})", box)
+        if not m:
+            continue
+        names = re.findall(r"\[\[(?:[^\]|]*\|)?([^\]]+)\]\]", m.group(1)) or re.split(r"[,\n*]", m.group(1))
+        out = []
+        for nm_ in names:
+            for g in _genres_in_text(nm_):
+                if g not in out:
+                    out.append(g)
+        return out
+    return []
+
+
+def _gs_broad(name: str) -> bool:
+    """A family-wide genre name ('rock', 'hip hop' for the 'hiphop' family, 'rap') - not a sub-genre."""
+    fam = _gs_fam(name)
+    return bool(fam) and (re.sub(r"[\s\-&]", "", name) == re.sub(r"[\s\-&]", "", fam) or name == "rap")
 
 _GENRE_PRETTY = {"r&b": "R&B", "rnb": "R&B", "lo-fi": "Lo-Fi", "lofi": "Lo-Fi", "g-funk": "G-Funk", "hip hop": "Hip Hop", "boom bap": "Boom Bap"}
 
