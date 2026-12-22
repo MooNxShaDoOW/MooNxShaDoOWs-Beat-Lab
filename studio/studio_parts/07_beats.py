@@ -73,7 +73,7 @@ def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm
         plan_.append("your song rules kept (" + ", ".join(f"{k_} {v_}" for k_, v_ in rules_.items()) + ")")
     nh_ = sum(1 for n_, _b, _n in S.sections if n_.startswith("hook"))
     plan_.append(f"{nh_} hook{'s' if nh_ != 1 else ''}, {len(S.sections)} sections")
-    if follow:
+    if follow and (follow.get("prog") or follow.get("layout")):
         plan_.append("following the linked song's " + " and ".join(k_ for k_ in ("chords", "layout") if follow.get({"chords": "prog", "layout": "layout"}[k_])))
     step("Team meeting (Producer + Composer)", "; ".join(plan_))
     mx_ = getattr(S, "mix_used", None) or {}
@@ -728,6 +728,7 @@ def generate_Instrumental_Track(
             no_fx_ = bool(re.search(r"^(false|0|no|off|none)$|\bno\b|without|plain|clean", str(dj_fx).strip().lower()))
             words_ = f"{tags_str} {' '.join(map(str, instruments)) if isinstance(instruments, list) else instruments}"
             song_ref_ = None
+            solo_ = False
             if song_src_:   # the linked song without its vocals: what the beat is compared with
                 try:
                     song_ref_ = _song_instrumental(song_src_)
@@ -737,10 +738,19 @@ def generate_Instrumental_Track(
                 try:   # a beat like a song: the song's own kinds of instruments (read about + heard), on the studio's sounds
                     s_ins_, s_how_ = _song_instruments(song_src_, genre=comp_g or "")
                     if s_ins_:
+                        solo_ = True
                         words_ += " " + " ".join(s_ins_)
                         ref_note += f"\nthe song's instruments, played on the studio's own sounds: {s_how_}"
                 except Exception as e:
                     _warn(f"the song's instruments couldn't be found ({str(e)[-60:]}) - the genre's usual ones were used")
+            if song_src_:   # 22 Dec (MooNxShaDoOW: "vocal chops dont help in making it similar it sounds slop"): no genre add-ons
+                said_ = words_.lower()                                        # (kept when he names them or the song is known for them)
+                rd_ = " ".join((_RESEARCH.get("song") or {}).get("instruments") or []).lower()
+                ex_ = [k_ for k_, rx_ in (("chops", r"vocal chop|chopped vocal"), ("scratch", r"scratch|turntabl"), ("cowbell", r"cowbell"))
+                       if re.search(rx_, said_ + " " + (rd_ if k_ != "chops" else ""))]
+                follow_ = dict(follow_ or {}, like={"solo": solo_, "extras": ex_})
+                ref_note += ("\nleft out, so it stays close to the song: the genre's own add-ons (vocal chops, DJ scratches, extra "
+                             "percussion) and voice-like leads (talk box, choir)" + (f" - kept: {', '.join(ex_)}" if ex_ else ""))
             outs = []
             plan_g = tg_comp[:3] if multi_c else [comp_g] * max(1, min(3, int(float(takes)) if str(takes).strip() else 1))
             _PREFETCH.clear()

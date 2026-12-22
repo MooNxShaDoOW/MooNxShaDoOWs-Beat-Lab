@@ -957,6 +957,7 @@ def apply_part_sound(design: dict, part: str, tone=None, touch=None, notes=None)
 EXTRAS = ("chops", "scratch", "cowbell", "groove")
 EXTRA_HOME = {"chops": (), "scratch": ("g-funk", "boom bap", "phonk"), "cowbell": ("phonk",),
               "groove": ("trap", "r&b", "plugg", "phonk", "g-funk")}
+VOICE_LIKE = ("talkbox", "choir", "choir_aah", "choir7", "choir7_aah")   # sounds that sing 'ooh / aah / wah' like a voice
 EXTRA_NAMES = {"chops": "vocal chops", "scratch": "DJ scratches", "cowbell": "cowbell ticks", "groove": "groove percussion"}
 
 
@@ -1535,6 +1536,11 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         key = str(R_["key"])
     if R_.get("verse_bars"):                                                  # his Mixer verse length wins (20 Dec pm: a request's
         verse_bars = int(R_["verse_bars"])                                    # 'hook early' = 8 bars must not undo it)
+    # 22 Dec (MooNxShaDoOW: "vocal chops dont help in making it similar it sounds slop"): a beat like a song (follow["like"])
+    # leaves out the genre's own add-ons - scratches, chops, groove percussion - unless the song has them
+    LK_ = (follow or {}).get("like") if not plan else None
+    if LK_ is not None:
+        XL_ = {k_: (("normal" if XL_.get(k_, "off") == "off" else XL_[k_]) if k_ in (LK_.get("extras") or ()) else "off") for k_ in XL_}
     S = Song()
     S.prefs = PF
     S.alt = int(alt or 0)
@@ -1608,6 +1614,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     # whole words only: 'cowbell' is not a 'bell', 'vocal fragments' in a genre description is not a choir lead
     asked = _asked(words, avail)
     not_ = set(D.get("not_inst") or ()) - set(asked)                          # off-identity sounds (unless he named them)
+    if LK_ is not None:                                                       # ... and voice-like sounds, unless they were named
+        not_ |= set(VOICE_LIKE) - set(asked)
     if variety >= 3 and not plan:   # (variety 2 beats - made earlier today - re-play exactly as they were)
         # MooNxShaDoOW 22 Dec: "instruments that sound like metal getting hit and metal plates clashing ... I want melodies":
         # the clangy ones are never the studio's own pick - only when he names them or turns them up in the Mixer
@@ -1682,6 +1690,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                       or (D.get("lead_force") if D.get("lead_force") in avail and D.get("lead_force") != S.inst["chords"]
                           and ok_("lead", D.get("lead_force")) and not (W_.get("lead") and max(map(_wnum, W_["lead"].values())) >= 100) else None)
                       or (lead_ask[0] if lead_ask else None)
+                      or (asked[0] if LK_ and LK_.get("solo") and len(asked) == 1 and asked[0] not in NOT_LEAD else None)   # the song's
+                      # ONE known instrument plays the melody too (Still D.R.E.: piano) - never the genre's default lead
                       or pick(D.get("lead_pref") or P["lead"], {S.inst["chords"]}, "lead") or pick(P["lead"], {S.inst["chords"]}, "lead") or S.inst["chords"])
     S.inst["counter"] = pick(P["counter"], {S.inst["chords"], S.inst["lead"]}, "counter")
     if g in ("rage", "phonk") and "dist_lead" in avail and ok_("counter", "dist_lead") \

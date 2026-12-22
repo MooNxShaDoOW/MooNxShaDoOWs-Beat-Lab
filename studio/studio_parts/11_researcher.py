@@ -486,7 +486,7 @@ def _research_style(text: str) -> dict:
 # Researcher read about it AND what the listening model hears in its instrumental (Demucs' melodic parts).
 _READ_TO_STUDIO = {"keyboard": "piano", "synthesizer": "synth", "electric guitar": "electric guitar", "rhodes": "rhodes",
                    "horns": "horns", "brass": "brass", "trumpet": "brass", "orchestra": "strings", "violin": "violin",
-                   "cello": "strings", "bells": "bells", "talk box": "synth lead", "whistle": "synth lead"}
+                   "cello": "strings", "bells": "bells", "talk box": "talkbox", "whistle": "synth lead"}
 _EAR_TO_STUDIO = {"electric piano": "rhodes", "whistle synth": "synth lead", "distorted synth": "synth lead",
                   "skank guitar": "clean electric guitar", "distorted guitar": "electric guitar"}
 _NOT_MELODIC = {"808", "bassline", "bass guitar", "drum machine", "turntable", "scratching", "808 bass", "sub bass",
@@ -515,7 +515,8 @@ def _song_instruments(src: str, wait: float = 60.0, genre: str = "") -> tuple:
                 heard.append(w)
     except Exception:
         pass
-    playable = lambda w: bool(_comp.asked_instruments(w)) if _comp is not None else False
+    sounds_ = set(_ins.SPECS) | set(_ins.SYNTHS)                              # recorded + the studio's own synths
+    playable = lambda w: bool(_comp.asked_instruments(w, sounds_)) if _comp is not None else False
     # 22 Dec (Still D.R.E. got a 'banjo (heard)' lead - the ear mistook the staccato piano): an instrument only HEARD
     # (nothing written about it) must be one the genre plays, or one every genre uses
     try:
@@ -525,7 +526,9 @@ def _song_instruments(src: str, wait: float = 60.0, genre: str = "") -> tuple:
     except Exception:
         pal_ = set()
     pal_ |= {"piano", "epiano", "strings", "synth_pad", "organ"}
-    fits = lambda w: any(i_ in pal_ for i_ in (_comp.asked_instruments(w) if _comp is not None else []))
+    # (a voice-like sound that's only heard is most likely the singer leaking through: it has to be written about too)
+    voice_ = set(_comp.VOICE_LIKE) if _comp is not None else set()
+    fits = lambda w: any(i_ in pal_ and i_ not in voice_ for i_ in (_comp.asked_instruments(w, sounds_) if _comp is not None else []))
     both = [w for w in read if w in heard]
     order = both + [w for w in read if w not in both] + [w for w in heard[:3] if w not in both and fits(w)]
     out, how = [], []

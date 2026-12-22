@@ -147,5 +147,32 @@ class SongMatchJudge(unittest.TestCase):
         self.assertAlmostEqual(float(y[0, 0]), 0.6, places=3)   # drums + bass + melody, no vocals
 
 
+class LikeASongNoAddOns(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "vocal chops dont help in making it similar it sounds slop")."""
+    LIKE = {"like": {"solo": True, "extras": []}}
+
+    def make(self, sd, follow, words="piano"):
+        import composer as C
+        import instruments as I
+        return C.compose("g-funk", 94, "Fm", sd, words, None, 150.0, set(I.SPECS) | set(I.SYNTHS), prefs={}, recent=[], follow=follow)
+
+    def test_piano_leads_and_nothing_sings_or_scratches(self):
+        import composer as C
+        for sd in range(1, 25):
+            S = self.make(sd, self.LIKE)
+            self.assertEqual(S.inst["lead"], "piano")
+            self.assertFalse(set(S.inst.values()) & set(C.VOICE_LIKE), S.inst)
+            self.assertFalse({p for _, p, _ in S.drums} & {"scratch", "chop"})
+            self.assertTrue(S.notes["lead"])
+
+    def test_the_songs_own_scratches_stay(self):
+        got = [any(p == "scratch" for _, p, _ in self.make(sd, {"like": {"solo": True, "extras": ["scratch"]}}).drums) for sd in range(1, 8)]
+        self.assertTrue(any(got))
+
+    def test_a_normal_beat_keeps_its_genre_sounds(self):
+        leads = {self.make(sd, None, "").inst["lead"] for sd in range(1, 25)}
+        self.assertIn("gfunk_whistle", leads)
+
+
 if __name__ == "__main__":
     unittest.main()
