@@ -174,5 +174,101 @@ class LikeASongNoAddOns(unittest.TestCase):
         self.assertIn("gfunk_whistle", leads)
 
 
+class _StopHere(Exception):
+    pass
+
+
+@unittest.skipIf(S is None, "studio not importable here")
+class LikeASongSearch(unittest.TestCase):
+    """22 Dec: the mix aims at the song, takes vary in fullness / drums / sounds, retried while under 5/10."""
+    LIKE = {"solo": True, "extras": [], "aim": {"bass": 0.4, "width": 0.3, "punch_db": 11.0},
+            "tone": {"bass": 0.4, "high": 0.05, "width": 0.3, "punch_db": 11.0}, "curve": [0.0] * 5}
+
+    def run_it(self, sims, slow=0.0):
+        import types
+        import numpy as np
+        try:
+            import soundfile  # noqa: F401
+        except Exception:
+            import sys
+            sys.modules["soundfile"] = types.SimpleNamespace(write=lambda *a, **k: None)
+            self.addCleanup(sys.modules.pop, "soundfile", None)
+        import instruments as I
+        made, it = [], iter(sims)
+
+        def emb(path, ff):
+            if path == "song":
+                return np.array([1.0, 0.0])
+            c = next(it)
+            return np.array([c, (1 - c * c) ** 0.5])
+
+        def render(Sg, *a):
+            made.append(Sg)
+            z = np.zeros((100, 2), dtype=np.float32)
+            return {"mix": z, "drums": z, "bass": z, "melody": z, "used": {}}
+
+        clock = [0.0]
+
+        class T:
+            def __getattr__(self, n):
+                return getattr(__import__("time"), n)
+
+            def time(self):
+                clock[0] += slow
+                return clock[0]
+
+        def stop(*a, **k):
+            raise _StopHere()
+        new = {"_cr": types.SimpleNamespace(embed_audio=emb, _STATE={}), "_slib": lambda: None, "_example_anchors": lambda: {},
+               "_speed_plan": lambda: {"workers": 1}, "stem_and_master": stop, "_tone_fix": lambda *a, **k: None,
+               "_ins": types.SimpleNamespace(available=lambda *a: set(I.SPECS) | set(I.SYNTHS)), "_rp": None, "time": T(),
+               "_genre_profile": lambda g: {"bass": 0.8, "lufs": -11.0}}
+        old = {k: getattr(S, k) for k in new}
+        old_r, old_m = S._comp.render, S._comp.remember
+        for k, v in new.items():
+            setattr(S, k, v)
+        S._comp.render, S._comp.remember = render, lambda *a: None
+        try:
+            with self.assertRaises(_StopHere):
+                S._composed_beat_run("g-funk", "piano", 94, "Fm", None, 150.0, like=True, song_ref="song", follow={"like": dict(self.LIKE)})
+        finally:
+            for k, v in old.items():
+                setattr(S, k, v)
+            S._comp.render, S._comp.remember = old_r, old_m
+        return made, dict(S._STAGE), dict(S._TONE_REF)
+
+    def test_close_enough_stops_after_one_round(self):
+        made, st, tone = self.run_it([0.5, 0.7, 0.4, 0.3])
+        self.assertEqual(len(made), 4)
+        self.assertEqual({x.density for x in made}, {"sparse", "light", "medium", "full"})
+        self.assertEqual(st["song_match"]["kept"], 2)
+        self.assertEqual(st["song_curve"], [0.0] * 5)
+        self.assertEqual(tone["bass"], 0.4)            # the song's, not g-funk's 0.8
+        self.assertEqual(tone["lufs"], -11.0)          # the genre's loudness stays
+
+    def test_too_far_retries_near_the_best(self):
+        made, st, _ = self.run_it([0.3, 0.5, 0.2, 0.1, 0.4, 0.4, 0.55, 0.3, 0.3, 0.58])
+        self.assertEqual(len(made), 10)
+        self.assertEqual(made[4].inst, made[1].inst)
+        self.assertEqual(made[4].density, made[1].density)
+        self.assertNotEqual(made[6].density, made[1].density)
+        self.assertEqual(st["song_match"]["kept"], 10)
+
+    def test_time_limit(self):
+        made, _, _ = self.run_it([0.3] * 10, slow=130.0)
+        self.assertEqual(len(made), 4)
+
+    def test_replay_is_the_same(self):
+        import composer as C
+        made, _, _ = self.run_it([0.3, 0.5, 0.2, 0.1, 0.4, 0.4, 0.55, 0.3, 0.3, 0.58])
+        import json
+        a = made[-1]
+        rp = json.loads(json.dumps(a.replay))
+        b = C.compose(rp["genre"], rp["bpm"], rp["key"], rp["seed"], rp["words"], rp["verse_bars"], rp["duration"], rp["available"],
+                      felt_bpm=rp["felt_bpm"], freedom=rp["freedom"], prefs=rp["prefs"], recent=rp["recent"], follow=rp["follow"],
+                      hooks_pick=rp["hooks_pick"], variety=rp["variety"])
+        self.assertEqual((a.inst, a.notes, a.drums, a.like_aim), (b.inst, b.notes, b.drums, b.like_aim))
+
+
 if __name__ == "__main__":
     unittest.main()

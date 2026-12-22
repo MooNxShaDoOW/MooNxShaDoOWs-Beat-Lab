@@ -45,6 +45,7 @@ def fetch_and_analyze_song(search_query: str = "", query: str = "") -> str:
     except Exception as e:
         return _finish(f"ERROR: {e}")
 
+LIKE_MAX_S = 150         # beat like a song: no new round of takes once playing them would pass this many seconds
 COMPOSE_AUDITIONS = 2   # composed takes rendered per beat; the critic keeps the one it likes best
 
 
@@ -218,6 +219,12 @@ def _composed_beat(*a, **kw) -> dict:
             pass
 
 
+def _song_match(sim: float, base) -> float:
+    """0-10: how much a take sounds like the linked song. 5 = as close as a typical song of the genre."""
+    bu_ = base if base is not None else 0.6
+    return float(np.clip(5.0 + 5.0 * (sim - bu_) / max(0.05, 1.0 - bu_), 0.0, 10.0))
+
+
 def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: float, n_aud: int = COMPOSE_AUDITIONS,
                    ref_note: str = "", no_fx: bool = False, project: dict = None, follow: dict = None, like: bool = False,
                    after_play=None, song_ref: str = None) -> dict:
@@ -286,60 +293,106 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 song_emb_ = _cr.embed_audio(song_ref, FFMPEG)
             except Exception as e:
                 _warn(f"the linked song couldn't be listened to for the comparison ({str(e)[-60:]})")
-            if song_emb_ is not None:
-                n_aud = max(int(n_aud), 3)                                    # more takes to choose the closest from
+        song_base_ = None
+        if song_emb_ is not None:
+            n_aud = max(int(n_aud), 4)                                        # more takes to choose the closest from
+            try:   # how close a typical song of this genre is to the linked song (his examples + the genre library)
+                b_ = np.asarray(song_emb_, dtype=np.float64)
+                b_ = b_ / (np.linalg.norm(b_) + 1e-9)
+                an_ = [np.asarray(a_, dtype=np.float64) for a_ in (_example_anchors().get(g) or [])]
+                an_ = [float(a_ @ b_ / (np.linalg.norm(a_) + 1e-9)) for a_ in an_ if a_.shape == b_.shape]
+                song_base_ = float(np.median(an_)) if an_ else None
+            except Exception:
+                song_base_ = None
+        lk0_ = (follow or {}).get("like") if like else None
+        round1_ = random.sample(["sparse", "light", "medium", "full"], 4) if song_emb_ is not None and lk0_ is not None else []
         for i in range(max(1, int(n_aud))):
             _stop_point()
+            fol_i = dict(follow, like=dict(lk0_, density=round1_[i % 4])) if round1_ else follow   # each take another fullness
             if project:
                 S, seed_ = project["S"], project["S"].seed
             elif i == 0 and early_ is not None:
                 S, seed_ = early_["S"], early_["seed"]
             else:
                 seed_ = random.randint(1, 2147483647)
-                S = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=follow, hooks_pick=hooks_pick,
+                S = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=fol_i, hooks_pick=hooks_pick,
                                   **({"prefs": {}} if like else {}))
             # MooNxShaDoOW 16 Dec: 'let the team pick which fits the work' - every audition plays a DIFFERENT kit + 808
             # from the genre's pool, and the critic keeps the combination that sounds best for THIS beat
             var_i = var if i == 0 or lib is None else dict(lib.next_variant(g, pf_), genre=g)
             takes_.append([S, seed_, var_i, early_["out"] if (i == 0 and early_ is not None) else None])
         _stop_point()
-        todo_ = [t_ for t_ in takes_ if t_[3] is None]
-        if len(todo_) > 1 and sp_.get("workers", 1) > 1:                      # 22 Dec (speed): takes played side by side
-            from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=min(len(todo_), int(sp_["workers"]))) as ex_:
-                for t_, o_ in zip(todo_, list(ex_.map(lambda t: _comp.render(t[0], samples, lib, t[2], FFMPEG), todo_))):
-                    t_[3] = o_
-        for i, (S, seed_, var_i, out) in enumerate(takes_):
-            if out is None:
+        def _play_takes(new_):
+            todo_ = [t_ for t_ in new_ if t_[3] is None]
+            if len(todo_) > 1 and sp_.get("workers", 1) > 1:                      # 22 Dec (speed): takes played side by side
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=min(len(todo_), int(sp_["workers"]))) as ex_:
+                    for t_, o_ in zip(todo_, list(ex_.map(lambda t: _comp.render(t[0], samples, lib, t[2], FFMPEG), todo_))):
+                        t_[3] = o_
+            for i, t_ in enumerate(new_, start=len(cands)):
+                S, seed_, var_i, out = t_
+                t_[3] = None                                                      # (the audio is on disk below: free the memory)
+                if out is None:
+                    _stop_point()
+                    out = _comp.render(S, samples, lib, var_i, FFMPEG)
                 _stop_point()
-                out = _comp.render(S, samples, lib, var_i, FFMPEG)
-            _stop_point()
-            raw = os.path.join(work, f"take{i + 1}_mix.wav")
-            _sf_.write(raw, out["mix"], 44100, subtype="FLOAT")
-            stems = {}
-            for k_, key_ in (("drums", "drums"), ("bass", "bass"), ("melody", "harmony_all")):
-                p_ = os.path.join(work, f"take{i + 1}_{k_}.wav")
-                _sf_.write(p_, out[k_], 44100, subtype="FLOAT")
-                stems[key_] = p_
-            sc = None
-            sim_ = None
-            if song_emb_ is not None:
-                try:
-                    e_ = np.asarray(_cr.embed_audio(raw, FFMPEG), dtype=np.float64)
-                    b_ = np.asarray(song_emb_, dtype=np.float64)
-                    sim_ = float(e_ @ b_ / ((np.linalg.norm(e_) * np.linalg.norm(b_)) + 1e-9))
-                except Exception as e:
-                    _warn(f"a take couldn't be compared with the song ({str(e)[-60:]})")
-            if sim_ is not None:
-                sc = sim_
-            elif _cr is not None and n_aud > 1:
-                try:
-                    sc = _cr.audition_score(raw, None, FFMPEG, detail=True, anchors=_example_anchors().get(g) or [],
-                                            instruments=[v for v in out["used"].values()], avoid=[], composed=True)
-                except Exception as e:
-                    _warn(f"critic skipped a composed take ({str(e)[-60:]})")
-            cands.append({"score": (sc[0] if isinstance(sc, tuple) else sc), "S": S, "used": out["used"], "raw": raw, "stems": stems,
-                          "seed": seed_, "var": var_i, "song_sim": sim_})
+                raw = os.path.join(work, f"take{i + 1}_mix.wav")
+                _sf_.write(raw, out["mix"], 44100, subtype="FLOAT")
+                stems = {}
+                for k_, key_ in (("drums", "drums"), ("bass", "bass"), ("melody", "harmony_all")):
+                    p_ = os.path.join(work, f"take{i + 1}_{k_}.wav")
+                    _sf_.write(p_, out[k_], 44100, subtype="FLOAT")
+                    stems[key_] = p_
+                sc = None
+                sim_ = None
+                if song_emb_ is not None:
+                    try:
+                        e_ = np.asarray(_cr.embed_audio(raw, FFMPEG), dtype=np.float64)
+                        b_ = np.asarray(song_emb_, dtype=np.float64)
+                        sim_ = float(e_ @ b_ / ((np.linalg.norm(e_) * np.linalg.norm(b_)) + 1e-9))
+                    except Exception as e:
+                        _warn(f"a take couldn't be compared with the song ({str(e)[-60:]})")
+                if sim_ is not None:
+                    sc = sim_
+                elif _cr is not None and n_aud > 1:
+                    try:
+                        sc = _cr.audition_score(raw, None, FFMPEG, detail=True, anchors=_example_anchors().get(g) or [],
+                                                instruments=[v for v in out["used"].values()], avoid=[], composed=True)
+                    except Exception as e:
+                        _warn(f"critic skipped a composed take ({str(e)[-60:]})")
+                cands.append({"score": (sc[0] if isinstance(sc, tuple) else sc), "S": S, "used": out["used"], "raw": raw, "stems": stems,
+                              "seed": seed_, "var": var_i, "song_sim": sim_})
+
+        t_play_ = time.time()
+        _play_takes(takes_)
+        if round1_:
+            # 22 Dec (MooNxShaDoOW: "a song like should be judged by how similar to the real deal it is", yes to "retry if it
+            # scores under 5"): the closest take is varied - same sounds with other drums, same drums with other sounds, a
+            # neighbouring fullness - and the closest of all is kept. No new round after LIKE_MAX_S seconds.
+            order_ = list(_comp.DENSITY)
+            rounds_ = 1
+            while rounds_ < 3:
+                top_ = max((c_ for c_ in cands if c_.get("song_sim") is not None), key=lambda c_: c_["song_sim"], default=None)
+                spent_ = time.time() - t_play_
+                if top_ is None or _song_match(top_["song_sim"], song_base_) >= 5.0 or spent_ * (rounds_ + 0.8) / rounds_ > LIKE_MAX_S:
+                    break
+                _stop_point()
+                d0_ = getattr(top_["S"], "density", None) or "light"
+                near_ = [order_[k_] for k_ in (order_.index(d0_) - 1, order_.index(d0_) + 1) if 0 <= k_ < len(order_)]
+                pins_ = {k_: v_ for k_, v_ in top_["S"].inst.items() if v_ and k_ in ("chords", "lead", "counter", "pad", "double", "arp")}
+                next_ = []
+                for how_ in ("drums", "sounds", "fullness"):
+                    lk_ = dict(lk0_, density=random.choice(near_) if how_ == "fullness" else d0_)
+                    if how_ != "sounds":
+                        lk_["pins"] = pins_
+                    seed_ = random.randint(1, 2147483647)
+                    S_ = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=dict(follow, like=lk_),
+                                       hooks_pick=hooks_pick, prefs={})
+                    var_i = dict(lib.next_variant(g, pf_), genre=g) if how_ == "drums" and lib is not None else top_["var"]
+                    next_.append([S_, seed_, var_i, None])
+                _play_takes(next_)
+                rounds_ += 1
+            _STAGE["song_rounds"] = rounds_
         best = max(cands, key=lambda c: c["score"] if c["score"] is not None else -1e9)
         var = best.get("var") or var
         _SLIB["variant"] = var
@@ -348,18 +401,9 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                                    "kept": cands.index(best) + 1}
         if best.get("song_sim") is not None:
             sims_ = [c_["song_sim"] for c_ in cands if c_.get("song_sim") is not None]
-            base_ = None
-            try:   # how close a typical song of this genre is to the linked song (his examples + the genre library)
-                b_ = np.asarray(song_emb_, dtype=np.float64)
-                b_ = b_ / (np.linalg.norm(b_) + 1e-9)
-                an_ = [np.asarray(a_, dtype=np.float64) for a_ in (_example_anchors().get(g) or [])]
-                an_ = [float(a_ @ b_ / (np.linalg.norm(a_) + 1e-9)) for a_ in an_ if a_.shape == b_.shape]
-                base_ = float(np.median(an_)) if an_ else None
-            except Exception:
-                base_ = None
+            base_ = song_base_
             sim_b = best["song_sim"]
-            base_u = base_ if base_ is not None else 0.6
-            match_ = float(np.clip(5.0 + 5.0 * (sim_b - base_u) / max(0.05, 1.0 - base_u), 0.0, 10.0))
+            match_ = _song_match(sim_b, base_)
             _STAGE["song_match"] = {"score": round(match_, 1), "sim": round(sim_b, 3), "base": None if base_ is None else round(base_, 3),
                                     "takes": [round(x_, 3) for x_ in sims_], "kept": cands.index(best) + 1, "genre": g}
             ref_note = (f"sounds like the linked song: {match_:.1f}/10 (closeness {sim_b:.2f}"
@@ -395,6 +439,13 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         desc = _comp.describe(S, best["used"])
         meta_args = _beat_tags(g, _short_key(key_txt), bpm_t, f"composed by the studio: {desc[:150]}")
         rp = _genre_profile(g) or None
+        lkS_ = (((getattr(S, "replay", None) or {}).get("follow") or {}).get("like") or {})   # (a Mixer re-play keeps it too)
+        if lkS_.get("tone"):   # 22 Dec: a beat like a song is mastered toward that song (inside release range), at the genre's loudness
+            keep_note = _REF_CLAMP.get("note", "")
+            rp = dict(rp or {}, **_release_safe(dict(lkS_["tone"])))
+            _REF_CLAMP["note"] = keep_note
+        if lkS_.get("curve"):
+            _STAGE["song_curve"] = list(lkS_["curve"])
         _TONE_REF.clear()
         if rp:
             _TONE_REF.update(rp, **{"for": raw})
@@ -748,7 +799,19 @@ def generate_Instrumental_Track(
                 rd_ = " ".join((_RESEARCH.get("song") or {}).get("instruments") or []).lower()
                 ex_ = [k_ for k_, rx_ in (("chops", r"vocal chop|chopped vocal"), ("scratch", r"scratch|turntabl"), ("cowbell", r"cowbell"))
                        if re.search(rx_, said_ + " " + (rd_ if k_ != "chops" else ""))]
-                follow_ = dict(follow_ or {}, like={"solo": solo_, "extras": ex_})
+                like_d = {"solo": solo_, "extras": ex_}
+                if song_ref_:   # the mix and the master aim at the song's own instrumental, not the genre in general
+                    try:
+                        pr_ = _tc.mix_profile(song_ref_, FFMPEG)
+                        like_d["aim"] = {"bass": round(min(0.72, float(pr_["bass"])), 4), "width": round(float(pr_["width"]), 4),
+                                         "punch_db": round(float(pr_["punch_db"]), 2)}
+                        like_d["tone"] = {k_: round(float(pr_[k_]), 4) for k_ in ("bass", "high", "width", "punch_db")}
+                        cv_ = _tc.spectral_curve(song_ref_, FFMPEG)
+                        if cv_:
+                            like_d["curve"] = [float(v_) for v_ in cv_]
+                    except Exception as e:
+                        _warn(f"the song's own mix balance couldn't be measured ({str(e)[-60:]}) - the genre's was used")
+                follow_ = dict(follow_ or {}, like=like_d)
                 ref_note += ("\nleft out, so it stays close to the song: the genre's own add-ons (vocal chops, DJ scratches, extra "
                              "percussion) and voice-like leads (talk box, choir)" + (f" - kept: {', '.join(ex_)}" if ex_ else ""))
             outs = []

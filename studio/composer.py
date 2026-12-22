@@ -1511,6 +1511,10 @@ def _follow_form(layout, song_bpm, fb, duration):
     return named
 
 
+DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, "medium": {"hook": 4, "verse": 2},
+           "full": {"hook": 5, "verse": 3}, "lush": {"hook": 6, "verse": 4}}   # melodic layers (the order matters: replays draw from it)
+
+
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
@@ -1588,9 +1592,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         # with each beat"): no fixed 5-in-the-hook / 3-in-a-verse - every beat gets its own arrangement density, from sparse
         # (a riff, drums and bass) to lush; its own dice, so the rest of the beat's draws stay as they were
         rng_dn = random.Random(((seed or 0) * 7919 + 13 + int(alt or 0)) & 0xFFFFFFFF)
-        dens_ = rng_dn.choice((("sparse", {"hook": 3, "verse": 1}), ("light", {"hook": 3, "verse": 2}),
-                               ("medium", {"hook": 4, "verse": 2}), ("full", {"hook": 5, "verse": 3}),
-                               ("lush", {"hook": 6, "verse": 4})))
+        dens_ = rng_dn.choice(tuple(DENSITY.items()))
+        if LK_ and LK_.get("density") in DENSITY:                             # a beat like a song: each take tries another one
+            dens_ = (LK_["density"], DENSITY[LK_["density"]])
         S.density = dens_[0]
     if FW_.get("prog"):   # the song's chords were read in its plain minor / major: played in the same scale
         scale_name = "minor" if minor else "major"
@@ -1726,6 +1730,11 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         if not S.inst.get(role_):                                             # sound he hasn't banned, never a silent part
             ok_any_ = [x for x in mel_any_ if ok_(role_, x)] or mel_any_
             S.inst[role_] = S.inst.get("chords") or (rng.choice(ok_any_) if ok_any_ else None)
+    if LK_:                                                                   # the closest take so far keeps its sounds
+        for role_, x_ in (LK_.get("pins") or {}).items():
+            if role_ in S.inst and x_ in avail:
+                S.inst[role_] = x_
+        S.like_aim = dict(LK_.get("aim") or {})                               # the linked song's own balance (aim_at_refs)
     S.featured, S.extras, S.feat_chords = [], [], ""
     if plan and plan.get("prefer_words") and asked:   # 2A swap (MooNxShaDoOW 17 Dec): the named instruments are the STARS - loud,
         named_ = list(dict.fromkeys(asked))          # heard under the singer too - plus 1-3 random extras, quieter but audible
@@ -2956,7 +2965,8 @@ def _mix_read(drums, bass, melody):
 
 def aim_at_refs(S, drums, bass, melody):
     """Moves this beat's balance toward its genre's references. Returns (drums, bass, melody, note)."""
-    T = ref_targets(S.genre)
+    song_ = getattr(S, "like_aim", None) or {}                                # 22 Dec: a beat like a song aims at THAT song
+    T = song_ or ref_targets(S.genre)
     if not T or getattr(S, "remix", False):
         return drums, bass, melody, ""
     before = _mix_read(drums, bass, melody)
@@ -3000,7 +3010,7 @@ def aim_at_refs(S, drums, bass, melody):
         melody = np.stack([mid_ + side_ * k_, mid_ - side_ * k_], 1).astype(np.float32)
     after = _mix_read(drums, bass, melody)
     S.aim = {"before": before, "after": after, "target": T}
-    note = (f"aimed at the {S.genre} references: bass {before['bass']:.2f}->{after['bass']:.2f} (refs {T.get('bass', 0):.2f}), "
+    note = ((f"aimed at the linked song's own balance (its instrumental): " if song_ else f"aimed at the {S.genre} references: ") + f"bass {before['bass']:.2f}->{after['bass']:.2f} ({'song' if song_ else 'refs'} {T.get('bass', 0):.2f}), "
             f"width {before['width']:.2f}->{after['width']:.2f} ({T.get('width', 0):.2f}), "
             f"punch {before['punch_db']:.1f}->{after['punch_db']:.1f} dB ({T.get('punch_db', 0):.1f})")
     return drums, bass, melody, note

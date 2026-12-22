@@ -629,6 +629,8 @@ def _remember_release_curve(path: str) -> None:
 def _release_curve() -> np.ndarray:
     """Target tone shape: the genre's own reference songs when the library has them; otherwise the measured seed
     (counts as 5 songs) + every release linked since."""
+    if _STAGE.get("song_curve"):   # 22 Dec: a beat like a song is mastered toward THAT song's tone, not the genre's
+        return np.array(_STAGE["song_curve"], dtype=float)
     g_refs = [r["curve"] for r in _good(_genre_lib().get(_CUR_GENRE.get("name") or "")) if r.get("curve")]
     if len(g_refs) >= 2:
         return np.median(np.array(g_refs, dtype=float), axis=0)
