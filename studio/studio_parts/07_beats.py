@@ -221,7 +221,10 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
     import soundfile as _sf_
     t_start = time.time()
     pre_ = _STAGE.pop("pre_marks", None)   # the research before composing (song download, genre, measuring)
+    sg_ = _STAGE.pop("song_genre", None)   # how the linked song's genre was found (the report keeps it)
     _STAGE.clear()
+    if sg_:
+        _STAGE["song_genre"] = sg_
     _STAGE["t_start"] = t_start
     _STAGE["t_marks"] = pre_ + [("composing starts", t_start)] if pre_ else [("start", t_start)]
     _FIXES_PRE.clear()

@@ -567,7 +567,7 @@ def song_blueprint(orig, song_bpm, key_str):
     off = float(bars_detected[0] % bar) if len(bars_detected) else 0.0
     harm, bass = _mono(orig["harmony_all"]), _mono(orig["bass"])
     n = int((len(harm) / SR - off) // bar)
-    tonic, minor = C.parse_key(key_str, random.Random(0))
+    tonic, minor = C.parse_key(key_str, random.Random(0), major_fix=True)
     out = {"song_bpm": sbpm, "minor": bool(minor)}
     if n < 8:
         return out
@@ -638,7 +638,7 @@ def build_backing(orig, song_bpm, key_str, dur, genre, samples_dir, lib, out_dir
     off = float(bars_detected[0] % bar) if len(bars_detected) else 0.0
     n_bars = int(math.ceil((dur - off) / bar))
     bar_times = [(off + i * bar, off + (i + 1) * bar) for i in range(n_bars)]
-    tonic, minor = C.parse_key(key_str, rng)
+    tonic, minor = C.parse_key(key_str, rng, major_fix=True)
     harm, bass, vox = _mono(orig["harmony_all"]), _mono(orig["bass"]), _mono(orig["vocals"])
     chords = song_chords(harm, bass, bar_times, tonic, minor)
     try:

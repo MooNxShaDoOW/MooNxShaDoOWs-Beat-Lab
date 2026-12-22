@@ -200,10 +200,13 @@ def genre_of(text: str):
     return best[2] if best else None
 
 
-def parse_key(key: str, rng):
-    """'D minor' / 'Dm' / 'F# major' / 'Bb' -> (tonic pc, is_minor)."""
+def parse_key(key: str, rng, major_fix: bool = False):
+    """'D minor' / 'Dm' / 'F# major' / 'Bb' -> (tonic pc, is_minor).
+    22 Dec: 'A# major' was read as A# MINOR (the 'm' of 'major' matched first) - every 'like' beat of a major song came
+    out minor. major_fix (variety 9 / remixes) reads it right; older beats keep the old reading so they re-play exactly."""
     k = (key or "").strip()
-    m = __import__("re").match(r"(?i)\s*([A-G])([#b]?)\s*(m(?:in(?:or)?)?|maj(?:or)?)?", k)
+    pat_ = r"(?i)\s*([A-G])([#b]?)\s*(maj(?:or)?|m(?:in(?:or)?)?)?" if major_fix else r"(?i)\s*([A-G])([#b]?)\s*(m(?:in(?:or)?)?|maj(?:or)?)?"
+    m = __import__("re").match(pat_, k)
     if not m:
         return rng.randrange(12), True
     pc = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}[m.group(1).upper()] + {"#": 1, "b": -1}.get(m.group(2), 0)
@@ -1510,7 +1513,7 @@ def _follow_form(layout, song_bpm, fb, duration):
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 8):
+            hooks_pick: int = None, variety: int = 9):
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -1556,12 +1559,12 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.felt = felt_bpm or (S.bpm / 2 if P["half"] else S.bpm)
     pf = max(1, int(round(S.bpm / S.felt)))                                   # real bars per felt bar
     S.bar_s = 240.0 / S.bpm
-    tonic, minor = parse_key(key, rng)
+    tonic, minor = parse_key(key, rng, major_fix=variety >= 9)
     for _ in range(8):                                                        # a key root the genre didn't just use
         near_ = {(NAMES.index(r_) + d_) % 12 for r_ in [(x.get("key") or "").rstrip("m") for x in recent_[:1]] if r_ in NAMES for d_ in (-1, 0, 1)}
         if key or plan or (NAMES[tonic] not in {(x.get("key") or "").rstrip("m") for x in recent_} and tonic not in near_):
             break
-        tonic, minor = parse_key(key, rng)
+        tonic, minor = parse_key(key, rng, major_fix=variety >= 9)
     if plan:   # the song's own key and mode
         scale_name = "minor" if minor else "major"
     elif key:

@@ -87,7 +87,7 @@ class InstrumentVariety(unittest.TestCase):
     def test_old_beats_replay_exactly(self):
         """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
         S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
-        self.assertEqual(S.replay["variety"], 8)
+        self.assertEqual(S.replay["variety"], 9)
         src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('variety=rp.get("variety", 1)', src)
         a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)
@@ -637,3 +637,15 @@ class RebuiltModelsV7(unittest.TestCase):
         sp = np.abs(np.fft.rfft(x)); fr = np.fft.rfftfreq(22050, 1 / 44100)
         band = (fr > f * 5.5) & (fr < f * 7.5)
         self.assertGreater(sp[band].max(), sp[(fr > f * 1.8) & (fr < f * 2.2)].max() * 5)   # 6.27x, not an octave
+
+
+class MajorKeysV9(unittest.TestCase):
+    """22 Dec: 'A# major' (a linked song's measured key) was read as A# minor - fixed for new beats (variety 9)."""
+    def test_major_read_right_for_new_beats_only(self):
+        import random
+        self.assertEqual(C.parse_key("A# major", random.Random(1), major_fix=True), (10, False))
+        self.assertEqual(C.parse_key("A# major", random.Random(1)), (10, True))      # old beats keep their reading
+        self.assertEqual(C.parse_key("Dm", random.Random(1), major_fix=True), (2, True))
+        S = C.compose("r&b", key="A# major", seed=4, duration=120.0, available=InstrumentVariety.AV, prefs={}, recent=[],
+                      form_hist={"all1": [], "g3": [], "seen": []})
+        self.assertEqual(S.key, "A#")
