@@ -292,8 +292,8 @@ function mxBeatHTML() {
   const sounds = `<div class="mx-row"><label>${mxL("Drum kit")}</label><span class="mx-inst"><select class="mx-sel" data-mxkit="kit">${opt("kit", kit)}</select>
       <button class="mx-play" data-mxplay="kit|${esc(kit || "")}" title="${esc(mxL("Listen"))}">▶</button></span>
       ${I.reroll ? `<button class="chip sm ${E.reroll.includes("drums") ? "on" : ""}" data-mxre="drums">${mxL(E.reroll.includes("drums") ? "New ✓" : "New drum pattern")}</button>` : ""}</div>
-    ${I.parts.some(p => p.inst === "808") ? `<div class="mx-row"><label>808</label><span class="mx-inst"><select class="mx-sel" data-mxkit="808">${opt("808", b8)}</select>
-      <button class="mx-play" data-mxplay="808|${esc(b8 || "")}" title="${esc(mxL("Listen"))}">▶</button></span></div>` : ""}`;
+    ${I.parts.some(p => p.inst === "808") ? `<div class="mx-row"><label>808</label><span class="mx-inst"><select class="mx-sel" data-mxkit="808">${I.has_made_808 ? `<option value="made" ${b8 === "made" ? "selected" : ""}>${mxL("The beat's 808")}</option>` : ""}${opt("808", b8)}</select>
+      ${b8 === "made" ? "" : `<button class="mx-play" data-mxplay="808|${esc(b8 || "")}" title="${esc(mxL("Listen"))}">▶</button>`}</span></div>` : ""}`;
   const ownD = I.own_drums || {}, chD = I.choices || MX.ch || {};
   const dOpts = p => p === "808" ? (chD.my808 || []) : ((chD.drums || {})[p] || []);
   const dParts = [...MX_DRUMS.map(([p, l]) => [p, l]), ["808", "Your 808"]].filter(([p]) => dOpts(p).length && (p !== "808" || I.parts.some(x => x.inst === "808")));

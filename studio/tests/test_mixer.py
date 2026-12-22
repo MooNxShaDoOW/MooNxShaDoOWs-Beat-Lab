@@ -81,7 +81,7 @@ class Feel(unittest.TestCase):
     def test_hook_drop_and_skips(self):
         def gap(S):   # the drums go silent right before hook 2
             h = next(b0 for n, b0, _ in S.sections if n == "hook2") * S.bar_s
-            return not any(h - S.bar_s / 2 <= d[0] < h for d in S.drums)
+            return not any(h - S.bar_s / 2 + 0.03 <= d[0] < h and d[1] in ("kick", "snare", "clap", "hat") for d in S.drums)   # (a perc fill may play there) (a hit on the very edge is before the gap)
         self.assertTrue(gap(self.mk("trap", {})))
         self.assertFalse(gap(self.mk("trap", {"hook_drop": "off"})))
         self.assertTrue(gap(self.mk("r&b", {"hook_drop": "on"})))

@@ -380,7 +380,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 _stop_point()
                 d0_ = getattr(top_["S"], "density", None) or "light"
                 near_ = [order_[k_] for k_ in (order_.index(d0_) - 1, order_.index(d0_) + 1) if 0 <= k_ < len(order_)]
-                pins_ = {k_: v_ for k_, v_ in top_["S"].inst.items() if v_ and k_ in ("chords", "lead", "counter", "pad", "double", "arp")}
+                pins_ = {k_: v_ for k_, v_ in top_["S"].inst.items() if v_ and k_ in ("chords", "lead", "counter", "pad", "double", "arp", "bass")}
                 next_ = []
                 for how_ in ("drums", "sounds", "fullness"):
                     lk_ = dict(lk0_, density=random.choice(near_) if how_ == "fullness" else d0_)
@@ -2008,7 +2008,8 @@ def mixer_info(beat: str) -> dict:
         parts.append({"part": p_, "inst": None, "db": db(U.get(p_, 1.0)), "new": False})
     sec = [(n, round(b0 * S.bar_s), round(nb * S.bar_s)) for n, b0, nb in S.sections]
     return {"ok": True, "genre": S.genre, "bpm": round(S.bpm), "key": S.key, "sections": sec, "parts": parts, "secs": round(float(S.duration), 1),
-            "kit": (pj.get("var") or {}).get("kit"), "808": (pj.get("var") or {}).get("808"),
+            "kit": (pj.get("var") or {}).get("kit"), "808": "made" if _comp.made_808(S) else (pj.get("var") or {}).get("808"),
+            "has_made_808": bool((getattr(S, "design", None) or {}).get("bass808")),
             "reroll": bool(getattr(S, "replay", None)), "choices": mixer_choices(),
             "own_drums": dict(getattr(S, "own_drums", None) or {}),            # his drum sounds in this beat (20 Dec)
             "own": {r_: [x for x in _comp.genre_own(S.genre) if _comp.role_fits(x, r_)] for r_ in _comp.SOUND_PARTS},   # Shuffle draws here
@@ -2071,8 +2072,15 @@ def edit_beat(beat: str, changes: dict) -> str:
     lib = _slib()
     for k_ in ("kit", "808"):
         v_ = ch.get(k_)
-        if v_ and lib is not None and v_ != var.get(k_) and v_ in (lib.kits() if k_ == "kit" else lib.flavours808()):
-            notes.append(f"{k_}: {var.get(k_)} -> {v_}")
+        if k_ == "808" and v_ == "made":                                      # back to the 808 built for this beat (23 Dec)
+            if ed.pop("sample_808", None):
+                notes.append("808: this beat's own again")
+            continue
+        made_ = k_ == "808" and _comp.made_808(S) is not None                  # (picking even the listed one replaces the built one)
+        if v_ and lib is not None and (v_ != var.get(k_) or made_) and v_ in (lib.kits() if k_ == "kit" else lib.flavours808()):
+            if k_ == "808":
+                ed["sample_808"] = True
+            notes.append(f"{k_}: {'made for this beat' if made_ else var.get(k_)} -> {v_}")
             var[k_] = v_
             ed["swapped"] = sorted(set(ed.get("swapped") or []) | {k_})
     if isinstance(ch.get("drums"), dict):                                     # 20 Dec: his own drum / 808 sounds, this beat

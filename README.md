@@ -42,6 +42,15 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   24-bit WAV per instrument, the MIDI notes, the WAV master and the mix before mastering, with the tempo, key and sections.
 - **Beat like a song follows the song more closely**: its genre from more sources, its own instruments and how they are
   played, its mix; the takes are compared with the song and the closest one is kept.
+- **A new 808 in every beat**: instead of five recordings, each beat builds its own 808 - 16 kinds (round, punchy, knocking,
+  booming, tape, fuzzy, growling, hollow, rubbery, glassy...), every setting varied. About a third of trap, phonk, rage and
+  plugg beats use another bass altogether. Your own 808s and your Mixer choices still win.
+- **Bass that breathes**: gaps, different lengths, other notes, a different line for verses and hooks; it steps back while the
+  melody is busy and answers when it rests.
+- **Nothing is mandatory any more**: no lead, pad or bass plays in every beat of a genre, and sounds used lately step aside.
+- **The instrument book**: every instrument's range, how it's really played, when to use it and what it sits well with -
+  [read it](studio/docs/INSTRUMENTS.md). The players follow it: they listen to each other, shape their phrases, play only
+  what two hands (or one breath) can, and stay out of the lead's way.
 
 ## What's new in v1.3 (December 22)
 - **The Session Player** joins the team: every part is played the way musicians play that instrument in that genre -
@@ -203,6 +212,8 @@ Everything you make and everything the studio learns about your taste stays on y
 | `studio_mcp.py` + `studio_parts/` | the studio itself - 13 chapters (helpers, internet, mastering, beats, remixes, router ...) loaded as one module |
 | `composer.py`, `genre_dna.py` | writes the music: song form, chords, drums, bass, melodies - the rules of each genre |
 | `instruments.py`, `studio_synth.py` | plays it: the sample libraries and the studio's own synths |
+| `instrument_book.py` | every instrument: range, how it is played, when to use it, what it blends with, sources (written out as `docs/INSTRUMENTS.md`) |
+| `maker_808.py` | builds each beat's own 808 |
 | `session_player.py` | the Session Player's knowledge: how each instrument is played and how each genre places and colours it (with sources) |
 | `critic.py`, `trackcheck.py` | the AI ears: compares every beat with real reference songs |
 | `app/` | the app window (local web UI + a small Windows launcher); `app/ui/mixer.js` is the Mixer page |

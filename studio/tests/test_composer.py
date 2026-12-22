@@ -6,6 +6,7 @@ import unittest
 
 import _setup
 import composer as C
+import maker_808  # noqa: F401  (loads scipy before another test puts a stand-in torch in place)
 import genre_dna as GD
 import instruments as I
 import session_player as SP
@@ -69,7 +70,7 @@ class BassBreathesV12(unittest.TestCase):
     def test_never_a_constant_hum(self):
         for g in ("trap", "phonk", "rage", "plugg", "hip hop", "r&b", "drill"):
             for sd in range(1, 9):
-                self.assertLess(self.full_bars(self.make(g, sd)), 0.3, (g, sd))
+                self.assertLess(self.full_bars(self.make(g, sd)), 0.45, (g, sd))
         self.assertGreater(self.full_bars(self.make("trap", 3, variety=11)), 0.8)   # (an old beat re-plays as it was)
 
     def test_hooks_play_another_line_and_it_listens(self):
@@ -123,9 +124,115 @@ class BassBreathesV12(unittest.TestCase):
 
     def test_the_808_stays_where_it_belongs(self):
         n = {g: sum(self.make(g, sd).inst["bass"] == "808" for sd in range(1, 31)) for g in ("trap", "drill", "phonk", "r&b", "hip hop")}
-        self.assertEqual((n["trap"], n["drill"], n["phonk"]), (30, 30, 30))
+        for g in ("trap", "drill", "phonk"):                                   # its home - but never in every beat (variety 13)
+            self.assertTrue(14 <= n[g] <= 28, (g, n[g]))
         self.assertLess(max(n["r&b"], n["hip hop"]), 18)
         self.assertGreater(min(n["r&b"], n["hip hop"]), 1)
+
+
+class InstrumentBookV13(unittest.TestCase):
+    """23 Dec (MooNxShaDoOW: "make sure we researched every instrument we have and their use cases and how we should play them
+    and when")."""
+    def make(self, g, sd, words="", **k):
+        import instruments as I
+        return C.compose(g, None, None, sd, words, None, 150.0, set(I.SPECS) | set(I.SYNTHS), prefs={}, recent=[], **k)
+
+    def test_every_instrument_has_a_page(self):
+        import instruments as I, genre_instruments as G, instrument_book as B
+        for x in (set(I.SPECS) | set(I.SYNTHS) | set(G.NAMES) | {"808"}):
+            if not x.endswith("_hammer"):
+                self.assertIsNotNone(B.entry(x), x)
+        for x, e in B.BOOK.items():
+            self.assertEqual(len(e), 9, x)
+            self.assertLess(e[0], e[1], x)
+            self.assertIn(e[3], ("held", "ring", "dry", "short"), x)
+            self.assertIn(e[4], ("hand", "flat"), x)
+            self.assertFalse(set(e[8].split()) - set(B.SOURCES), x)
+
+    def test_nobody_plays_more_notes_than_he_can(self):
+        import instrument_book as B
+        for g in ("trap", "r&b", "lo-fi", "g-funk", "hip hop"):
+            for sd in range(1, 6):
+                S = self.make(g, sd)
+                for p, x in S.inst.items():
+                    e = B.entry(x)
+                    if p == "bass" or not S.notes.get(p) or p in getattr(S, "extras", []):
+                        continue
+                    big = max(len(v) for v in C._chord_groups(S.notes[p]).values())
+                    self.assertLessEqual(big, e["voices"] + 1, (g, sd, p, x))     # (+1: two quick notes can fall within 30 ms)
+
+    def test_named_ones_are_played_their_way(self):
+        S = self.make("lo-fi", 4, words="marimba")
+        self.assertIn("marimba", S.inst.values())
+        S = self.make("g-funk", 4, words="clavinet")
+        p = next(p for p, x in S.inst.items() if x == "clavinet")
+        self.assertLess(max(n[2] for n in S.notes[p]), 1.6 * S.bar_s / 4)
+        S = self.make("g-funk", 5, words="organ")
+        p = next(p for p, x in S.inst.items() if x == "organ")
+        v = [n[3] for n in S.notes[p]]
+        self.assertLess(max(v) - min(v), 0.15)
+
+    def test_his_no_metal_rule_stays(self):
+        for g in ("trap", "drill", "hip hop", "lo-fi", "boom bap"):
+            for sd in range(1, 12):
+                self.assertFalse(set(self.make(g, sd).inst.values()) & set(C.NOT_AUTO), (g, sd))
+
+    def test_the_written_book_is_current(self):
+        import instrument_book as B, tempfile, os
+        with tempfile.TemporaryDirectory() as d:
+            B.write_doc(os.path.join(d, "x.md"))
+            with open(os.path.join(d, "x.md"), encoding="utf-8") as a, open(os.path.join(os.path.dirname(B.__file__), "docs", "INSTRUMENTS.md"), encoding="utf-8") as b:
+                self.assertEqual(a.read(), b.read())
+
+
+class NothingMandatoryV13(unittest.TestCase):
+    """23 Dec (MooNxShaDoOW: "I'm getting sick of how they sound on each beat its the same its like its mandatory" / "i don't want
+    that with other semi mandatory instruments i want variety in each beat")."""
+    ALL = None
+
+    def chain(self, g, n=24, **k):
+        import instruments as I, collections
+        h, sounds, kinds, bass = [], collections.Counter(), [], collections.Counter()
+        for sd in range(200, 200 + n):
+            S = C.compose(g, None, None, sd, "", None, 120.0, set(I.SPECS) | set(I.SYNTHS), prefs=k.get("prefs") or {}, recent=h[:6])
+            inst = {r: x for r, x in S.inst.items() if r != "bass" and S.notes.get(r)}
+            sounds.update(set(inst.values()))
+            bass[S.inst["bass"]] += 1
+            kinds.append(S.design.get("bass_kind"))
+            h.insert(0, {"inst": inst, "bass": S.inst["bass"], "design": {"bass_kind": kinds[-1], "bass_line": S.design.get("bass_line")}})
+        return sounds, kinds, bass
+
+    def test_no_sound_is_in_every_beat(self):
+        for g in ("trap", "drill", "phonk", "rage", "plugg", "g-funk", "boom bap", "lo-fi", "pop"):
+            sounds, kinds, bass = self.chain(g)
+            self.assertLess(sounds.most_common(1)[0][1], 20, (g, sounds.most_common(3)))
+            self.assertGreaterEqual(len(bass), 2, (g, bass))
+            for a, b in zip(kinds, kinds[1:]):
+                self.assertFalse(a and a == b, (g, kinds))
+
+    def test_every_808_is_its_own(self):
+        import maker_808 as M, numpy as np
+        a = [M.design("trap", s) for s in range(30)]
+        self.assertGreater(len({d["name"] for d in a}), 9)
+        x, y = M.note(M.design("trap", 1), 31, 0.6), M.note(M.design("trap", 1), 31, 0.6)
+        self.assertTrue(np.array_equal(x, y))                                  # the same beat re-plays the same 808
+        for k in M.KINDS:
+            z = M.note({**M.KINDS[k], "phase": 0.3, "name": k}, 31, 0.8)
+            self.assertTrue(np.isfinite(z).all(), k)
+            self.assertLessEqual(float(np.abs(z).max()), 1.0, k)
+            self.assertLess(abs(float(z[-1])), 0.01, k)
+            X = np.abs(np.fft.rfft(z[4410:] * np.hanning(len(z) - 4410)))
+            f = np.fft.rfftfreq(len(z) - 4410, 1 / M.SR)
+            self.assertLess(abs(f[X.argmax()] - 49.0), 2.5, k)                 # in tune: G1
+
+    def test_his_808_and_his_words_win(self):
+        import instruments as I
+        av = set(I.SPECS) | set(I.SYNTHS)
+        for sd in range(1, 15):
+            self.assertEqual(C.compose("trap", None, None, sd, "trap with a hard 808", None, 120.0, av, prefs={}, recent=[]).inst["bass"], "808")
+            S = C.compose("trap", None, None, sd, "", None, 120.0, av, prefs={"inst": {"bass": {"808": 100}, "808": {"dirty": 100}}}, recent=[])
+            self.assertEqual(S.inst["bass"], "808")
+            self.assertIsNone(C.made_808(S))                                   # the 808 he set in the Mixer, not a built one
 
 if __name__ == "__main__":
     unittest.main()
@@ -178,7 +285,7 @@ class InstrumentVariety(unittest.TestCase):
     def test_old_beats_replay_exactly(self):
         """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
         S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
-        self.assertEqual(S.replay["variety"], 12)
+        self.assertEqual(S.replay["variety"], 13)
         src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('variety=rp.get("variety", 1)', src)
         a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)

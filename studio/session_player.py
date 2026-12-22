@@ -70,29 +70,15 @@ FAMILIES = {
     "choir": ("choir", "choir_aah"),
 }
 _FAM = {x: f for f, xs in FAMILIES.items() for x in xs}
-# 23 Dec (MooNxShaDoOW: "research how every instrument is played and when to use them and how each blend naturally to a beat")
-# Where each instrument is comfortable (MIDI notes; its everyday range, not the extremes a soloist can reach), and who can
-# only play one note at a time. Sources: soundonsound.com 'Creating realistic sample-based orchestral arrangements' (a flute
-# plays one note at a time, a horn section can hold a chord), prosoundweb.com 'Considering song arrangement elements' (roles;
-# at most four at once; fills live in the lead's gaps), beatkitchen.io 'Sound selection' (each part its own floor).
-PLAY_RANGE = {
-    "piano": (36, 96), "grand_piano": (36, 96), "upright_piano": (36, 91), "clavinet": (41, 84), "harpsichord": (41, 86), "toy_piano": (60, 96),
-    "flute": (60, 91), "pan_flute": (60, 88), "ocarina": (69, 89), "ney": (57, 84), "duduk": (55, 75), "clarinet": (50, 84),
-    "alto_sax": (50, 80), "tenor_sax": (45, 75), "bari_sax": (38, 68), "saxello": (56, 86), "harmonica": (60, 91), "trumpet": (55, 82),
-    "trumpet_muted": (55, 82), "horn": (43, 77), "horn_muted": (43, 77), "trombone": (41, 70), "tuba": (28, 55),
-    "guitar": (40, 81), "guitar_acoustic": (40, 81), "nylon_guitar": (40, 79), "guitar_hollow": (40, 81), "guitar_rock": (40, 84),
-    "wah_guitar": (45, 81), "banjo": (50, 84), "oud": (43, 74), "sitar": (48, 79), "koto": (50, 86), "qanun": (50, 86), "balalaika": (57, 86),
-    "glock": (79, 103), "bell": (67, 98), "music_box": (67, 98), "celesta": (60, 98), "kalimba": (57, 84), "vibraphone": (53, 89),
-    "marimba": (45, 89), "xylo": (65, 98), "tubular_bells": (60, 77), "steel_drum": (57, 86), "hang_drum": (50, 77), "balafon": (50, 84),
-    "strings": (40, 91), "strings_trem": (40, 91), "strings_pizz": (43, 88), "strings_stac": (43, 91), "bass_bowed": (28, 55), "harp": (36, 96),
-}
-FAMILY_RANGE = {"keys": (40, 91), "organ": (40, 86), "choir": (48, 79), "pad": (43, 86), "synth_lead": (48, 91), "mallets": (57, 93), "guitar": (43, 81)}
-ONE_NOTE = ("flute", "pan_flute", "ocarina", "ney", "duduk", "clarinet", "alto_sax", "tenor_sax", "bari_sax", "saxello", "trumpet",
-            "trumpet_muted", "tuba", "gfunk_whistle", "theremin", "talkbox")      # one player, one note at a time
+# 23 Dec: where each instrument is comfortable and who can only play one note at a time -> instrument_book.py (every instrument)
+import instrument_book as BOOK_
+ONE_NOTE = tuple(x for x, e in BOOK_.BOOK.items() if e[2] == 1 and x not in ("synth_lead", "square_lead", "dist_lead", "chip_lead", "cowbell808",
+                 "tubular_bells", "808", "bass_guitar", "bass_pick", "upright_bass", "moog_bass", "fm_bass", "reese", "bass_bowed", "horn_muted", "trombone", "oud", "sitar"))
 
 
 def play_range(x):
-    return PLAY_RANGE.get(x) or FAMILY_RANGE.get(_FAM.get(x, "")) or (40, 91)
+    e = BOOK_.entry(x)
+    return (e["lo"], e["hi"]) if e else (40, 91)
 
 
 SAX_LIKE = ("alto_sax", "tenor_sax", "bari_sax", "saxello", "trumpet", "trumpet_muted", "trombone", "harmonica")
