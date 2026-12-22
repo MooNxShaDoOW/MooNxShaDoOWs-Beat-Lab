@@ -91,9 +91,21 @@ class SongInstruments(unittest.TestCase):
             def instruments_of(p, ff, top=6):
                 return {"piano": 2.0, "strings": 1.1, "808 bass": 1.0}
         S._cr = Ear
-        words, how = S._song_instruments(__file__)
-        self.assertEqual(words[:2], ["piano", "strings"], how)
+        words, how = S._song_instruments(__file__, genre="g-funk")
+        self.assertEqual(words[:2], ["strings", "piano"], how)   # piano (the song's main one) plays the lead
         self.assertIn("piano (read + heard)", how)
+
+    def test_heard_only_must_fit_the_genre(self):
+        S._RESEARCH.update(thread=None, song={"instruments": ["keyboard"]})
+        S._cached_split = lambda p: {"harmony_all": p}
+
+        class Ear:
+            @staticmethod
+            def instruments_of(p, ff, top=6):
+                return {"banjo": 2.0}
+        S._cr = Ear
+        words, how = S._song_instruments(__file__, genre="g-funk")
+        self.assertEqual(words, ["piano"], how)
 
     def test_beat_like_a_song_uses_them_unless_he_named_some(self):
         src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "studio_parts", "07_beats.py"),

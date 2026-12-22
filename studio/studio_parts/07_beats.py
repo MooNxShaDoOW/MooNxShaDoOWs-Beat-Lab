@@ -684,7 +684,7 @@ def generate_Instrumental_Track(
             words_ = f"{tags_str} {' '.join(map(str, instruments)) if isinstance(instruments, list) else instruments}"
             if song_src_ and not _comp.asked_instruments(words_):   # his named instruments win
                 try:   # a beat like a song: the song's own kinds of instruments (read about + heard), on the studio's sounds
-                    s_ins_, s_how_ = _song_instruments(song_src_)
+                    s_ins_, s_how_ = _song_instruments(song_src_, genre=comp_g or "")
                     if s_ins_:
                         words_ += " " + " ".join(s_ins_)
                         ref_note += f"\nthe song's instruments, played on the studio's own sounds: {s_how_}"

@@ -494,7 +494,7 @@ _NOT_MELODIC = {"808", "bassline", "bass guitar", "drum machine", "turntable", "
                 "one drop drums", "claps"}
 
 
-def _song_instruments(src: str, wait: float = 60.0) -> tuple:
+def _song_instruments(src: str, wait: float = 60.0, genre: str = "") -> tuple:
     """The linked song's melodic instruments as words the composer plays (['piano', 'strings']), and how they were found.
     Read (Wikipedia, by the Researcher) + heard (the listening model on the song's instrumental); both agreeing come first."""
     th = _RESEARCH.get("thread")
@@ -516,8 +516,18 @@ def _song_instruments(src: str, wait: float = 60.0) -> tuple:
     except Exception:
         pass
     playable = lambda w: bool(_comp.asked_instruments(w)) if _comp is not None else False
+    # 22 Dec (Still D.R.E. got a 'banjo (heard)' lead - the ear mistook the staccato piano): an instrument only HEARD
+    # (nothing written about it) must be one the genre plays, or one every genre uses
+    try:
+        import genre_instruments as gi_
+        inv_ = {v_: k_ for k_, v_ in gi_.NAMES.items()}
+        pal_ = {inv_[n_] for n_ in gi_.GENRE_INSTRUMENTS.get(genre, []) if n_ in inv_}
+    except Exception:
+        pal_ = set()
+    pal_ |= {"piano", "epiano", "strings", "synth_pad", "organ"}
+    fits = lambda w: any(i_ in pal_ for i_ in (_comp.asked_instruments(w) if _comp is not None else []))
     both = [w for w in read if w in heard]
-    order = both + [w for w in read if w not in both] + [w for w in heard[:3] if w not in both]
+    order = both + [w for w in read if w not in both] + [w for w in heard[:3] if w not in both and fits(w)]
     out, how = [], []
     for w in order:
         if playable(w) and w not in out:
@@ -525,4 +535,6 @@ def _song_instruments(src: str, wait: float = 60.0) -> tuple:
             how.append(w + (" (read + heard)" if w in both else " (read about it)" if w in read else " (heard)"))
         if len(out) >= 4:
             break
+    if len(out) > 1:   # the composer plays word 1 as chords, word 2 as the LEAD: the song's main instrument carries the
+        out = [out[1], out[0]] + out[2:]   # melody (Still D.R.E.'s piano riff), the next one plays the chords
     return out, ", ".join(how)
