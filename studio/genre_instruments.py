@@ -107,12 +107,6 @@ KIT_WORDS = ["808", "808 bass", "808s", "sub bass", "bass", "bass guitar", "upri
              "shaker", "tambourine", "darbuka", "percussion"]
 
 
-def out_of_genre(genre: str) -> list:
-    """English names that are NOT part of this genre's own sound - offered, never picked by the studio on its own."""
-    own = set(GENRE_INSTRUMENTS.get(genre, []))
-    return [n for n in NAMES.values() if n not in own]
-
-
 def all_instruments() -> list:
     """Every instrument any genre uses, once, in a stable order."""
     seen = []

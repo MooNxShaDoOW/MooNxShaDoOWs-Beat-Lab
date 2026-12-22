@@ -76,7 +76,6 @@ LOG_DIR = os.path.join(_DATA, "logs") if _DATA else (CFG.get("log_dir") or os.pa
 BACKUP_DIR = CFG.get("backup_dir") or ("D:\\ai_studio_backups" if os.path.isdir("D:\\ai_studio_backups") else os.path.join(STUDIO_DIR, "_backups_portable"))
 VENV_SCRIPTS = os.path.join(STUDIO_DIR, ".venv", "Scripts")
 ACE15_DIR = CFG.get("ace15_dir") or os.path.join(STUDIO_DIR, "ACE-Step-1.5")
-CHECKPOINTS = CFG.get("checkpoints") or os.path.join(STUDIO_DIR, "checkpoints")
 SEARCH_DIRS = list(dict.fromkeys([d for d in [BEATS_DIR, os.path.join(BEATS_DIR, "stems"), DESK, os.path.join(DESK, "beats"),
                                   os.path.join(HOME, "Desktop"), os.path.join(HOME, "Downloads")] + list(CFG.get("search_dirs") or [])
                                   if d]))

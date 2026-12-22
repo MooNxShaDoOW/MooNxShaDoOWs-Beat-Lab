@@ -36,6 +36,21 @@ A local AI music studio for Windows: it **composes and plays** beats with real r
   works, how every review is calculated, tips and tricks
 - 15 languages, its own app window, everything runs on your PC
 
+## What's new in v1.3 (December 22)
+- **The Session Player** joins the team: every part is played the way musicians play that instrument in that genre -
+  strings and winds legato (winds breathe, saxes scoop, long notes swell and get vibrato), guitar chords strummed and its
+  lines fretted with hammer-ons and pull-offs, keys rolled and touched lightly, the g-funk whistle gliding; drill, trap
+  and pop on the grid, boom bap, lo-fi, r&b and g-funk laid back behind it with the counter-melody swinging with the
+  drums; each genre's colour on its instruments. His knowledge and its sources live in `studio/session_player.py`.
+- **Cleaner sounds**: the metal-ringing bells, the harpsichord and tremolo strings are never the studio's own pick, and
+  the recorded acoustic guitar replaces the modelled nylon one - name them or turn them up in the Mixer and they play.
+- **More instrument variety**: every role draws from its genre's whole palette and the last 3 beats' sounds step aside.
+- **Change my last beat, with control**: pick several changes and how much of each (a little / normal / a lot), plus
+  punchier drums and wider; the wand on any beat → More control; the Mixer one click away.
+- **Mixer sound controls** (tone, touch, note length per instrument), a drummer's ghost notes, a **rap writing pad**
+  per beat, every page in your language (dates and team notes too), and a once-a-day update notice (can be turned off).
+- Beats made before re-play exactly as they were.
+
 ## What's new in v1.2.1 (December 21)
 - The hook highlight on a beat's card now lines up with the Hook bars under it: the wave used to be drawn as if every
   beat were 3:30 long and every hook 27 s, so on shorter beats the coloured hook parts started too early and were too
@@ -154,6 +169,7 @@ Everything you make and everything the studio learns about your taste stays on y
 | `studio_mcp.py` + `studio_parts/` | the studio itself - 13 chapters (helpers, internet, mastering, beats, remixes, router ...) loaded as one module |
 | `composer.py`, `genre_dna.py` | writes the music: song form, chords, drums, bass, melodies - the rules of each genre |
 | `instruments.py`, `studio_synth.py` | plays it: the sample libraries and the studio's own synths |
+| `session_player.py` | the Session Player's knowledge: how each instrument is played and how each genre places and colours it (with sources) |
 | `critic.py`, `trackcheck.py` | the AI ears: compares every beat with real reference songs |
 | `app/` | the app window (local web UI + a small Windows launcher); `app/ui/mixer.js` is the Mixer page |
 | `logs/mixer.json` | the Mixer settings in use (made when you change something - "Restore our defaults" or "Studio defaults" resets it; named copies live in `My Beats/Mixer Settings/`) |

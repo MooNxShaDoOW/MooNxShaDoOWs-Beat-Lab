@@ -77,15 +77,6 @@ ROLE_AR = {"Producer": "المنتج الموسيقي", "Listener": "المست�
            "A&R/Producer": "التقييم الفني / المنتج"}
 ACTION_AR = {"plans": "يخطط", "did": "نفّذ", "tried": "جرّب", "looked up": "بحث", "complained": "اعترض", "checked": "تحقق",
              "decided": "قرر", "listened per instrument": "استمع لكل آلة", "listened": "استمع"}
-INSTR_AR = {"distorted guitar": "الجيتار المشوّه", "rock drums": "طبول الروك", "bass guitar": "الجيتار الباس",
-            "gated drums": "الطبول المضغوطة", "live drums": "الطبول الحية", "oud": "العود", "darbuka": "الدربوكة",
-            "riqq": "الرق", "qanun": "القانون", "ney": "الناي", "808 bass": "باس 808", "sub bass": "السب باس",
-            "piano": "البيانو", "electric piano": "البيانو الكهربائي", "strings": "الوتريات", "violin": "الكمان",
-            "synth pad": "السنث باد", "synth lead": "السنث الرئيسي", "trap hi-hats": "هاي هات التراب",
-            "wobble bass": "الواب باس", "acoustic guitar": "الجيتار الأكوستيك", "clean electric guitar": "الجيتار الكهربائي النظيف",
-            "saxophone": "الساكسفون", "brass": "النحاسيات", "organ": "الأورغن", "drum machine": "آلة الإيقاع",
-            "claps": "التصفيق", "flute": "الفلوت", "accordion": "الأكورديون", "four on the floor": "إيقاع الفور أون ذا فلور",
-            "mirwas": "المرواس", "khaleeji oud": "العود الخليجي", "iraqi oud": "العود العراقي"}
 
 # the team's standard phrases -> Arabic (numbers kept); anything not listed stays in English
 _TR = [
@@ -145,8 +136,6 @@ def _ar(text):
     for tail in (" - يغيب عند", " - أكبر تغيير عند"):   # nothing measured after it -> drop the phrase
         t = re.sub(re.escape(L(tail)) + r"\s*$", "", t)
     return t.strip()
-
-
 
 
 # ------------------------------------------------------------------ tiny .docx writer

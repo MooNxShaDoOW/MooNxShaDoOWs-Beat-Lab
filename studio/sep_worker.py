@@ -90,7 +90,6 @@ def stems(in_wav, out_dir, model):
 
 def split_all(in_audio, out_dir, model, dvb_model=""):
     """For LISTENING: every part the model gives, each in its own file (+ the melody with its reverb pulled back)."""
-    import numpy as np
     import soundfile as sf
     os.makedirs(out_dir, exist_ok=True)
     work = tempfile.mkdtemp(prefix="sep_", dir=out_dir)
@@ -264,7 +263,7 @@ def probe():
             pass
         for m in STEM_CANDIDATES:
             try:
-                r = stems(test, os.path.join(tmp, "st"), m)
+                stems(test, os.path.join(tmp, "st"), m)
                 cfg["stems"] = m
                 print(f"  separator OK: {m}", flush=True)
                 break

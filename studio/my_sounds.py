@@ -633,7 +633,7 @@ def import_files(samples_dir, paths, name: str, kind: str = "auto", measure=None
             if x.shape[1] == 1:
                 x = np.repeat(x, 2, 1)
             x = x[:, :2].astype(np.float32)
-        except Exception as e:
+        except Exception:
             report.append({"file": base, "ok": False, "problems": ["it can't be read"]})
             continue
         q = check_file(x)

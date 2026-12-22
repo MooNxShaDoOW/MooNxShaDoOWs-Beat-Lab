@@ -1418,6 +1418,10 @@ def mixer_defaults(genre: str) -> dict:
            "arp": list(D_.get("arp_pref") or FALL["arp"]), "bass": [P_["bass"]]}
     if D_.get("lead_force"):
         out["lead"] = [D_["lead_force"]] + [x for x in out["lead"] if x != D_["lead_force"]]
+    # 22 Dec: what the studio really reaches for - never the sounds it won't pick by itself (the metal-ringing bells,
+    # harpsichord, tremolo strings), and the recorded acoustic guitar in place of the modelled nylon one
+    for r_ in [r_ for r_ in out if r_ != "bass"]:
+        out[r_] = list(dict.fromkeys(_comp.REAL_FOR.get(x, x) for x in out[r_] if x not in _comp.NOT_AUTO))
     lib = _slib()
     try:
         pool = ((lib.signature().get("pools") or {}).get(lib._key(g)) or {}) if lib is not None else {}

@@ -3254,7 +3254,6 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
                         parts[p_] = y_
                     else:
                         S.own_drums.pop(p_, None)
-    perc = INS.get("glock", samples_dir, ffmpeg)
     cow = None
     try:
         import glob, os

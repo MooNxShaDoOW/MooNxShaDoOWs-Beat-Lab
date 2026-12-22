@@ -363,40 +363,7 @@ def _log_raw_generation(body: dict, wav: str) -> None:
         pass
 
 COMPLETE_MODEL = "acestep-v15-base"
-_TRACK_RULES = [
-    (r"synthwave|retrowave|80s|synth|edm|house|techno", ["synth", "keyboard"]),
-    (r"rock|metal|punk|grunge|guitar", ["guitar"]),
-    (r"arabic|oud|qanun|ney|darbuka|khaleeji|maqam|oriental", ["strings", "percussion", "woodwinds"]),
-    (r"slavic|balalaika|domra|bayan|accordion|folk", ["strings", "keyboard"]),
-    (r"jazz|soul|r&b|rnb|funk|g-?funk", ["keyboard", "brass"]),
-    (r"orchestral|cinematic|epic|strings", ["strings", "brass"]),
-    (r"trap|drill|hip ?hop|rap|808|boom ?bap|lo-?fi", ["synth", "keyboard"]),
-    (r"pop|dance", ["synth", "keyboard"]),
-    (r"country|bluegrass|banjo", ["guitar", "strings"]),
-]
 
-def _tracks_for(style_text: str, with_drums: bool) -> list:
-    picked = []
-    for pat, tracks in _TRACK_RULES:
-        if re.search(rf"(?i)\b({pat})", style_text):
-            picked += [t for t in tracks if t not in picked]
-    picked = picked[:3] or ["keyboard", "synth"]
-    return (["drums"] if with_drums else []) + ["bass"] + picked
-
-def _ace15_complete(out_wav: str, seed: int, src_audio: str, tracks: list, caption: str,
-                    bpm: int, key: str, duration: float) -> None:
-    """ACE-Step 1.5 'complete' (base model): build the listed instrument tracks AROUND the given audio, in its timing."""
-    body = {
-        "task_type": "complete",
-        "instruction": f"Complete the input track with {', '.join(tracks)}:",
-        "src_audio_path": os.path.abspath(src_audio), "prompt": caption, "lyrics": "",
-        "bpm": int(bpm), "key_scale": _ace15_key(key), "time_signature": "4", "audio_duration": float(duration),
-        "inference_steps": 40, "guidance_scale": 7.0, "batch_size": 1, "audio_format": "wav",
-        "use_random_seed": False, "seed": int(seed), "thinking": False, "infer_method": "ode",
-    }
-    _ace15_use(COMPLETE_MODEL)
-    body["_model"] = COMPLETE_MODEL
-    _ace15_run(body, out_wav)
 
 TURBO_MODEL = "acestep-v15-turbo"
 _CUR_MODEL = None
@@ -449,15 +416,6 @@ def _generate_checked(out_wav: str, seed_val: int, **kw) -> int:
             return cur_seed
     raise RuntimeError(f"generation failed the quality check twice ({why}); nothing was exported")
 
-def _complete_checked(out_wav, seed_val, src, tracks, caption, bpm, key, dur) -> int:
-    why = ""
-    for attempt in range(2):
-        cur_seed = seed_val if attempt == 0 else random.randint(1, 2147483647)
-        _ace15_complete(out_wav, cur_seed, src, tracks, caption, bpm, key, dur)
-        ok, why = _verify_audio_quality(out_wav)
-        if ok:
-            return cur_seed
-    raise RuntimeError(f"complete-mode generation failed the quality check twice ({why}); nothing was exported")
 
 def _engine_name() -> str:
     return "ACE-Step 1.5" if _ace15_up() else "ACE-Step 0.2"

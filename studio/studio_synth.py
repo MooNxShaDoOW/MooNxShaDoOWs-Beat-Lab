@@ -35,7 +35,6 @@ def organ(m, dur=3.0, bars=(8, 8, 8, 0, 0, 0, 0, 0, 0), perc=True, leslie=6.2):
     f = hz(m); n = int(dur * SR); t = np.arange(n) / SR
     ratios = [0.5, 1.5, 1, 2, 3, 4, 5, 6, 8]       # Hammond drawbar footages
     vib = 0.0025 * np.sin(2 * np.pi * leslie * t)
-    ph = 2 * np.pi * f * (t + np.cumsum(vib) / SR * 0)  # keep it simple: amplitude-Leslie below
     y = np.zeros(n)
     for r, b in zip(ratios, bars):
         if b and f * r < SR / 2.2:

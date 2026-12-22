@@ -127,7 +127,7 @@ def detect(drums, bass, melody):
             if g not in best or v > best[g][0]:
                 best[g] = (v, f)
     ranked = sorted(best.items(), key=lambda kv: -kv[1][0])
-    (g1, (s1, f)), (g2, (s2, _)) = ranked[0], ranked[1]
+    (g1, (s1, f)), (_, (s2, _)) = ranked[0], ranked[1]
     conf = max(0.0, min(1.0, (s1 - s2) / 2.0)) if s1 >= 3.5 else 0.0
     ev = (f"{f['tempo']:.0f} BPM; hats {f['hats_per_bar']}/bar with {int(f['roll_share'] * 100)}% fast rolls"
           f"{'; 3+3+2 hat spacing ' + str(int(f['tresillo_share'] * 100)) + '%' if f['tresillo_share'] >= 0.2 else ''}; "

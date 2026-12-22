@@ -17,7 +17,6 @@ Run with: slim_studio.bat  (uses the studio's own Python). Close MooNxShaDoOW's 
 """
 import ast
 import glob
-import json
 import os
 import re
 import shutil
@@ -376,7 +375,7 @@ def step_python():
                   f"({len(changes)} package(s) would change) - both kept as they are")
         else:
             sz = size_of(aes)
-            print(f"b) the second ear (Audiobox) fits into the separator's environment without changing anything there")
+            print("b) the second ear (Audiobox) fits into the separator's environment without changing anything there")
             if ask(f"Move it in and retire its own environment ({gb(sz)})?"):
                 subprocess.run([uv, "pip", "install", "--python", sep_py, pin], capture_output=True, **NOWIN)
                 ok1, e1 = import_check(sep_py, "import audiobox_aesthetics, audio_separator")

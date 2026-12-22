@@ -85,7 +85,7 @@ def song_chord_spec(harm, bass, bar_times, tonic, minor):
         r_, t_, f_ = [(tonic + scale[(d + k) % 7]) % 12 for k in (0, 2, 4)]
         diat.add((r_, "maj" if (t_ - r_) % 12 == 4 else "min"))
     cands = [(r, q) for r in range(12) for q in ("maj", "min")]
-    out, prev, prev_sc = [], None, 0.0
+    out, prev = [], None
     for a, b in bar_times:
         i0, i1 = int(a * SR), int(b * SR)
         if i1 - i0 <= 2048:

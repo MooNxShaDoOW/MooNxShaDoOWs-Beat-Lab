@@ -1517,7 +1517,7 @@ def _producer_take(ev, r, mode):
     elif score >= 6:
         s.append(f"Decent {what} with a couple of things holding it back.")
     elif score >= 4:
-        s.append(f"Usable idea, but it doesn't sound finished yet.")
+        s.append("Usable idea, but it doesn't sound finished yet.")
     else:
         s.append(f"I wouldn't use this {what} as it is.")
     good = [w for w in ev["works"] if not w.startswith("hook ")][:2]

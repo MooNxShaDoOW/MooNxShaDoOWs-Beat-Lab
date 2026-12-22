@@ -245,7 +245,6 @@ def _style_bpm(genre, tags) -> float:
 
 REMIX_STRENGTH = {"swap": 0.9, "restyle": 0.8}   # how closely remixes follow the original song (0-1)
 LINK_STRENGTH = 0.6   # 'like <link>': very similar - full original backing as the guide, its tempo + key (0.72 = lock notes)
-MODE2B_LOCK_TAGS = "signature intro hook, exact melody and chord progression, tight vocal-synced groove"
 
 
 # ---------- the rest of the studio lives in studio_parts/ (one shared namespace, loaded in order) ----------

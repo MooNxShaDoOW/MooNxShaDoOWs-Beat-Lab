@@ -22,8 +22,10 @@ a tempo and key, "Hook early", "Best quality". 11 genres: drill, trap, phonk, ra
 <tr><td><b>Remix a song</b> <em class="b-exp">Experimental</em></td><td>The singer's vocal stays; the studio plays a new genre on the song's own tempo, chords and structure.
 Up to 3 genres in one go.</td></tr>
 <tr><td><b>Swap instruments</b> <em class="b-exp">Experimental</em></td><td>The song's drums and vocal stay; the instruments you pick replay its chords and melody.</td></tr>
-<tr><td><b>Change my last beat</b></td><td>Another take, Make it better, or darker / brighter / more bass / bigger hooks / emptier verses /
-louder / quieter. With more than one beat you choose which. The original is always kept.</td></tr>
+<tr><td><b>Change my last beat</b></td><td>Another take, Make it better, or darker / brighter / more bass / less bass / bigger hooks /
+emptier verses / punchier drums / wider / louder / quieter - pick several, and for each one <b>how much</b> (A little, Normal, A lot).
+With more than one beat you choose which; the wand on any library beat → <b>More control</b> opens the same panel for that beat.
+<b>Open in the Mixer</b> is one click away for volumes, instruments or a new melody. The original is always kept.</td></tr>
 <tr><td><b>Check a song</b></td><td>The team reviews your last beat, or researches a YouTube song (genre, tempo, key, structure).</td></tr>
 </table>`],
 
@@ -32,6 +34,11 @@ louder / quieter. With more than one beat you choose which. The original is alwa
 what you picked. Your recent beats are remembered, so the next one uses a different shape, kit and progression.</li>
 <li><b>The composer writes</b> chords, a melody motif, counter-melody, bass / 808 and drums - every 4 bars something changes.</li>
 <li><b>Real instruments play it</b>: free CC0 sample libraries (Versilian, Karoryfer) and the studio's own synths.
+The team's <b>Session Player</b> plays every part the way musicians play that instrument in that genre: strings and winds legato
+(winds breathe), guitar chords strummed and its lines fretted with hammer-ons, keys rolled and touched lightly, the g-funk whistle gliding;
+drill, trap and pop on the grid, boom bap, lo-fi, r&b and g-funk laid back behind it; each genre's colour on its instruments.
+His line in the report says how he played the beat. (His knowledge comes from producers' and players' own guides - the sources are
+kept with it in <code>session_player.py</code>.)
 It auditions several drum kits and 808s and keeps the one the team likes best.</li>
 <li><b>The mix and master</b>: each instrument is balanced and EQ'd on its own (never the whole mix), aimed at the genre's
 real records, then mastered to a safe listening level (no louder than -10 LUFS, peaks under -2 dB).</li>
@@ -117,7 +124,10 @@ on one part. It's saved as a new beat (<code>…_mix.mp3</code>) - the original 
 <li><b>Feel</b>: Dark, Bright, Warm, Soft, Hard, Airy - one click filters the list. Search finds any name.</li>
 <li><b>Hover to hear</b>: inside a genre the sound plays a short phrase at that genre's tempo and in its scale.</li>
 <li>A <b>dashed</b> sound is from outside the genre: still one click away, it's just marked as your choice. The studio never picks those
-by itself, so every genre keeps its own identity.</li></ul>
+by itself, so every genre keeps its own identity.</li>
+<li>A few sounds are never the studio's own pick in any genre - the metal-ringing bells (bell, tubular bells, hand chimes), the
+harpsichord and tremolo strings - and the modelled nylon guitar is swapped for the recorded acoustic one. Name them or turn them up
+in the Mixer and they play.</li></ul>
 <h4>My sounds (Mixer)</h4>
 <ul><li><b>Sound editor</b>: start from any sound, move Tone, Attack, Length, Octave, Width, Drive, Room, Vibrato and Level, press
 Listen, then <b>Save as new sound</b>. Only the recipe is saved - small, and it travels in shared settings.</li>
@@ -204,8 +214,10 @@ ar: [
 <tr><td><b>لحن مثل أغنية</b></td><td>الصق رابط يوتيوب: لحن جديد بسرعة الأغنية ومقامها وإحساسها. شغّل <b>اتبعها بالضبط</b> وبيعزف كمان كوردات الأغنية ويمشي على ترتيبها (وين تجي المقاطع والكورس). الميلودي حقها ما ينسخ أبداً.</td></tr>
 <tr><td><b>ريمكس أغنية</b> <em class="b-exp">تجريبي</em></td><td>صوت المغني يبقى؛ والاستوديو يعزف نوع جديد على سرعة الأغنية وكوردها وتركيبتها. لين 3 أنواع مرة وحدة.</td></tr>
 <tr><td><b>تبديل الآلات</b> <em class="b-exp">تجريبي</em></td><td>درامز الأغنية وصوتها يبقون؛ والآلات اللي تختارها تعيد عزف الكورد والميلودي.</td></tr>
-<tr><td><b>عدّل آخر لحن</b></td><td>نسخة ثانية، خلّه أحسن، أو أغمق / أفتح / باس أكثر / كورس أقوى / فيرس أفضى / أعلى / أوطى.
-إذا عندك أكثر من لحن تختار أي واحد. الأصلي يبقى دايماً.</td></tr>
+<tr><td><b>عدّل آخر لحن</b></td><td>نسخة ثانية، خلّه أحسن، أو أغمق / أفتح / باس أكثر / باس أقل / كورس أقوى / فيرس أفضى /
+درامز أقوى / أعرض / أعلى / أوطى - اختر أكثر من وحدة، ولكل وحدة <b>كم</b> (شوي، عادي، كثير).
+إذا عندك أكثر من لحن تختار أي واحد؛ والعصا على أي لحن في المكتبة ← <b>تحكم أكثر</b> تفتح نفس اللوحة لذاك اللحن.
+<b>افتحه في المكسر</b> على بعد ضغطة للأصوات والآلات وميلودي جديد. الأصلي يبقى دايماً.</td></tr>
 <tr><td><b>افحص</b></td><td>الفريق يقيّم آخر لحن لك، أو يبحث عن أغنية من يوتيوب (نوعها، سرعتها، مقامها، تركيبتها).</td></tr>
 </table>`],
 
@@ -214,6 +226,10 @@ ar: [
 الاستوديو يتذكر ألحانك الأخيرة، فاللحن الجاي ياخذ شكل وكيت وتسلسل مختلف.</li>
 <li><b>الملحّن يكتب</b> الكورد، وموتيف الميلودي، والكاونتر ميلودي، والباس / 808، والدرامز - كل 4 بارات يتغير شي.</li>
 <li><b>آلات حقيقية تعزفه</b>: مكتبات سامبل مجانية CC0 (Versilian و Karoryfer) وسنثات الاستوديو نفسه.
+<b>العازف</b> في الفريق يعزف كل جزء مثل ما يعزفه الموسيقيين بهالآلة في هالنوع: الوتريات والنفخ متصلة (والنفخ يتنفس)، كوردات الجيتار
+بالريشة ونغماته على الدساتين مع الهامر-أون، الكيبورد متدحرج ولمسته خفيفة، وصفّارة الـg-funk تنزلق؛ الدريل والتراب والبوب على الشبكة،
+والبوم باب واللوفاي والآر أند بي والـg-funk متأخرة شوي ورا الإيقاع؛ ولكل نوع لونه على آلاته. سطره في التقرير يقول كيف عزف اللحن.
+(معرفته من أدلة المنتجين والعازفين أنفسهم - مصادرها محفوظة معها في <code>session_player.py</code>.)
 يجرب كذا كيت درامز و808 ويختار اللي يعجب الفريق أكثر.</li>
 <li><b>المكس والماستر</b>: كل آلة تنضبط وتتعدل لحالها (ما يلمس المكس كامل)، على مستوى تسجيلات النوع الحقيقية،
 وبعدين ماستر على مستوى استماع آمن (ما يتعدى -10 LUFS، والقمم تحت -2 dB).</li>
@@ -296,7 +312,9 @@ ar: [
 <li><b>الإحساس</b>: غامق، فاتح، دافي، ناعم، قوي، هوائي - ضغطة وحدة تفلتر القائمة. والبحث يلقى أي اسم.</li>
 <li><b>مرّر عشان تسمع</b>: داخل نوع معيّن الصوت يعزف جملة قصيرة على سرعة النوع وسلّمه.</li>
 <li>الصوت اللي إطاره <b>متقطع</b> من برا النوع: لسا بضغطة وحدة، بس معلّم إنه اختيارك. الاستوديو ما يختاره من نفسه، عشان كل نوع
-يحافظ على هويته.</li></ul>
+يحافظ على هويته.</li>
+<li>فيه أصوات الاستوديو ما يختارها من نفسه في أي نوع - الأجراس اللي ترن مثل المعدن (الجرس، الأجراس الأنبوبية، أجراس اليد)،
+والهاربسيكورد، والوتريات المرتعشة - والجيتار النايلون المصنوع بالكود ينبدل بالجيتار الأكوستك المسجّل. سمّها أو ارفعها في المكسر وتعزف.</li></ul>
 <h4>أصواتي (المكسر)</h4>
 <ul><li><b>محرر الصوت</b>: ابدأ من أي صوت، حرّك اللون، الهجمة، الطول، الأوكتاف، العرض، التشويش، الصدى، الاهتزاز والمستوى، اضغط
 اسمع، وبعدين <b>احفظه كصوت جديد</b>. ينحفظ بس الوصفة - صغيرة، وتنتقل مع الإعدادات اللي تشاركها.</li>

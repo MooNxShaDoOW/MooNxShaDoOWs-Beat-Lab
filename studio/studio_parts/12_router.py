@@ -111,8 +111,6 @@ def _route_flex(m: str) -> dict:
         return {"mode": "again", "args": {"genre": genres[0]}, "notes": [f"the last request again, as {genres[0]}"]}
     if not links and not genres and re.search(r"^\W*(remix|redo|restyle) (it|that|this)( again| one more time)?\W*$", low):
         return {"mode": "again", "args": {}, "notes": ["repeating your last request with a fresh take"]}
-    if False:
-        return {"mode": "again", "args": {"genre": genres[0]}, "notes": [f"the last request again, as {genres[0]}"]}
     known = _known_song_link(m)
     note = ""
     if known:   # 'remix <song> again make it rage': a song the studio already worked on, named without its link

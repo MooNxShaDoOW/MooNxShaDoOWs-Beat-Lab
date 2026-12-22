@@ -297,7 +297,6 @@ def layer_drums(lib: Library, drums_w: str, bpm: float, genre: str, variant: dic
         bb[:len(snare_s)] += 0.7 * snare_s
         bb[:len(clap_s)] += 0.6 * clap_s
         snare_s = bb / (np.abs(bb).max() + 1e-9)
-    hop = 256
     kicks, _ = _onsets(m, sr, 0, 150, 0.45 * beat, 3.5)
     snares, _ = _onsets(m, sr, 1500, 5000, 1.6 * beat, 3.5)
     def lowness(i):   # share of the hit's energy below 150 Hz (kick ~0.8+, snare ~0.1-0.4)

@@ -145,65 +145,11 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
                 _warn(f"composed swap failed ({str(e)[-100:]})")
         if new is None:   # "ace out": no AI engine to fall back on - say so instead
             raise RuntimeError("the composer couldn't play this remix - " + ("; ".join(_WARNINGS[-2:]) or "unknown reason"))
-        if False:   # the retired AI engine's COMPLETE mode (kept for reference - never runs)
-            # COMPLETE mode (ACE-Step 1.5 base): build new instruments AROUND the real vocals, in their timing.
-            method = "complete"
-            src = os.path.join(work_dir, "complete_src.wav")
-            if mode == "swap":
-                # vocals + the ORIGINAL drums: the real groove stays, everything else is replaced
-                inputs, fc = [orig["vocals"], orig["drums"]], "[0:a][1:a]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.0[out]"
-                tracks = _tracks_for(style_text, with_drums=False)
-                keep_orig_drums = True
-            else:
-                inputs, fc = [orig["vocals"]], "[0:a]loudnorm=I=-14:TP=-1.0[out]"
-                tracks = _tracks_for(style_text, with_drums=True)
-            cmd = [FFMPEG, "-y"]
-            for p in inputs:
-                cmd += ["-t", str(full_dur), "-i", p]
-            subprocess.run(cmd + ["-filter_complex", fc, "-map", "[out]", src], check=True, capture_output=True, text=True)
-            feel_ = _tempo_feel(style_text, bpm_int)
-            caption = (f"{_style_caption('', style_text)}, locked to the vocal rhythm and phrasing, "
-                       + (feel_ if feel_ else f"steady {bpm_int} bpm groove"))
-            with GPU_LOCK:
-                torch.cuda.empty_cache()
-                seed_val = _complete_checked(gen_raw_wav, seed_val, src, tracks, caption, bpm_int, key_str, full_dur)
-                _tone_fix(gen_raw_wav)
-                new = _split_6stems_or_4stems(gen_raw_wav, os.path.join(work_dir, "new_stems"))
-            method_line = f"method: complete ({', '.join(tracks)} built around the {'vocals + original drums' if keep_orig_drums else 'vocals'})"
-        elif False:
-            # COVER mode (retired AI engine - kept for reference, never runs): follow the structure of the original backing.
-            method = "cover"
-            guide = os.path.join(work_dir, "guide.wav")
-            fc = "[0:a]volume=0.80[o];[1:a]lowpass=f=220,volume=0.80[b];[2:a]volume=0.85[d];[o][b][d]amix=inputs=3:normalize=0,loudnorm=I=-14:TP=-1.0[out]"
-            cmd = [FFMPEG, "-y"]
-            for p in (orig["harmony_all"], orig["bass"], orig["drums"]):
-                cmd += ["-t", str(full_dur), "-i", p]
-            subprocess.run(cmd + ["-filter_complex", fc, "-map", "[out]", guide], check=True, capture_output=True, text=True)
-            lock_tags = ("same groove and drum pattern as the original, exact chord progression and melody, tight vocal-synced pocket"
-                         if mode == "swap" else MODE2B_LOCK_TAGS + ", same tempo and song structure as the original")
-            feel_ = _tempo_feel(style_text, bpm_int)
-            full_prompt = (f"{bpm_int} bpm, {key_str}, {_style_caption('', style_text)}, {lock_tags}"
-                           + (f", {feel_}" if feel_ else "") + ", studio instrumental")
-            with GPU_LOCK:
-                torch.cuda.empty_cache()
-                seed_val = _generate_checked(gen_raw_wav, seed_val, task="audio2audio", audio_duration=float(full_dur),
-                                             prompt=full_prompt, ref_audio_input=guide, ref_audio_strength=strength)
-                _tone_fix(gen_raw_wav)
-                new = _split_6stems_or_4stems(gen_raw_wav, os.path.join(work_dir, "new_stems"))
-            keep_orig_drums = (mode == "swap")
-            method_line = (f"method: cover - rebuilt following the original backing (strength {strength})"
-                           + (", original drums kept" if keep_orig_drums else "") if force_cover else
-                           f"method: cover (strength {strength}); install add_complete_mode.bat for vocal-locked remixes")
 
         default_name = f"{_name_part(title, 'Song', 32)}_{_guess_genre(style_tags if isinstance(style_tags, str) else ' '.join(map(str, style_tags))) or 'New'}_Remix"
         safe_out = (re.sub(r"[^a-zA-Z0-9_-]+", "_", re.sub(r"(?i)\.mp3$", "", str(output_name or ""))).strip("_") or default_name) + name_suffix
         final_mp3 = _unique_path(os.path.join(BEATS_DIR, f"{safe_out}.mp3"))
         stems_folder = _stems_dir_for(os.path.splitext(os.path.basename(final_mp3))[0])
-        if method == "cover":
-            try:
-                _align_stems_to_reference(y_drm, sr, new)
-            except Exception as e:
-                _warn(f"beat alignment skipped ({str(e)[-80:]})")
         drums_src = orig["drums"] if keep_orig_drums else new["drums"]
         _gv_keep = _REMIX_STAGE.get("groove")
         _cp_keep = _REMIX_STAGE.get("composed") if method == "composed" else None

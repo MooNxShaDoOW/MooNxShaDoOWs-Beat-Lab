@@ -124,29 +124,6 @@ def _resolve_song(song_query_or_file) -> tuple[str, str]:
         raise ValueError("give the YouTube link, '<Artist> - <Song>', or a local file. Generic text like 'Official Audio' alone is not a song. DO NOT RETRY: pass the user's YouTube link exactly as they wrote it, or ask them for it.")
     return _download_yt_audio(q, trim_intro=False)   # remixes keep the full song, intro included
 
-def _align_stems_to_reference(y_ref_drums, sr, new_stems: dict):
-    """Shift the new drums/bass/melody so their beats land on the original drum beats."""
-    _, orig_beats = librosa.beat.beat_track(y=y_ref_drums, sr=sr, trim=False)
-    beat_times = librosa.frames_to_time(orig_beats, sr=sr)
-    y_nd, sr_nd = librosa.load(new_stems["drums"], sr=22050, duration=30.0)
-    _, n_beats = librosa.beat.beat_track(y=y_nd, sr=sr_nd, trim=False)
-    n_times = librosa.frames_to_time(n_beats, sr=sr_nd)
-    if len(beat_times) <= 2 or len(n_times) <= 2:
-        return
-    diffs = [float(n_times[min(len(n_times) - 1, np.argmin(np.abs(n_times - bt)))] - bt) for bt in beat_times[:16]]
-    med_shift = float(np.median(diffs))
-    if not (0.008 < abs(med_shift) < 0.18):
-        return
-    for sk in ("drums", "bass", "harmony_all"):
-        sp = new_stems[sk]
-        aligned_sp = sp + "_aligned.wav"
-        if med_shift > 0:
-            subprocess.run([FFMPEG, "-y", "-ss", f"{med_shift:.4f}", "-i", sp, aligned_sp], check=True, capture_output=True)
-        else:
-            pad_ms = int(abs(med_shift) * 1000)
-            subprocess.run([FFMPEG, "-y", "-i", sp, "-af", f"adelay={pad_ms}|{pad_ms}", aligned_sp], check=True, capture_output=True)
-        if os.path.exists(aligned_sp):
-            shutil.move(aligned_sp, sp)
 
 def _cached_split(audio_path: str) -> dict:
     """Demucs stems of a source song, cached per file (size + mtime) so extra takes and re-runs skip the split."""
@@ -169,7 +146,6 @@ def _cached_split(audio_path: str) -> dict:
         shutil.rmtree(tmp, ignore_errors=True)
 
 VOX_BLEED_ALPHA = 0.35   # how hard the leftover-music cleanup pushes (0 = off); higher = cleaner but thinner vocal
-VOX_BLEED_FLOOR = 0.2    # never turn a vocal bin down by more than this (keeps breaths and consonants)
 VOX_ALPHAS = ((0.2, 0.2), (0.35, 0.2), (0.6, 0.2), (1.0, 0.15), (1.6, 0.1), (2.5, 0.06))   # (strength, floor), gentle -> firm
 VOX_LEAK_TARGET = -40.0  # dB of music left where nobody sings: clean enough, stop there
 VOX_KEEP_DB = 1.0        # the singing itself may lose at most this much level
