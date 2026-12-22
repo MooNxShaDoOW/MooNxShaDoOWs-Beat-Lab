@@ -86,7 +86,9 @@ class FollowHooksLiftV10(unittest.TestCase):
     """22 Dec: a beat following a song's layout keeps the song's hook places (his choice) and its hooks lift."""
     def test_follow_hooks_pass_the_check(self):
         import trackcheck as T
-        r = {"hooks": [8, 40], "duration": 144.0, "fade_db": 10, "steadiness": 0.5, "bpm": 120}
+        r = {"hooks": [8, 40], "duration": 144.0, "fade_db": 10, "steadiness": 0.5, "bpm": 120, "kbps": 320, "name": "x.mp3",
+             "dropouts": 0, "lufs": -11.0, "true_peak": -2.5, "bass_share": 0.55, "high_share": 0.03, "width": 0.25,
+             "phase": 0.9, "vocal_lock": None, "hook_lift_db": 2.0, "clicks": 0}
         base = dict(r)
         self.assertIn("WARN", [l for l, t in T._verdicts(base) if "hooks at" in t])
         r["follow_hooks"] = True
