@@ -87,7 +87,12 @@ def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm
         for x_ in [f"{k_} {v_ if v_ == 'muted' else ('%+g dB' % v_)}" for k_, v_ in mx_.items()] + [str(v_) for v_ in uc_.values()]:
             if x_ not in why_:
                 why_.append(x_)
-        step("Your Mixer", "the team judged these as your choice, not a fault: " + ", ".join(why_[:10]))
+        if "your Mixer settings were left out" in (ref_note or ""):   # 22 Dec (MooNxShaDoOW: "mixer gets ignored in beat like")
+            why_ = [x_.replace("your instruments", "the song's instruments") for x_ in why_]
+            step("The linked song (your Mixer is left out)", "the team judged these as the song's own choices, not faults: "
+                 + ", ".join(why_[:10]))
+        else:
+            step("Your Mixer", "the team judged these as your choice, not a fault: " + ", ".join(why_[:10]))
     if len(cands) > 1:
         sc_ = ", ".join(f"#{i_ + 1} {c_['score']:.3f}" if c_.get("score") is not None else f"#{i_ + 1} -" for i_, c_ in enumerate(cands))
     kit_ = str((best.get("var") or {}).get("label") or var.get("label") or "-").replace("(variants rotate each beat)", "").strip()
@@ -403,6 +408,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             try:   # what the user set on purpose in the Mixer is judged as his choice, not a fault
                 _cr._STATE["user_choices"] = _comp.user_choices(S)
                 _cr._STATE["outside"] = [_pretty(x) for x in _comp.outside_instruments(S)]   # the drift note (19 Dec)
+                _cr._STATE["outside_who"] = "the song's" if like else "your"   # a beat like a song: the song chose them
                 import my_sounds as ms_                                       # + his own drums / 808 (20 Dec)
                 nm_ = ms_.names(os.path.join(STUDIO_DIR, "samples"))
                 _cr._STATE["outside"] += [f"{nm_.get(i_, i_)} ({ms_.PART_NAMES.get(p_, p_)})"

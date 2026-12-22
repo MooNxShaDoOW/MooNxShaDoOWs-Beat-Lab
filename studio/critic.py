@@ -937,10 +937,11 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             outs_ = (_STATE.get("outside") or []) if mode == "beat" else []
             if outs_:   # 19 Dec: his sounds from outside the genre - where do they take the beat? (never a mark-down)
                 lean_ = top[0][0] if rank != 1 else want
+                who_ = _STATE.get("outside_who") or "your"   # 22 Dec: a beat like a song - the song chose them
                 if lean_ == want:
-                    drift_ = f"your instruments from outside {want} ({', '.join(outs_)}): it still sounds like {want}"
+                    drift_ = f"{who_} instruments from outside {want} ({', '.join(outs_)}): it still sounds like {want}"
                 else:
-                    drift_ = (f"your instruments ({', '.join(outs_)}) move this beat away from {want}: it now leans toward "
+                    drift_ = (f"{who_} instruments ({', '.join(outs_)}) move this beat away from {want}: it now leans toward "
                               f"{lean_} ({want} {g[want] * 100:.0f}% vs {lean_} {g[lean_] * 100:.0f}%)")
                 lines.append(drift_)
                 _STATE["drift"] = drift_
@@ -1194,7 +1195,7 @@ def _panel(ev, r, mode, name):
     if close_ref:
         n.append(("+", "sounds like the song you linked", 1.0))
     if mode == "beat" and _STATE.get("drift"):   # his outside-the-genre sounds: said plainly, never counted
-        n.append(("+", _STATE["drift"] + " - your choice", 0.0))
+        n.append(("+", _STATE["drift"] + (" - the song's choice" if _STATE.get("outside_who") == "the song's" else " - your choice"), 0.0))
     elif genre_ok:
         n.append(("+", "clearly sits in the asked genre", 1.0))
     if "vibe" in tags:
