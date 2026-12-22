@@ -1832,6 +1832,22 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     for p_ in SOUND_PARTS:                                                    # his per-instrument sound (more specific wins)
         if any(F_.get(k_ + "_" + p_) for k_ in ("tone", "touch", "notes")):
             apply_part_sound(S.design, p_, F_.get("tone_" + p_), F_.get("touch_" + p_), F_.get("notes_" + p_))
+    ply_ = (LK_ or {}).get("play") or {}
+    if ply_:   # 22 Dec (MooNxShaDoOW: "piano not similar" - Still D.R.E. plays short repeated chords, ours held one for 2.5 s):
+        # HOW the song's instrument is played - how often, how short, how high, how bright (never which notes)
+        if ply_.get("style") in CHORD_STYLES and not (_held(S.inst.get("chords")) and ply_["style"] != "held"):
+            S.design["chords"] = ply_["style"]
+            if ply_.get("short") and ply_["style"] in ("pulse", "stabs"):
+                S.design["short"] = float(ply_["short"])
+            if ply_["style"] == "pulse":
+                want_n = float(ply_.get("per_bar") or 8) * float(ply_.get("bpm") or S.bpm) / S.bpm
+                S.design["pulse_n"] = min((2, 4, 8, 16), key=lambda n_: abs(math.log2(n_ / max(0.5, want_n))))
+        if ply_.get("oct") is not None:
+            S.design.setdefault("oct", {})["chords"] = int(ply_["oct"])
+        if ply_.get("bright"):
+            S.design["tone"] = dict(S.design.get("tone") or {}, chords="open", lead="open")
+    if LK_ and LK_.get("piano") in avail:                                     # takes try another piano too: the closest wins
+        S.inst = {k_: (LK_["piano"] if v_ == "piano" else v_) for k_, v_ in S.inst.items()}
     if F_.get("space"):
         S.design["space"] = {"dry": 0.6, "normal": 1.0, "big": 1.3}[F_["space"]]
     if F_.get("width"):
@@ -2029,9 +2045,10 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                 co_ = (getattr(S, "design", None) or {}).get("oct", {}).get("chords", 0) if not plan else 0
                 v = [x + co_ for x in v]
                 if cst_ == "pulse":                                           # 8th pulses
-                    for k in range(chord_len * 2):
+                    pn_ = int((getattr(S, "design", None) or {}).get("pulse_n") or 2)   # hits per bar (a song's own rate: 'like' beats)
+                    for k in range(chord_len * pn_):
                         for n_ in v:
-                            S.notes["chords"].append((t0 + k * S.bar_s / 2, n_, S.bar_s / 2 * 0.95, sec_vel * (1.0 if k % 2 == 0 else 0.8)))
+                            S.notes["chords"].append((t0 + k * S.bar_s / pn_, n_, S.bar_s / pn_ * 0.95 * S.design.get("short", 1.0), sec_vel * (1.0 if k % 2 == 0 else 0.8)))
                 elif cst_ == "stabs":                                         # short stabs: 1, the 'and' of 2, (the 4)
                     for k in range(chord_len):
                         for off_, vv_ in ((0.0, 1.0), (0.375, 0.85), (0.75, 0.7)):
@@ -2594,7 +2611,7 @@ def player_art(S, F, rh):
                 if getattr(S, "v5", False) and inst in SLIDERS and prev is not None and part in ("lead", "counter") \
                         and 1 <= abs(prev[1] - m) <= 2 and t - prev[0] <= beat + 0.05 and "glide" not in a and rh.random() < 0.4:
                     a["glide"] = (prev[1] - m, 80)                            # oud / qanun / ney / duduk slide into the note
-                if fam == "keys" and pedal_:
+                if fam == "keys" and pedal_ and not ((getattr(S, "design", None) or {}).get("short") and part in ("chords", "lead")):   # (short stabs: no pedal)
                     up_ = next((c_ for c_ in pedal_ if c_ > t + d * 0.98 + 0.02), None)   # the pedal lifts as the harmony moves
                     if up_ is not None:
                         a["cut"] = min(a.get("cut", 9e9), up_ + 0.03 - t)

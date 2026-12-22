@@ -308,7 +308,8 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         round1_ = random.sample(["sparse", "light", "medium", "full"], 4) if song_emb_ is not None and lk0_ is not None else []
         for i in range(max(1, int(n_aud))):
             _stop_point()
-            fol_i = dict(follow, like=dict(lk0_, density=round1_[i % 4])) if round1_ else follow   # each take another fullness
+            fol_i = dict(follow, like=dict(lk0_, density=round1_[i % 4],                     # each take another fullness,
+                                           **({"piano": "grand_piano"} if i % 2 and lk0_.get("solo") else {}))) if round1_ else follow   # half on the grand
             if project:
                 S, seed_ = project["S"], project["S"].seed
             elif i == 0 and early_ is not None:
@@ -811,6 +812,18 @@ def generate_Instrumental_Track(
                             like_d["curve"] = [float(v_) for v_ in cv_]
                     except Exception as e:
                         _warn(f"the song's own mix balance couldn't be measured ({str(e)[-60:]}) - the genre's was used")
+                try:   # how the song's instrument is PLAYED: how often, how short, how high, how bright (never its notes)
+                    lo_, hi_ = (_comp.GENRES.get(comp_g) or {}).get("chord_reg") or (50, 70)
+                    ply_ = _rc.playing_style(_cached_split(song_src_)["harmony_all"], float(a_["bpm"]), (lo_ + hi_) / 2) if _rc is not None else {}
+                    if ply_:
+                        like_d["play"] = ply_
+                        ref_note += ("\nplayed the way the song plays it: " + {"pulse": "steady repeated chords", "stabs": "chord stabs",
+                                     "held": "held chords"}[ply_["style"]] + f" ({ply_['per_bar']:g} hits a bar, "
+                                     + ("short" if ply_.get("short", 1.0) < 0.7 else "ringing")
+                                     + (f", around note {_comp.NAMES[ply_['mid'] % 12]}{ply_['mid'] // 12 - 1}" if ply_.get("mid") else "")
+                                     + f", {'bright' if ply_.get('bright') else 'warm'}: fall {ply_.get('drop_db', 0):g} dB, top {ply_['bright_db']:g} dB)")
+                except Exception as e:
+                    _warn(f"how the song's instrument is played couldn't be measured ({str(e)[-60:]})")
                 follow_ = dict(follow_ or {}, like=like_d)
                 ref_note += ("\nleft out, so it stays close to the song: the genre's own add-ons (vocal chops, DJ scratches, extra "
                              "percussion) and voice-like leads (talk box, choir)" + (f" - kept: {', '.join(ex_)}" if ex_ else ""))

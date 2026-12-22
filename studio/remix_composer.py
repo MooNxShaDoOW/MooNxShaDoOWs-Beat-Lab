@@ -586,6 +586,79 @@ def song_blueprint(orig, song_bpm, key_str):
     return out
 
 
+def playing_style(harm_path, bpm, chord_mid=60):
+    """HOW the linked song's main instrument is played (22 Dec, MooNxShaDoOW: "piano not similar"): how many times a bar it
+    is struck, how short, how high and how bright - general playing habits only, never which notes or their rhythm pattern.
+    -> {"style": pulse | stabs | held, "per_bar", "short" (0.35-1), "oct" (-12 / 0 / 12), "bright", "bpm"} or {}."""
+    x = _mono(harm_path)
+    if len(x) < SR * 20:
+        return {}
+    N, H = 2048, 512
+    k = (len(x) - N) // H + 1
+    fr = np.fft.rfftfreq(N, 1 / SR)
+    band = (fr >= 200) & (fr <= 6000)
+    win = np.hanning(N).astype(np.float32)
+    flux, lev, prev = np.zeros(k), np.zeros(k), None
+    low_, high_, spec = 0.0, 0.0, np.zeros(len(fr))
+    for i in range(k):
+        F = np.abs(np.fft.rfft(x[i * H:i * H + N] * win))
+        spec += F ** 2
+        m_ = np.log1p(30.0 * F[band] / N * 4)
+        lev[i] = np.sqrt((F[band] ** 2).sum()) + 1e-9
+        if prev is not None:
+            flux[i] = np.maximum(m_ - prev, 0.0).sum()
+        prev = m_
+    dt = H / SR
+    top = float(np.percentile(lev, 90))
+    # an attack: a local peak of the flux, clearly above its surroundings and not tiny against the song's strong ones
+    w = int(0.12 / dt)
+    loc = np.convolve(flux, np.ones(4 * w + 1) / (4 * w + 1), mode="same")
+    strong = float(np.percentile(flux, 98))
+    att = [i for i in range(1, k - 1) if flux[i] >= flux[max(0, i - w):i + w + 1].max() and flux[i] > 1.5 * loc[i] + 0.15 * strong
+           and lev[i:i + 8].max() > 1.25 * lev[max(0, i - 6):max(1, i - 1)].min()]   # the level really rises (a key let go is no attack)
+    bar = 240.0 / float(bpm)
+    cnt = {}
+    for i in att:
+        cnt[int(i * dt // bar)] = cnt.get(int(i * dt // bar), 0) + 1
+    nb = int(k * dt // bar)
+    act = [b for b in range(nb) if np.mean(lev[int(b * bar / dt):int((b + 1) * bar / dt)]) > 0.2 * top]
+    if len(act) < 6:
+        return {}
+    per = float(np.median([cnt.get(b, 0) for b in act]))
+    out = {"per_bar": per, "bpm": round(float(bpm), 2), "style": "pulse" if per >= 5.5 else "stabs" if per >= 2.5 else "held"}
+    # how short: how far the sound has fallen just before the next attack (rings on: ~0-4 dB, cut short: 10+ dB)
+    drops = []
+    for a, b in zip(att, att[1:]):
+        if 0.1 < (b - a) * dt < bar:
+            pk = lev[a:min(b, a + w)].max()
+            drops.append(20 * np.log10(pk / (lev[max(a, b - 4):max(a + 1, b - 1)].min() + 1e-9)))
+    if drops:
+        out["drop_db"] = round(min(40.0, float(np.median(drops))), 1)
+        out["short"] = round(float(np.interp(out["drop_db"], (3.0, 6.0, 12.0), (1.0, 0.65, 0.42))), 2)
+    # how high: the notes' own pitch (each candidate scored by its first harmonics), against where the studio plays chords
+    fr2 = np.fft.rfftfreq(16384, 1 / SR)
+    wn2 = np.hanning(16384)
+    sal = np.zeros(128)
+    for i in range(0, len(x) - 16384, SR):
+        F = np.abs(np.fft.rfft(x[i:i + 16384] * wn2))
+        for m in range(45, 97):
+            f0 = 440.0 * 2 ** ((m - 69) / 12)
+            pk = lambda f: F[max(0, int(f * 0.985 / fr2[1])):int(f * 1.015 / fr2[1]) + 2].max()
+            sub = max(pk(f0 / 2), pk(f0 / 3)) if f0 > 110 else 0.0
+            s_ = pk(f0) + 0.5 * pk(2 * f0) + 0.33 * pk(3 * f0)
+            if pk(f0) > 1.0 * sub:                                            # (a harmonic of a lower note doesn't count)
+                sal[m] += max(0.0, s_) ** 2
+    if sal.sum() > 0:
+        c_ = np.cumsum(sal) / sal.sum()
+        mid = int(np.searchsorted(c_, 0.5))
+        out["mid"] = mid
+        out["oct"] = min((-12, 0, 12), key=lambda o: abs(chord_mid + o - mid))
+    e_ = lambda a, b: float(spec[(fr >= a) & (fr < b)].sum()) + 1e-12
+    out["bright_db"] = round(float(10 * np.log10(e_(2000, 8000) / e_(200, 2000))), 1)
+    out["bright"] = bool(out["bright_db"] > -22.0)
+    return out
+
+
 def pick_tempo(song_bpm, genre):
     """The song's tempo, or half / double of it - whichever is nearest the genre's tempo range."""
     lo, hi = GD.dna(genre)["bpm"]

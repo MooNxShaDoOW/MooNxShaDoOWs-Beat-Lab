@@ -270,5 +270,62 @@ class LikeASongSearch(unittest.TestCase):
         self.assertEqual((a.inst, a.notes, a.drums, a.like_aim), (b.inst, b.notes, b.drums, b.like_aim))
 
 
+@unittest.skipIf(S is None, "studio not importable here")
+class PlayedLikeTheSong(unittest.TestCase):
+    """22 Dec (MooNxShaDoOW: "check piano not similar"): short repeated chords, not one held for 2.5 s."""
+    @staticmethod
+    def song(per, dfrac, mids, bars=16, bpm=94, pad=0.0):
+        import numpy as np
+        sr, bar = 44100, 240.0 / bpm
+        x = np.zeros(int(bars * bar * sr) + 3 * sr)
+        for b in range(bars):
+            for k in range(per):
+                d = bar / per * dfrac
+                t = np.arange(int((d + 0.05) * sr)) / sr
+                for m in mids:
+                    f = 440 * 2 ** ((m - 69) / 12)
+                    y = sum(np.sin(2 * np.pi * f * h * t) * np.exp(-t * (1 + 0.4 * h) / 2) / h for h in range(1, 12))
+                    y = y * np.minimum(1, t / 0.004) * np.where(t > d, np.exp(-(t - d) / 0.02), 1)
+                    i = int((b + k / per) * bar * sr)
+                    x[i:i + len(y)] += y
+        t = np.arange(len(x)) / sr
+        x += pad * sum(np.sin(2 * np.pi * 220 * h * t) / h for h in range(1, 5))
+        return (x / np.abs(x).max() * 0.5).astype(np.float32)
+
+    def measure(self, *a, **k):
+        import remix_composer as R
+        x, old = self.song(*a, **k), R._mono
+        R._mono = lambda p, sr_want=44100: x
+        try:
+            return R.playing_style("x", 94, 60)
+        finally:
+            R._mono = old
+
+    def test_measured(self):
+        import json
+        a = self.measure(8, 0.4, (69, 72, 77), pad=0.2)
+        self.assertEqual((a["style"], a["per_bar"], a["oct"], a["bright"]), ("pulse", 8.0, 12, True))
+        self.assertLess(a["short"], 0.6)
+        json.dumps(a)
+        self.assertGreater(self.measure(8, 1.0, (69, 72, 77))["short"], 0.8)
+        b = self.measure(1, 0.98, (53, 57, 60))
+        self.assertEqual((b["style"], b["oct"]), ("held", 0))
+
+    def test_composed_and_not_pedalled(self):
+        import statistics
+        import composer as C
+        import instruments as I
+        play = {"style": "pulse", "per_bar": 8.0, "bpm": 94.0, "short": 0.42, "oct": 12, "bright": True}
+        for sd in range(1, 8):
+            Sg = C.compose("g-funk", 94, "Fm", sd, "piano", None, 150.0, set(I.SPECS) | set(I.SYNTHS), prefs={}, recent=[],
+                           follow={"like": {"solo": True, "extras": [], "play": play}})
+            ch = Sg.notes["chords"]
+            self.assertLess(statistics.median(n[2] for n in ch), 0.2)
+            hits = len({round(n[0] / Sg.bar_s * 8) for n in ch}) / Sg.n_bars
+            self.assertGreater(hits, 7)
+            self.assertEqual(Sg.design["tone"]["chords"], "open")
+            self.assertFalse(any("damp" in a for a in ((getattr(Sg, "art", None) or {}).get("chords") or {}).values()))
+
+
 if __name__ == "__main__":
     unittest.main()
