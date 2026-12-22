@@ -422,6 +422,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 _cr._STATE.pop("user_choices", None)
         _tmark("team listen")
         req = {"genre": g, "prompt_tags": words, "bpm": bpm_t, "key": key_txt, "engine": "studio composer", "seed": best["seed"],
+               "reference_note": ref_note or None,                       # 22 Dec: which song a 'like' beat followed
                "producer_checks": [("OK  " if ok_ else "FIX ") + r_ for ok_, r_ in getattr(S, "checks", [])],
                "producer_drum_moments": list(getattr(S, "moves", [])),
                "sections": [(n_, round(b0_ * S.bar_s, 1), round(nb_ * S.bar_s, 1)) for n_, b0_, nb_ in S.sections]}

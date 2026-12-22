@@ -190,6 +190,23 @@ def _web_genres(title: str, url: str = "") -> tuple:
                 how.append("MusicBrainz")
         except Exception:
             pass
+    # 1b) 22 Dec (MooNxShaDoOW: "Prznt - Rollie" came out lo-fi - MusicBrainz was down (503) and the listening model guessed):
+    # Apple's music catalogue (the iTunes Search API - free, no account) names every released song's genre
+    if not found and artist and track:
+        try:
+            q = _uparse.quote(f"{artist} {track}")
+            res = _web_json(f"https://itunes.apple.com/search?term={q}&entity=song&limit=5")
+            a_l, t_l = artist.lower(), track.lower()
+            for r in res.get("results") or []:
+                if a_l.split()[0] in str(r.get("artistName", "")).lower() and t_l.split()[0] in str(r.get("trackName", "")).lower():
+                    for g in _genres_in_text(str(r.get("primaryGenreName", ""))):
+                        if g not in found:
+                            found.append(g)
+                    if found:
+                        how.append("Apple Music")
+                        break
+        except Exception:
+            pass
     # 2) YouTube's own words (titles/tags like "rage type beat" - weaker, tags are often spammy)
     yt = [g for g in _genres_in_text(yt_text) if g not in found]
     if yt:
@@ -230,7 +247,7 @@ def _detect_genre(title: str, audio_path: str, url: str = "") -> tuple:
             _warn(f"genre detection skipped ({str(e)[-80:]})")
     if web:
         ranks = {k: i for i, (k, _) in enumerate(heard)}
-        strong = "MusicBrainz" in web_src
+        strong = "MusicBrainz" in web_src or "Apple Music" in web_src   # people / labels name these, not a guess
         if heard:
             agreed = [g for g in web if ranks.get(g, 99) < 10]
             if agreed:
