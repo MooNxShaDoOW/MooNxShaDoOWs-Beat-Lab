@@ -321,7 +321,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             # MooNxShaDoOW 16 Dec: 'let the team pick which fits the work' - every audition plays a DIFFERENT kit + 808
             # from the genre's pool, and the critic keeps the combination that sounds best for THIS beat
             var_i = var if i == 0 or lib is None else dict(lib.next_variant(g, pf_), genre=g)
-            takes_.append([S, seed_, var_i, early_["out"] if (i == 0 and early_ is not None) else None])
+            takes_.append([S, seed_, var_i, early_["out"] if (i == 0 and early_ is not None) else (project or {}).get("out")])
         _stop_point()
         def _play_takes(new_):
             todo_ = [t_ for t_ in new_ if t_[3] is None]
@@ -435,7 +435,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                       + (f"_Hook1@{h1}s_Hook2@{h2}s" if n_h_ >= 2 else (f"_Hook1@{h1}s" if n_h_ == 1 else "_NoHook")))
         if project:                                                           # an edit: the original's name + _mix
             final_name = re.sub(r"(_mix(_\d{6})?)+$", "", project["name"]) + "_mix"
-        final_mp3 = _unique_path(os.path.join(BEATS_DIR, f"{final_name}.mp3"))
+        final_mp3 = _unique_path(os.path.join(work if (project or {}).get("master_wav") else BEATS_DIR, f"{final_name}.mp3"))
         final_name = os.path.splitext(os.path.basename(final_mp3))[0]
         desc = _comp.describe(S, best["used"])
         meta_args = _beat_tags(g, _short_key(key_txt), bpm_t, f"composed by the studio: {desc[:150]}")
@@ -472,10 +472,14 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         _ADAPT["hook_secs"] = [(b0_ * S.bar_s, (b0_ + nb_) * S.bar_s) for n_, b0_, nb_ in S.sections if n_.startswith("hook")]
         _ADAPT["genre"], _ADAPT["bpm"] = S.genre, float(S.bpm)   # the master's hook move depends on the genre (smooth ones glide)
         _PRE_STEMS[raw] = best["stems"]
+        if (project or {}).get("master_wav"):
+            _ADAPT["master_wav"] = project["master_wav"]
         _stop_point()
         # his rule may leave one hook or none: no hook processing where there is no hook
         stem_and_master(raw, final_mp3, meta_args, hooks=(h1, h2) if n_h_ >= 1 else None, bpm=bpm_t, tone=tone)
         _tmark("mastering")
+        if (project or {}).get("master_wav"):                                 # Pro export: only the master was wanted
+            return {"master_wav": project["master_wav"], "cut_db": float(_ADAPT.get("master_cut") or 0.0)}
         if KEEP_STEMS:                                                        # the user's setting (off by default)
             try:
                 _STAGE["stems"] = _export_beat_stems(best["stems"], final_mp3)
@@ -2003,7 +2007,7 @@ def mixer_info(beat: str) -> dict:
     for p_ in ("kick", "snare", "hats", "perc", "crash"):
         parts.append({"part": p_, "inst": None, "db": db(U.get(p_, 1.0)), "new": False})
     sec = [(n, round(b0 * S.bar_s), round(nb * S.bar_s)) for n, b0, nb in S.sections]
-    return {"ok": True, "genre": S.genre, "bpm": round(S.bpm), "key": S.key, "sections": sec, "parts": parts,
+    return {"ok": True, "genre": S.genre, "bpm": round(S.bpm), "key": S.key, "sections": sec, "parts": parts, "secs": round(float(S.duration), 1),
             "kit": (pj.get("var") or {}).get("kit"), "808": (pj.get("var") or {}).get("808"),
             "reroll": bool(getattr(S, "replay", None)), "choices": mixer_choices(),
             "own_drums": dict(getattr(S, "own_drums", None) or {}),            # his drum sounds in this beat (20 Dec)
@@ -2132,6 +2136,71 @@ def edit_beat(beat: str, changes: dict) -> str:
     ev_ = res_["ev"]
     return _finish(f"SUCCESS\nengine: the studio's composer + real instruments (no AI audio) - Mixer edit\nbpm: {res_['bpm']}\n"
                    f"musical_key: {res_['key']}\n" + res_["text"] + f"\nverdict: {ev_['verdict']} {ev_.get('score10', '?')}/10\n" + _critique_line(ev_))
+
+
+def pro_export(beat: str, what=None) -> str:
+    """23 Dec (MooNxShaDoOW: "make it in a way that suits our layout and works best for pros"): a beat for FL Studio, Ableton,
+    Logic...: <beats>/Pro Exports/<beat>/ with one 24-bit WAV per instrument, the MIDI, the WAV master and the mix before
+    mastering. The beat is re-played from its saved project - the MP3 is never touched. what: some of stems / midi / master / mix."""
+    import copy as _copy
+    import pro_export as _px
+    name = os.path.splitext(os.path.basename(str(beat)))[0]
+    pj = _load_project(name)
+    if not pj:
+        return _finish("ERROR: this beat was made before the Mixer existed, so its parts can't be exported. Make a new beat and export that one.")
+    want = [w for w in ("stems", "midi", "master", "mix") if w in (what or ("stems", "midi", "master", "mix"))]
+    if not want:
+        return _finish("ERROR: nothing was picked to export.")
+    _STAGE["t_marks"] = [("start", time.time())]
+    S, var = _copy.deepcopy(pj["S"]), dict(pj.get("var") or {})
+    out_dir = os.path.join(BEATS_DIR, "Pro Exports", name)
+    tmp = tempfile.mkdtemp(prefix="pro_export_")
+    try:
+        box = os.path.join(tmp, name)
+        os.makedirs(box)
+        info = _px.info(S, name, _comp)
+        if "midi" in want:
+            info["midi"] = _px.write_midi(S, os.path.join(box, "MIDI"), info, _comp)
+            _tmark("MIDI")
+        if set(want) & {"stems", "mix", "master"}:
+            samples = os.path.join(STUDIO_DIR, "samples")
+            with GPU_LOCK:
+                lib = _slib()
+                if lib is not None:
+                    lib.ensure_built()
+                _mine_words()
+                _stop_point()
+                out = _comp.render(S, samples, lib, var, FFMPEG, stems="stems" in want)
+                _tmark("instruments played")
+                _stop_point()
+                if "stems" in want:
+                    info["stems"] = _px.write_stems(out.pop("parts"), os.path.join(box, "Stems"), info, S, _pretty)
+                    _tmark("stems")
+                if "mix" in want:
+                    _px.wav24(os.path.join(box, f"{info['tag']} - Unmastered mix.wav"), out["mix"] * _px.HEADROOM)
+                    info["mix"] = True
+                if "master" in want:
+                    mw = os.path.join(tmp, "master_src.wav")
+                    r_ = _composed_beat(S.genre, "", None, "", None, float(S.duration), 1, "", False,
+                                        project={"S": S, "var": var, "name": name, "out": out, "master_wav": mw})
+                    if not os.path.isfile(mw):
+                        raise RuntimeError("the WAV master wasn't made")
+                    y_, sr_ = sf.read(mw, dtype="float32", always_2d=True)
+                    _px.wav24(os.path.join(box, f"{info['tag']} - Master.wav"), y_ * 10 ** (r_["cut_db"] / 20.0), sr_)
+                    info["master"] = True
+        _px.write_readme(os.path.join(box, "Read me.txt"), info)
+        _stop_point()
+        os.makedirs(os.path.dirname(out_dir), exist_ok=True)
+        final = out_dir
+        k_ = 2
+        while os.path.exists(final):                                          # an earlier export is never overwritten
+            final, k_ = f"{out_dir} ({k_})", k_ + 1
+        shutil.move(box, final)
+        mb = sum(os.path.getsize(os.path.join(r, f)) for r, _d, fs in os.walk(final) for f in fs) / 1048576
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return _finish(f"SUCCESS\nexported: {name}\nexport_folder: {final}\nexport_has: {', '.join(want)}\n"
+                   f"export_stems: {len(info.get('stems') or [])}\nexport_mb: {mb:.0f}")
 
 
 def _genre_phrase(g: str, root: int, kind: str) -> list:

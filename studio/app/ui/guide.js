@@ -169,6 +169,9 @@ one was missing); editor sounds travel as their recipe and are rebuilt on your f
 ["files", "Your files", `
 <ul><li><b>My Beats</b>: 320 kbps MP3s with your name, title, genre, BPM and key in the tags. Remixes are named <code>Song_Genre_Remix.mp3</code>.</li>
 <li><b>Reports</b>: every beat has a full report (text + Word, in your language) - open it from the Library.</li>
+<li><b>Export for your music program</b>: the export button on a beat (the arrow out of the box), or <b>Export</b> in the Mixer. For FL Studio, Ableton,
+Logic and others: one WAV per instrument, the MIDI notes, the finished beat in WAV and the mix before mastering, in <code>My Beats › Pro Exports</code>.
+Put everything at bar 1 and set the tempo from <code>Read me.txt</code>. Your beat stays as it is.</li>
 <li><b>Stems</b> (Settings, off by default): drums / bass / melody MP3s per beat in <code>My Beats › stems</code>.</li>
 <li><b>Mixer Settings</b>: your saved settings, ready to share.</li>
 <li><b>Uninstall</b> keeps your beats and taste unless you tick them.</li></ul>`],
@@ -359,6 +362,9 @@ ar: [
 ["files", "ملفاتك", `
 <ul><li><b>My Beats</b>: ملفات MP3 بجودة 320 kbps وفيها اسمك والعنوان والنوع والسرعة والمقام. الريمكسات اسمها <code>Song_Genre_Remix.mp3</code>.</li>
 <li><b>التقارير</b>: كل لحن له تقرير كامل (نص + وورد، بلغتك) - افتحه من المكتبة.</li>
+<li><b>التصدير لبرنامج الموسيقى حقك</b>: زر التصدير على اللحن (السهم الطالع من الصندوق)، أو <b>صدّر</b> في المكسر. لـ FL Studio و Ableton و Logic وغيرها:
+ملف WAV لكل آلة، ونوتات MIDI، واللحن الجاهز WAV، والمكس قبل الماسترينق، كلها في <code>My Beats › Pro Exports</code>.
+حط كل شي على أول بار واضبط السرعة من <code>Read me.txt</code>. لحنك يبقى زي ما هو.</li>
 <li><b>الستيمز</b> (من الإعدادات، مقفلة افتراضياً): درامز / باس / ميلودي MP3 لكل لحن في <code>My Beats › stems</code>.</li>
 <li><b>Mixer Settings</b>: إعداداتك المحفوظة، جاهزة للمشاركة.</li>
 <li><b>إلغاء التثبيت</b> يخلي ألحانك وذوقك إلا إذا اخترت تحذفها.</li></ul>`],

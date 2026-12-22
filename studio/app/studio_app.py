@@ -147,6 +147,8 @@ def _kind(text: str) -> str:
     t = text.lower()
     if t.startswith("mixer edit {"):
         return "mixer"
+    if t.startswith("pro export {"):
+        return "export"
     if re.search(r"self ?test|is everything ok|health|doctor", t):
         return "health"
     if re.search(r"\bcheck\b|is it good|which version", t):
@@ -185,6 +187,11 @@ def show_text(text: str) -> str:
             return "Mixer: " + str(pl.get("label") or pl.get("beat") or "")
         except ValueError:
             return "Mixer edit"
+    if str(text).startswith("pro export {"):
+        try:
+            return "Export: " + os.path.splitext(str(json.loads(text[len("pro export "):]).get("beat") or ""))[0]
+        except ValueError:
+            return "Export"
     return text
 
 
@@ -396,7 +403,13 @@ def parse_result(text: str) -> dict:
     ok = t.startswith("SUCCESS") or any(x.get("file") for x in takes)
     # 21 Dec: the studio's warnings ("WARNING (tell the user): ...") never reached the card - now they're shown above it
     warn = [re.sub(r"^WARNING(?: \(tell the user\))?:\s*", "", ln.strip()) for ln in t.splitlines() if ln.strip().startswith("WARNING")]
-    return {"ok": ok, "error": t.startswith("ERROR"), "takes": [x for x in takes if x], "text": t, "warn": warn}
+    out = {"ok": ok, "error": t.startswith("ERROR"), "takes": [x for x in takes if x], "text": t, "warn": warn}
+    m = re.search(r"(?m)^export_folder: (.+)$", t)                            # Pro export: its own small card
+    if ok and m:
+        num = lambda k: int((re.search(rf"(?m)^{k}: (\d+)", t) or [0, 0])[1])
+        out["export"] = {"folder": m.group(1).strip(), "beat": (re.search(r"(?m)^exported: (.+)$", t) or ["", ""])[1].strip(),
+                         "stems": num("export_stems"), "mb": num("export_mb")}
+    return out
 
 
 def _stage_now():
@@ -501,7 +514,7 @@ def _history_add(text, card, secs=None, kind=""):
     h.append({"t": time.strftime("%Y-%m-%d %I:%M %p"), "request": show_text(text),
               "files": [x.get("file") for x in (card or {}).get("takes", []) if x.get("file")],
               "hoq": [x.get("hoq") for x in (card or {}).get("takes", [])],
-              "secs": round(secs) if secs and (any(x.get("file") for x in (card or {}).get("takes", [])) or (kind or "") in ("health", "check")) else None,
+              "secs": round(secs) if secs and (any(x.get("file") for x in (card or {}).get("takes", [])) or (kind or "") in ("health", "check") or (card or {}).get("export")) else None,
               "kind": kind or _kind(text)})
     h = h[-200:]
     try:
@@ -625,7 +638,7 @@ def _list_beats(limit=300) -> list:
         for h_ in json.load(open(HISTORY_FILE, encoding="utf-8")) if os.path.exists(HISTORY_FILE) else []:
             k_ = str(h_.get("kind") or "")
             rq_ = str(h_.get("request") or "")
-            if " x" in k_ or k_ in ("check", "health", "mixer") or rq_.startswith("Mixer:") or re.match(
+            if " x" in k_ or k_ in ("check", "health", "mixer", "export") or rq_.startswith("Mixer:") or re.match(
                     r"(?i)\s*(another|again|one more|redo|re-?do|make it|give it|hard punchy|check|same)\b", rq_):
                 continue
             for f_ in h_.get("files") or []:

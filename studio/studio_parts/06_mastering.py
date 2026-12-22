@@ -239,6 +239,8 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
             for p_ in (keep_wav, keep_mp3):
                 if os.path.exists(p_):
                     os.remove(p_)
+    if _ADAPT.get("master_wav"):   # Pro export: the finished master before it becomes an MP3
+        shutil.copyfile(final_wav, _ADAPT["master_wav"])
 
 def _lufs_tp(path: str):
     """(integrated loudness LUFS, true peak dBFS) in ONE ffmpeg pass."""
@@ -1074,7 +1076,7 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
                 # second full duck - stacked, the lead instruments ended up ~-11 dB in the verses (a whisper)
                 bus = _hook_bus_gain(secs, max(STEM_BUS_VERSE_MIN, float(_ADAPT.get("verse_gain", 0.76))))
             _two_pass_master(fc, [drums_w, bass_w, other_w], mp3_out, meta_args, stem_dir, bus)
-            _safe_level(mp3_out)
+            _ADAPT["master_cut"] = _safe_level(mp3_out).get("cut_db") or 0.0
             return True
     except Exception as e:
         _warn(f"stem mastering failed ({str(e)[-120:]}), used simple master")

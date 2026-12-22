@@ -36,6 +36,13 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   works, how every review is calculated, tips and tricks
 - 15 languages, its own app window, everything runs on your PC
 
+## Coming in the next version
+
+- **Export for your music program** (FL Studio, Ableton, Logic and others): one click on any beat you made gives you one
+  24-bit WAV per instrument, the MIDI notes, the WAV master and the mix before mastering, with the tempo, key and sections.
+- **Beat like a song follows the song more closely**: its genre from more sources, its own instruments and how they are
+  played, its mix; the takes are compared with the song and the closest one is kept.
+
 ## What's new in v1.3 (December 22)
 - **The Session Player** joins the team: every part is played the way musicians play that instrument in that genre -
   strings and winds legato (winds breathe, saxes scoop, long notes swell and get vibrato), guitar chords strummed and its

@@ -154,7 +154,7 @@ function chime() {
   } catch (e) {}
 }
 function done(card) {
-  const t = (card.takes || [])[0], msg = t ? `${fileName(t.file) || "Done"} · Head of Quality ${t.hoq ?? "-"}/10` : "Done";
+  const tk = (card.takes || [])[0], msg = card.export ? t("Export is ready") : tk ? `${fileName(tk.file) || "Done"} · Head of Quality ${tk.hoq ?? "-"}/10` : "Done";
   if (SET.chime !== "off") chime();
   if (SET.notify !== "off" && document.hidden && "Notification" in window) {
     const go = () => new Notification("MooNxShaDoOW's Beat Lab", {body: msg, icon: "/ui/icon.png", silent: true});
@@ -172,6 +172,7 @@ const IC = {
   word: '<svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z M8 8l1.5 8 2.5-6 2.5 6L16 8"/></svg>',
   eye: '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   wand: '<svg viewBox="0 0 24 24"><path d="M4 20 15 9"/><path d="m14 4 1 2.5L17.5 7 15 8l-1 2.5L13 8l-2.5-1L13 6z"/><path d="M19 13l.6 1.4L21 15l-1.4.6L19 17l-.6-1.4L17 15l1.4-.6z"/></svg>',
+  export: '<svg viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 3.5l4 4"/><path d="M5 12v7.5h14V12"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.2h9A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
   grid: '<svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>'};
@@ -191,6 +192,13 @@ function timeline(hks, len = 210) {   // every hook the studio found (a remix ke
 }
 function renderResult(card) {
   const box = $("#results");
+  if (card.export) {   // 23 Dec: a finished export - what it holds and its folder, nothing else
+    const x = card.export, b = BEATS.find(y => y.name === x.beat + ".mp3");
+    const w = (card.warn || []).length ? `<div class="glass msg err">${esc(card.warn.join("\n"))}</div>` : "";
+    box.innerHTML = w + `<div class="glass px-done">${IC.export}<div><b>${esc(t("Export is ready"))}</b><small data-no-tr>${esc(niceName(b, x.beat))}${x.stems ? " · " + esc(t("{0} instruments", x.stems)) : ""} · ${x.mb || 1} MB</small></div>
+      <button class="go sm" data-open="${esc(x.folder)}">${esc(t("Open the folder"))}</button></div>`;
+    wire(box); return;
+  }
   if (!card.takes || !card.takes.length) {   // plain answers (research, health…): without the studio's internal routing line
     const txt = String(card.text || "").split("\n").filter(l => !/^studio understood:/i.test(l)).join("\n").trim();
     box.innerHTML = `<div class="glass msg ${card.error ? "err" : ""}">${esc(txt || card.text)}</div>`; return;
@@ -215,6 +223,7 @@ function renderResult(card) {
           <button class="icon-btn" title="Read the team report" data-read="${esc(name)}">${IC.eye}</button>
           ${t.report ? `<button class="icon-btn" title="Open the TXT report" data-open="${esc(t.report.path)}">${IC.doc}</button>` : ""}
           ${t.word ? `<button class="icon-btn" title="Open the Word report" data-open="${esc(t.word.path)}">${IC.word}</button>` : ""}
+          ${name && !/_Remix/.test(name) ? `<button class="icon-btn" title="Export for your music program" data-export="${esc(name)}">${IC.export}</button>` : ""}
         </div>
         ${rateBox(name)}
       </div></div>`;
@@ -244,6 +253,7 @@ function wire(root) {
   root.querySelectorAll("[data-album]").forEach(b => b.onclick = e => { e.stopPropagation(); const x = BEATS.find(y => y.name === b.dataset.album); albumPicker([b.dataset.album], x && x.album); });
   root.querySelectorAll("[data-read]").forEach(b => b.onclick = e => { e.stopPropagation(); readReport(b.dataset.read); });
   root.querySelectorAll("[data-mod]").forEach(b => b.onclick = e => { e.stopPropagation(); changeBeat(b.dataset.mod); });
+  root.querySelectorAll("[data-export]").forEach(b => b.onclick = e => { e.stopPropagation(); exportBeat(b.dataset.export); });
   root.querySelectorAll("[data-write]").forEach(b => b.onclick = e => { e.stopPropagation(); writePad(b.dataset.write); });
   root.querySelectorAll("[data-reveal]").forEach(b => b.onclick = async e => { e.stopPropagation(); const r = await api("/api/reveal", {name: b.dataset.reveal}); if (!r.ok) toast("Couldn't find that file"); });
   root.querySelectorAll("input[data-r]").forEach(i => { i.onclick = e => e.stopPropagation(); i.oninput = () => i.nextElementSibling.textContent = i.value; });
@@ -335,7 +345,7 @@ function row(b) {
       <div class="st you${b.mine != null ? " on" : ""}" title="${t("Your score")} - click to rate" data-rateopen="1"><b>${b.mine != null ? b.mine : "–"}</b><i>${t("You")}</i></div>
       <div class="st" title="${t("Team")}"><b>${b.team != null ? b.team : "–"}</b><i>${t("Team")}</i></div></div>
     <div class="fx">${esc(b.fix ? t("Fix:") + " " + trFix(b.fix) : (b.shape ? t(b.shape.split(" -> ")[0]) : ""))}</div>
-    <div class="acts"><button class="icon-btn" title="Change this beat" data-mod="${esc(b.name)}">${IC.wand}</button><button class="icon-btn" title="Show in folder" data-reveal="${esc(b.name)}">${IC.folder}</button><button class="icon-btn" title="Album" data-album="${esc(b.name)}">${IC.album}</button><button class="icon-btn" title="Write lyrics" data-write="${esc(b.name)}">${IC.pen}</button>${b.report ? `<button class="icon-btn" title="Read the report" data-read="${esc(b.name)}">${IC.eye}</button>` : ""}${b.word ? `<button class="icon-btn" title="Word report" data-open="${esc(b.word)}">${IC.word}</button>` : ""}${rateBox(b.name, b.mine)}</div></div>`;
+    <div class="acts"><button class="icon-btn" title="Change this beat" data-mod="${esc(b.name)}">${IC.wand}</button><button class="icon-btn" title="Show in folder" data-reveal="${esc(b.name)}">${IC.folder}</button><button class="icon-btn" title="Album" data-album="${esc(b.name)}">${IC.album}</button><button class="icon-btn" title="Write lyrics" data-write="${esc(b.name)}">${IC.pen}</button>${b.report ? `<button class="icon-btn" title="Read the report" data-read="${esc(b.name)}">${IC.eye}</button>` : ""}${b.word ? `<button class="icon-btn" title="Word report" data-open="${esc(b.word)}">${IC.word}</button>` : ""}${b.mixer ? `<button class="icon-btn" title="Export for your music program" data-export="${esc(b.name)}">${IC.export}</button>` : ""}${rateBox(b.name, b.mine)}</div></div>`;
 }
 const PAGE = 60; let shown = PAGE, alb = "all", LAST = [];
 function drawLib() {
@@ -425,6 +435,42 @@ function changeBeat(name) {        // the wand on a library row: what should cha
   const mo = $("#mx-open");
   if (mo) mo.onclick = () => { $("#modal").classList.add("hidden"); if (window.mxOpen) mxOpen(b.name); };
 }
+
+// ---------------------------------------------------------------- export for a music program (23 Dec, MooNxShaDoOW: "works best
+// for pros and make it easy for them to find but keep it simple and not confusing for normal users"): one window, everything
+// already ticked, one button
+const PX = [["stems", "Separate instruments", "One WAV per instrument (stems) - they line up by themselves"],
+  ["midi", "MIDI notes", "Play the parts with your own sounds"],
+  ["master", "Finished beat in WAV", "The master, in full quality"],
+  ["mix", "Before mastering", "The plain mix, for your own mixing"]];
+async function exportBeat(name) {
+  const b = BEATS.find(x => x.name === name) || {name}, on = new Set(PX.map(p => p[0]));
+  $("#modal-body").innerHTML = `<h2>${esc(t("Export for your music program"))}</h2><p class="sub"><span data-no-tr>${esc(niceName(b, name))}</span> · ${esc(t("For FL Studio, Ableton, Logic and others. Your beat stays as it is."))}</p>
+    <div class="px-list">${PX.map(([k, l, d]) => `<label class="px-it"><input type="checkbox" data-px="${k}" checked><span><b>${esc(t(l))}</b><small>${esc(t(d))}</small></span></label>`).join("")}</div>
+    <div class="px-foot"><span class="sub" id="px-size"></span><button class="go sm" id="px-go">${esc(t("Export"))}</button></div>`;
+  $("#modal").classList.remove("hidden");
+  let I = null;
+  const size = () => {
+    $("#px-go").disabled = !on.size || (I && !I.ok);
+    if (!I || !I.ok || !I.secs) return;
+    const one = I.secs * 44100 * 6 / 1048576, n = (on.has("stems") ? I.parts.filter(p => p.db !== null).length : 0) + (on.has("master") ? 1 : 0) + (on.has("mix") ? 1 : 0);
+    $("#px-size").textContent = t("About {0} MB", Math.max(1, Math.round(one * n / 10) * 10 || 1));
+  };
+  $$("#modal-body [data-px]").forEach(c => c.onchange = () => { c.checked ? on.add(c.dataset.px) : on.delete(c.dataset.px); size(); });
+  $("#px-go").onclick = async () => {
+    $("#px-go").disabled = true;
+    const r = await api("/api/run", {text: "pro export " + JSON.stringify({beat: name, what: PX.map(p => p[0]).filter(k => on.has(k))}), queue: true});
+    if (!r.ok) { toast(t("Couldn't start") + (r.why ? ": " + r.why : "")); size(); return; }
+    $("#modal").classList.add("hidden");
+    toast(t(r.queued ? "Queued - it starts when the current job is done" : "Exporting - it shows here when it's ready"), 4200);
+    show("create"); window.scrollTo(0, 0);
+  };
+  I = await api("/api/mixer/beat?f=" + encodeURIComponent(name));
+  if (!$("#px-size")) return;                                                 // closed meanwhile
+  if (!I.ok) $("#px-size").textContent = I.why || "";
+  size();
+}
+window.exportBeat = exportBeat;
 
 // ---------------------------------------------------------------- albums
 function albumPicker(files, cur) {

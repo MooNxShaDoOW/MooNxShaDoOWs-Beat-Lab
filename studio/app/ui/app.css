@@ -789,3 +789,15 @@ html[dir=rtl] .g-sec h2::after{background:linear-gradient(270deg,color-mix(in sr
 .b-amt>span{min-width:120px;font-size:13px;opacity:.85}
 .b-amt .chip{padding:4px 10px;font-size:12px}
 .b-mx{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+/* export for a music program (23 Dec) */
+.px-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px;margin:16px 0}
+.px-it{display:flex;gap:12px;align-items:center;padding:13px 14px;border-radius:14px;border:1px solid var(--line2);background:rgba(255,255,255,.04);cursor:pointer}
+.px-it:hover{background:rgba(255,255,255,.08)}
+.px-it input{width:18px;height:18px;accent-color:var(--a2);flex:none}
+.px-it span,.px-done div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.px-it small,.px-done small{color:var(--mut);font-size:12px;line-height:1.35}
+.px-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid var(--line)}
+.px-done{display:flex;align-items:center;gap:14px;padding:16px 18px;margin-top:14px}
+.px-done>svg{width:24px;height:24px;flex:none;fill:none;stroke:var(--a2);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.px-done .go{margin-inline-start:auto}

@@ -147,6 +147,12 @@ def _studio_run(msg: str) -> str:
         except ValueError:
             return _finish("ERROR: the Mixer sent a broken request.")
         return edit_beat(pl_.get("beat", ""), pl_.get("changes") or {})
+    if str(msg).startswith("pro export {"):   # the app's Export window: {"beat": name, "what": [stems, midi, master, mix]}
+        try:
+            pl_ = _json.loads(str(msg)[len("pro export "):])
+        except ValueError:
+            return _finish("ERROR: the export request was broken.")
+        return pro_export(pl_.get("beat", ""), pl_.get("what"))
     r = _route(msg)
     if r["mode"] == "again":   # "another take" / "again" / "one more" -> the last beat/swap/restyle request, new seed
         try:

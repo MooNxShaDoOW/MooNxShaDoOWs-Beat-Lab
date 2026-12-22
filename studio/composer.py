@@ -3069,7 +3069,7 @@ def _snap(x, amt, tau, sat=0.0):
     return y.astype(np.float32)
 
 
-def _glue(x, pct, ratio, attack, release, sr=44100):
+def _glue(x, pct, ratio, attack, release, sr=44100, gain_only=False):
     """Feed-forward compressor on one instrument group: threshold at the pct-th percentile of its level envelope."""
     m = np.abs(x).max(axis=1) if x.ndim == 2 else np.abs(x)
     try:
@@ -3083,12 +3083,14 @@ def _glue(x, pct, ratio, attack, release, sr=44100):
         env = _movavg(m, w)
     act = env[env > 1e-5]
     if len(act) < 100:
-        return x
+        return np.float32(1.0) if gain_only else x
     thr = float(np.percentile(act, pct))
     g = np.ones_like(env)
     over = env > thr
     g[over] = (env[over] / thr) ** (1.0 / ratio - 1.0)
     g = g.astype(np.float32)
+    if gain_only:
+        return g[:, None] if x.ndim == 2 else g
     return x * (g[:, None] if x.ndim == 2 else g)
 
 
@@ -3353,8 +3355,38 @@ def _colour(x, hp, lp, drive):
     return (y * min(1.6, r0 / (float(np.sqrt(np.mean(y ** 2))) + 1e-9))).astype(np.float32)
 
 
-def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
-    """-> dict(mix, drums, bass, melody) float32 stereo arrays, plus what was used."""
+STEM_GROUP = {"kick": "kick", "snare": "snare", "clap": "clap", "hat": "hats", "ohat": "hats", "rim": "percussion", "perc": "percussion",
+              "cowbell": "cowbell", "scratch": "scratches", "chop": "vocal chops", "crash": "crash"}   # Pro export: one stem each
+
+
+def _gain_of(after, before):
+    """The one gain (least squares) that turned 'before' into 'after'."""
+    d_ = float(np.sum(np.asarray(before, np.float64) ** 2))
+    return float(np.sum(np.asarray(after, np.float64) * before) / d_) if d_ > 1e-12 else 1.0
+
+
+def _settle_stems(tr, bus):
+    """The tracked stems add up to the bus exactly: what little is left (the filtered part of the drum clipper, rounding)
+    goes to whichever stem is loud at that moment, with smooth 10 ms shares - so no clicks and no bleed in the gaps."""
+    if not tr:
+        return
+    now_ = sum(tr.values())
+    w_ = int(0.003 * SR)                                                      # a clipper / level move the stems haven't had yet:
+    num_, den_ = _movavg((bus * now_).sum(1), w_), _movavg((now_ ** 2).sum(1), w_)   # the bus's own gain, moment by moment
+    g_ = np.clip(np.where(den_ > 1e-9, num_ / np.maximum(den_, 1e-9), 1.0), 0.0, 1.5).astype(np.float32)[:, None]
+    for k_ in tr:
+        tr[k_] = tr[k_] * g_
+    left = bus - sum(tr.values())
+    env = {k_: np.sqrt(np.maximum(_movavg((x_ ** 2).mean(1), int(0.01 * SR)), 0.0)) ** 2 + 1e-12 for k_, x_ in tr.items()}
+    tot = sum(env.values())
+    for k_ in tr:
+        tr[k_] = (tr[k_] + left * (env[k_] / tot)[:, None]).astype(np.float32)
+
+
+def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False):
+    """-> dict(mix, drums, bass, melody) float32 stereo arrays, plus what was used.
+    stems=True (Pro export, 23 Dec): also "parts" - every instrument on its own, taken through the same mix steps, so the
+    parts add up to the mix. The mix itself is the same either way."""
     rng = random.Random(S.seed or 1)
     n = int((S.duration + 3) * SR)
     drums = np.zeros((n, 2), np.float32)
@@ -3519,6 +3551,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
             used["bass"] = (used["bass"] + " + sine sub") if used.get("bass") else "sine sub"
     # ---- drums: the beat's signature kit variant
     hats_bus = np.zeros_like(drums)
+    tg_ = {}                                                                  # Pro export: each drum on its own
     kit = (variant or {}).get("kit") or "classic"
     parts = {}
     if lib:
@@ -3705,6 +3738,11 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
             continue
         gain *= u_
         _place(hats_bus if part in ("hat", "ohat", "rim", "perc") else drums, y * gain, t, hat_pan.get(part, 0.0))
+        if stems:
+            gk_ = STEM_GROUP.get(part, "percussion")
+            if gk_ not in tg_:
+                tg_[gk_] = np.zeros((n, 2), np.float32)
+            _place(tg_[gk_], y * gain, t, hat_pan.get(part, 0.0))
     used["kit"] = kit
     if getattr(S, "drum_character", None):
         used["drum character"] = drum_character_words(S.drum_character, dv_)
@@ -3718,12 +3756,25 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
     # ---- space: one shared room for the melodic parts (more on pads/counter, little on the lead)
     ir = _reverb_ir((1.8 if S.genre in ("r&b", "lo-fi", "plugg") else 1.3) * (getattr(S, "design", None) or {}).get("space", 1.0), rng)
     sends = {"chords": 0.22, "lead": 0.15, "counter": 0.35, "pad": 0.4, "double": 0.35, "arp": 0.3}
+    tm_, td_ = {}, {}                                                         # Pro export: the instruments, tracked one by one
+    if stems:
+        wk_ = 0.9 * KNOBS["reverb"] * GENRE_MIX.get(S.genre, {}).get("reverb", 1.0) \
+            * {"dry": 0.5, "big": 1.5}.get((getattr(S, "feel", None) or {}).get("space"), 1.0)
+        for k in mel:
+            if float(np.abs(mel[k]).max()) > 0:                               # each with its own share of the room
+                w_ = _onepole(_onepole(_conv(mel[k] * sends[k], ir), 5500.0, "lp"), 7000.0, "lp")
+                tm_[k] = (mel[k] + w_ * wk_).astype(np.float32)
     wet_in = sum(mel[k] * sends[k] for k in mel)
     wet_ = _conv(wet_in, ir)
     wet_ = _onepole(_onepole(wet_, 5500.0, "lp"), 7000.0, "lp").astype(np.float32)   # a warm room, not a bright hiss
     melody = sum(mel.values()) + wet_ * 0.9 * KNOBS["reverb"] * GENRE_MIX.get(S.genre, {}).get("reverb", 1.0) \
         * {"dry": 0.5, "big": 1.5}.get((getattr(S, "feel", None) or {}).get("space"), 1.0)   # his space: less / more room too
     ir_k = _reverb_ir(min(0.9, 0.6 * (getattr(S, "design", None) or {}).get("space", 1.0)), rng)   # the kit's own SHORT room
+    if stems:
+        for k in tg_:
+            td_[k] = tg_[k] if k in ("hats", "percussion") else (
+                tg_[k] + _onepole(_conv(tg_[k] * 0.06, ir_k), 3500.0, "lp") * 0.5 * KNOBS["reverb"]).astype(np.float32)
+        tg_ = {}
     drums += _onepole(_conv(drums * 0.06, ir_k), 3500.0, "lp").astype(np.float32) * 0.5 * KNOBS["reverb"]   # dark: no hissy tail
     # the hats + rims adapt to THIS beat (MooNxShaDoOW 17 Dec, boom bap '35 dB ticks'): in a dark mix the same hats stick out
     # far more. They may stand at most ~20 dB over the rest of the high end between hits (at most -8 dB taken)
@@ -3743,6 +3794,9 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
                 #  18 Dec 'safe for listeners': hats that stick out over 24 dB (piercing, 2-5 kHz-sensitive ears) take up to 6 dB
                 #  17 Dec: a 6 dB trim made the team hear 'trap hi-hats missing in 18 of 19 sections')
                 hats_bus *= 10 ** (-cut_ / 20)
+                for k in ("hats", "percussion"):
+                    if k in td_:
+                        td_[k] = td_[k] * 10 ** (-cut_ / 20)
                 S.hat_trim = round(cut_, 1)
     except Exception:
         pass
@@ -3755,8 +3809,11 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
                 loop = INS._decode(p, ffmpeg)
                 reps = int(np.ceil(n / len(loop)))
                 melody += np.tile(loop, (reps, 1))[:n] * g_ * float(S.texture)
+                if stems:
+                    tm_["vinyl"] = (tm_.get("vinyl", 0.0) + np.tile(loop, (reps, 1))[:n] * g_ * float(S.texture)).astype(np.float32)
         if float(S.texture) >= 1.0:
             melody = _onepole(melody, 6500.0, "lp")
+            tm_ = {k: _onepole(x_, 6500.0, "lp") for k, x_ in tm_.items()}
     bass = _onepole(bass, 25.0, "hp") if S.inst["bass"] != "808" else bass
     # ---- the producer's mix moves (per instrument, never a bus EQ):
     # 1b) the 808 ducks under the kick (producers sidechain it): kick + 808 no longer stack into one huge peak,
@@ -3774,6 +3831,9 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
     # 2) drum clipping: the kit is soft-clipped so its peaks sit in the mix (hip hop drums are clipped, not limited);
     #    harder for trap/drill, gentle for boom bap / lo-fi / r&b
     if KNOBS["glue"]:
+        if td_:
+            g_ = _glue(drums, 85, 2.5, 0.010, 0.09, gain_only=True)
+            td_ = {k: x_ * g_ for k, x_ in td_.items()}
         drums = _glue(drums, 85, 2.5, 0.010, 0.09)                          # glue first, then the clipper takes the peaks
     dm_ = drums.mean(axis=1)
     w_ = int(0.1 * SR)
@@ -3782,6 +3842,10 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
     cdb_ += {"soft": 3.0, "hard": -2.0}.get((getattr(S, "feel", None) or {}).get("punch"), 0.0)   # his drum punch (lower = harder)
     c_ = loud_ * 10 ** (cdb_ / 20)   # hits clip ~8-10 dB over the groove (the snap survives)
     if KNOBS["clip"]:
+        if td_:                                                               # the clipper as the gain it is at each moment
+            r_ = drums / c_
+            g_ = np.where(np.abs(r_) > 1e-4, np.tanh(r_) / np.where(np.abs(r_) > 1e-4, r_, 1.0), 1.0).astype(np.float32)
+            td_ = {k: x_ * g_ for k, x_ in td_.items()}
         drums = (c_ * np.tanh(drums / c_)).astype(np.float32)
     if S.inst.get("bass") == "808":                                         # a touch of 808 saturation: it reads on phones
         pb_ = float(np.abs(bass).max()) + 1e-9
@@ -3791,6 +3855,9 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
     # 3) glue: a compressor on each instrument group (never a gate) - piano/pluck hits and drum peaks are tamed
     #    so the beat reads loud and even like a release (crest ~10 dB instead of ~13)
     if KNOBS["glue"]:
+        if tm_:
+            g_ = _glue(melody, 75, 3.0, 0.006, 0.12, gain_only=True)
+            tm_ = {k: x_ * g_ for k, x_ in tm_.items()}
         melody = _glue(melody, 75, 3.0, 0.006, 0.12)
     # 4) section automation (after the glue, so the compressor cannot flatten it) - verses sit back so the hooks hit (a release moves ~3 dB between verse and hook)
     SEC_G = {"intro": (0.8, 0.85), "verse": (0.5, 0.7), "hook": (1.0, 1.0), "bridge": (0.8, 0.75), "outro": (0.8, 0.8)}
@@ -3808,6 +3875,10 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
     melody *= gm[:, None]
     drums *= gd[:, None]
     bass *= gd[:len(bass), None]
+    if stems:
+        tm_ = {k: x_ * gm[:, None] for k, x_ in tm_.items()}
+        td_ = {k: x_ * gd[:, None] for k, x_ in td_.items()}
+    mel0_ = melody.copy() if stems else None
     # ---- balance: melody and bass sit under the drums like a release; one gain for the whole mix
     def rms(x):
         return float(np.sqrt(np.mean(x ** 2)) + 1e-9)
@@ -3832,6 +3903,17 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
         bass = (bass * (U_.get("bass", 1.0) / r_d)).astype(np.float32)
         S.mix_used = {k_: round(20 * np.log10(v), 1) if v > 0 else "muted" for k_, v in U_.items() if v != 1.0}
     L = int(S.duration * SR)
+    parts_ = {}
+    if stems:                                                                 # the last moves on the melody: one gain for its
+        ms_ = lambda x_: ((x_[:, 0] + x_[:, 1]) / 2, (x_[:, 0] - x_[:, 1]) / 2)   # middle, one for its sides (the width)
+        (m0_, s0_), (m1_, s1_) = ms_(mel0_), ms_(melody)
+        gmid_, gside_ = _gain_of(m1_, m0_), _gain_of(s1_, s0_)
+        for k in tm_:
+            m_, s_ = ms_(tm_[k])
+            tm_[k] = np.stack([m_ * gmid_ + s_ * gside_, m_ * gmid_ - s_ * gside_], 1).astype(np.float32)
+        _settle_stems(tm_, melody)
+        _settle_stems(td_, drums)
+        parts_ = {**{k: x_[:L] for k, x_ in td_.items()}, "bass": bass[:L].copy(), **{k: x_[:L] for k, x_ in tm_.items()}}
     out = {"drums": drums[:L], "bass": bass[:L], "melody": melody[:L]}
     mix = out["drums"] + out["bass"] + out["melody"]
     f = int(4.0 * SR)                                                       # a clean fade at the very end
@@ -3841,6 +3923,11 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg"):
         out[k] = out[k] * g
         out[k][-f:] *= np.linspace(1, 0, f)[:, None]
     out["mix"] = out["drums"] + out["bass"] + out["melody"]
+    if stems:
+        for k in parts_:
+            parts_[k] = (parts_[k] * g).astype(np.float32)
+            parts_[k][-f:] *= np.linspace(1, 0, f)[:, None]
+        out["parts"] = {k: x_ for k, x_ in parts_.items() if float(np.abs(x_).max()) > 1e-5}
     out["used"] = used
     return out
 

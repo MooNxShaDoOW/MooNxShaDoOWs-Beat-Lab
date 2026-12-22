@@ -316,6 +316,7 @@ function mxBeatHTML() {
       <p class="sub">${esc(I.genre)} · ${I.bpm} BPM · ${esc(I.key)} · ${I.sections.length} ${mxL("sections")}</p>
       <div class="mx-parts">${rows}</div>${sounds}${myDrums}${extras}</section>
     <div class="mx-foot"><span class="sub">${mxL("Your original stays as it is - the edit is saved as a new beat.")}</span>
+      <button class="ghost sm" data-mxexport ${n ? "disabled" : ""} title="${esc(mxL(n ? "Make the new version first, then export that one" : "Export for your music program"))}">${mxL("Export")}</button>
       <button class="ghost sm" data-mxundo ${n ? "" : "disabled"}>${mxL("Undo changes")}</button>
       <button class="go" data-mxapply ${n ? "" : "disabled"}>${mxL("Make the new version")}${n ? ` (${n})` : ""}</button></div>`;
 }
@@ -501,6 +502,7 @@ function mxWire(el) {
     if (pool2.length) { MX.ed.inst[r] = pool2[Math.floor(Math.random() * pool2.length)]; mxDraw(); }
   });
   on("[data-mxre]", "click", e => { const r = e.currentTarget.dataset.mxre, s = new Set(MX.ed.reroll); s.has(r) ? s.delete(r) : s.add(r); MX.ed.reroll = [...s]; mxDraw(); });
+  on("[data-mxexport]", "click", () => { if (window.exportBeat) exportBeat(MX.beat); });
   on("[data-mxundo]", "click", () => { MX.ed = {volume: {}, mute: null, inst: {}, kit: "", "808": "", reroll: [], drums: {}, extras: {}, sound: {}}; mxDraw(); });
   on("[data-mxapply]", "click", async () => {
     const c = mxChanges(); if (!c.n) return;
