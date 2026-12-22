@@ -114,3 +114,12 @@ class BuilderClicks(unittest.TestCase):
         js = open(os.path.join(os.path.dirname(HERE), "app", "ui", "builder.js"), encoding="utf-8").read()
         wired = re.findall(r'querySelectorAll\("\[(data-[\w-]+)\]"\)', js)
         self.assertEqual(sorted(set(x for x in wired if wired.count(x) > 1)), [])
+
+
+class LikeASongIgnoresMixer(unittest.TestCase):
+    """22 Dec: a beat like a song is made with the genre's defaults - the song decides, not his Mixer."""
+    def test_like_passes_empty_prefs(self):
+        src = open(os.path.join(os.path.dirname(HERE), "studio_parts", "07_beats.py"), encoding="utf-8").read()
+        self.assertIn('pf_ = {} if like else _comp.user_prefs(g)', src)
+        self.assertIn('**({"prefs": {}} if like else {})', src)
+        self.assertIn("like=like_", src)

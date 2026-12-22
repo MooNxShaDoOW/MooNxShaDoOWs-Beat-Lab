@@ -131,7 +131,7 @@ def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm
 
 
 def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: float, n_aud: int = COMPOSE_AUDITIONS,
-                   ref_note: str = "", no_fx: bool = False, project: dict = None, follow: dict = None) -> dict:
+                   ref_note: str = "", no_fx: bool = False, project: dict = None, follow: dict = None, like: bool = False) -> dict:
     """THE STUDIO COMPOSES AND PLAYS (no AI audio): the composer writes the beat, the real instruments play it, the
     signature kit + 808 variant drive it, then the studio's own mastering, check and critique finish it. ~1 minute."""
     import soundfile as _sf_
@@ -154,7 +154,9 @@ def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: 
         g = project["S"].genre
         n_aud = 1
     _CUR_GENRE["name"] = g
-    pf_ = _comp.user_prefs(g)
+    # 22 Dec (MooNxShaDoOW: "beat like a song should ignore the Mixer and try its best to match the requested song"):
+    # a beat that follows a link is made with the genre's own defaults - his Mixer settings shape his own beats only
+    pf_ = {} if like else _comp.user_prefs(g)
     var = dict(project["var"]) if project else (dict(lib.next_variant(g, pf_), genre=g) if lib is not None else {})
     _SLIB["variant"] = var
     work = tempfile.mkdtemp(prefix="composed_")
@@ -167,7 +169,8 @@ def _composed_beat(genre_name: str, words: str, bpm_val, key_val: str, vb, dur: 
                 S, seed_ = project["S"], project["S"].seed
             else:
                 seed_ = random.randint(1, 2147483647)
-                S = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=follow, hooks_pick=hooks_pick)
+                S = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=follow, hooks_pick=hooks_pick,
+                                  **({"prefs": {}} if like else {}))
             # MooNxShaDoOW 16 Dec: 'let the team pick which fits the work' - every audition plays a DIFFERENT kit + 808
             # from the genre's pool, and the critic keeps the combination that sounds best for THIS beat
             var_i = var if i == 0 or lib is None else dict(lib.next_variant(g, pf_), genre=g)
@@ -497,6 +500,7 @@ def generate_Instrumental_Track(
             key_c = str(musical_key or "").strip()
             ref_note = ""
             follow_ = None
+            song_len_ = None
             if reference_audio_path:   # a reference only MEASURES: tempo + key (never its notes) - copyright-safe
                 try:
                     if ref_src_:
@@ -511,6 +515,10 @@ def generate_Instrumental_Track(
                         _STAGE["pre_marks"].append(("song measured", time.time()))
                     bpm_c = bpm_c or float(a_["bpm"])
                     key_c = key_c or str(a_["musical_key"])
+                    try:                                                     # its length too: the beat runs as long as the song
+                        song_len_ = float(sf.info(src_).duration)
+                    except Exception:
+                        song_len_ = None
                     ref_note = f"reference: tempo {a_['bpm']} and key {a_['musical_key']} measured from '{title_}' - its notes are never used"
                     if lock_ and _rc is not None:   # Follow it closely: its chord loop + where its parts fall (never the melody)
                         try:
@@ -541,9 +549,11 @@ def generate_Instrumental_Track(
             for g_t in plan_g:
                 _stop_point()
                 with GPU_LOCK:
-                    len_r_ = (_comp.user_prefs(g_t).get("rules") or {}).get("length")   # his song length (the Mixer)
-                    res_ = _composed_beat(g_t, words_, bpm_c, key_c, vb_c, max(120.0, min(420.0, float(duration_sec) if str(duration_sec).strip() else float(len_r_ or MAX_DUR))),   # (the Mixer goes to 5:00)
-                                          n_c, ref_note, no_fx_, follow=follow_)
+                    like_ = bool(reference_audio_path)                       # a beat like a song: the song decides, not the Mixer
+                    len_r_ = (song_len_ if like_ and song_len_ else None) or (None if like_ else (_comp.user_prefs(g_t).get("rules") or {}).get("length"))   # his song length (the Mixer)
+                    res_ = _composed_beat(g_t, words_, bpm_c, key_c, vb_c, max(120.0, min(300.0 if like_ else 420.0, float(duration_sec) if str(duration_sec).strip() else float(len_r_ or MAX_DUR))),   # (the Mixer goes to 5:00)
+                                          n_c, ref_note + ("\nyour Mixer settings were left out: this beat follows the song" if like_ else ""),
+                                          no_fx_, follow=follow_, like=like_)
                 ev_ = res_["ev"]
                 outs.append((f"genre: {g_t}\n" if multi_c else "") + res_["text"] + f"\nverdict: {ev_['verdict']} {ev_.get('score10', '?')}/10\n" + _critique_line(ev_))
             head_ = (f"SUCCESS\nengine: the studio's composer + real instruments (no AI audio)\n"
