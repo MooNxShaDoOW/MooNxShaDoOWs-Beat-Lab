@@ -68,7 +68,7 @@ def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm
     link_ = any(x_.startswith(("the link", "the linked song")) for x_ in rs_)
     step("Researcher", ("studied the link and the genre - see THE RESEARCHER" if link_ else
                         f"nothing new to look up - the {g} DNA from the stored research"))
-    plan_ = [f"{g} at {S.bpm:g} BPM in {S.key}"]
+    plan_ = [f"{((getattr(S, 'design', None) or {}).get('style') or '') + ' - ' if (getattr(S, 'design', None) or {}).get('style') else ''}{g} at {S.bpm:g} BPM in {S.key}"]
     rules_ = getattr(S, "rules", None) or {}
     if rules_:
         plan_.append("your song rules kept (" + ", ".join(f"{k_} {v_}" for k_, v_ in rules_.items()) + ")")
@@ -469,7 +469,8 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         bpm_t = int(round(S.bpm))
         key_txt = f"{_comp.NAMES[S.tonic]} {'minor' if S.key.endswith('m') else 'major'}"
         h1, h2 = int(S.hook1), int(S.hook2)
-        part_ = _genre_file_part(g) or "Beat"
+        stl_n = (getattr(S, "design", None) or {}).get("style") or ""
+        part_ = _genre_file_part(stl_n or g) or "Beat"
         n_h_ = sum(1 for n_, _b, _n in S.sections if n_.startswith("hook"))
         final_name = (f"{part_}_{bpm_t}BPM_{_short_key(key_txt)}"
                       + (f"_Hook1@{h1}s_Hook2@{h2}s" if n_h_ >= 2 else (f"_Hook1@{h1}s" if n_h_ == 1 else "_NoHook")))
@@ -478,7 +479,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         final_mp3 = _unique_path(os.path.join(work if (project or {}).get("master_wav") else BEATS_DIR, f"{final_name}.mp3"))
         final_name = os.path.splitext(os.path.basename(final_mp3))[0]
         desc = _comp.describe(S, best["used"])
-        meta_args = _beat_tags(g, _short_key(key_txt), bpm_t, f"composed by the studio: {desc[:150]}")
+        meta_args = _beat_tags(stl_n or g, _short_key(key_txt), bpm_t, f"composed by the studio: {desc[:150]}")
         rp = _genre_profile(g) or None
         lkS_ = (((getattr(S, "replay", None) or {}).get("follow") or {}).get("like") or {})   # (a Mixer re-play keeps it too)
         if lkS_.get("tone"):   # 22 Dec: a beat like a song is mastered toward that song (inside release range), at the genre's loudness
@@ -541,7 +542,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         if follow and follow.get("layout"):                                   # his choice: the song's own hook places
             chk["follow_hooks"] = True
         dna_ = [(o_, r_.replace("genre DNA - ", "")) for o_, r_ in getattr(S, "checks", []) if r_.startswith("genre DNA")]
-        chk["dna"] = {"genre": g, "ok": sum(1 for o_, _ in dna_ if o_), "n": len(dna_),
+        chk["dna"] = {"genre": g, "style": (getattr(S, "design", None) or {}).get("style") or "", "ok": sum(1 for o_, _ in dna_ if o_), "n": len(dna_),
                       "missing": [r_ for o_, r_ in dna_ if not o_], "passed": [r_ for o_, r_ in dna_ if o_]}
         if _cr is not None:
             _cr._STATE["composed"] = True
@@ -550,7 +551,9 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             try:   # what the user set on purpose in the Mixer is judged as his choice, not a fault
                 _cr._STATE["user_choices"] = _comp.user_choices(S)
                 if _ADAPT.get("calm"):   # his rule of 23 Dec: hooks fuller, not louder - a small step is right, not a fault
-                    _cr._STATE["user_choices"] = dict({"flat_hooks": "hooks stay level so a voice fits"}, **_cr._STATE["user_choices"])
+                    _cr._STATE["user_choices"] = dict({"flat_hooks": "on purpose: hooks stay level so a voice fits"}, **_cr._STATE["user_choices"])
+                if g in ("lo-fi", "r&b"):                                     # 23 Dec: judged "flat" for not being exciting - these genres are calm
+                    _cr._STATE["user_choices"].setdefault("energy", f"on purpose: {g} is calm")
                 _cr._STATE["outside"] = [_pretty(x) for x in _comp.outside_instruments(S)]   # the drift note (19 Dec)
                 _cr._STATE["outside_who"] = "the song's" if like else "your"   # a beat like a song: the song chose them
                 import my_sounds as ms_                                       # + his own drums / 808 (20 Dec)
@@ -599,7 +602,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             + [f"hook {i_ + 3}: {_mmss(a_)}" for i_, (a_, _b) in enumerate(hs_[2:4])] \
             + ([f"hook_sections: " + " and ".join(f"{_mmss(a_)}-{_mmss(b_)}" for a_, b_ in secs[:4])] if secs else []) + [
                  f"composed: {desc}",
-                 f"genre DNA: {chk['dna']['ok']}/{chk['dna']['n']} {g} traits" + (" - missing: " + "; ".join(chk['dna']['missing']) if chk['dna']['missing'] else " (" + "; ".join(chk['dna']['passed'][:3]) + ")"),
+                 f"genre DNA: {chk['dna']['ok']}/{chk['dna']['n']} {stl_n or g} traits" + (" - missing: " + "; ".join(chk['dna']['missing']) if chk['dna']['missing'] else " (" + "; ".join(chk['dna']['passed'][:3]) + ")"),
                  f"producer checks: {sum(1 for o_, _ in ck_ if o_)}/{len(ck_)} passed"
                  + ("" if all(o_ for o_, _ in ck_) else " - to fix: " + "; ".join(r_ for o_, r_ in ck_ if not o_)),
                  f"signature variant: {var.get('label', '-').replace('(variants rotate each beat)', '')}"
@@ -646,15 +649,15 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             if not rs_:
                 rs_.append("no link and no unknown words this time - nothing new to look up; the beat stands on the stored "
                            f"{g} research below")
-            src_dna_ = list(_gd_.dna(g).get("sources") or [])
+            src_dna_ = list((S.dna if stl_n else _gd_.dna(g)).get("sources") or [])
             rs_.append(f"the {g} genre DNA comes from web research" + (f" ({len(src_dna_)} sources: " + ", ".join(src_dna_) + ")" if src_dna_ else ""))
             body += ["", "THE RESEARCHER (team member #1 - what was read, looked up and found)"] + ["  " + x_ for x_ in rs_]
             # 21 Dec (MooNxShaDoOW: "make sure reports include what happened in team session and everything after"):
             # the whole session in order - request, plan, composing + auditions, mastering, the team's listen, problems, time
             body += ["", "WHAT HAPPENED (the session, step by step)"] + ["  " + x_ for x_ in _session_story(
                 g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm_, ref_note, follow, project, rs_)]
-            body += ["", "THE GENRE DNA (the team's reference - genre_dna.py)", _gd_.guide_text(g),
-                     "  sources: " + ", ".join(_gd_.dna(g).get("sources") or [])]
+            body += ["", "THE GENRE DNA (the team's reference - genre_dna.py)", _gd_.guide_text(g, S.dna if stl_n else None),
+                     "  sources: " + ", ".join((S.dna if stl_n else _gd_.dna(g)).get("sources") or [])]
             body += ["", "THE PRODUCER'S KNOWLEDGE (composer.PRODUCER_KNOWLEDGE - every beat is built and checked against it)",
                      _comp.PRODUCER_KNOWLEDGE]
             body += ["", "PRODUCER CHECKS (structure + genre DNA)"] + [("  OK   " if o_ else "  FIX  ") + r_ for o_, r_ in ck_]
@@ -889,13 +892,16 @@ def generate_Instrumental_Track(
             _PREFETCH.clear()
             for gi_, g_t in enumerate(plan_g):
                 _stop_point()
+                stl_ = _comp.WISHES.get("styles") if _comp.WISHES else None    # a list of styles: one per beat
+                if stl_:
+                    _comp.WISHES["style"] = stl_[gi_] if gi_ < len(stl_) else ""
                 with GPU_LOCK:
                     like_ = bool(reference_audio_path)                       # a beat like a song: the song decides, not the Mixer
                     len_r_ = (song_len_ if like_ and song_len_ else None) or (None if like_ else (_comp.user_prefs(g_t).get("rules") or {}).get("length"))   # his song length (the Mixer)
                     res_ = _composed_beat(g_t, words_, bpm_c, key_c, vb_c, max(120.0, min(300.0 if like_ else 420.0, float(duration_sec) if str(duration_sec).strip() else float(len_r_ or MAX_DUR))),   # (the Mixer goes to 5:00)
                                           n_c, ref_note + ("\nyour Mixer settings were left out: this beat follows the song" if like_ else ""),
                                           no_fx_, follow=follow_, like=like_, song_ref=song_ref_ if like_ else None,
-                                          after_play=(None if gi_ + 1 >= len(plan_g)
+                                          after_play=(None if gi_ + 1 >= len(plan_g) or stl_
                                                       else (lambda g_n=plan_g[gi_ + 1], l_=like_: _speed_plan_cached().get("prefetch") and _prefetch_beat(
                                                           g_n, words_, bpm_c, key_c, vb_c,
                                                           max(120.0, min(300.0 if l_ else 420.0, float(duration_sec) if str(duration_sec).strip()
@@ -2177,7 +2183,7 @@ def edit_beat(beat: str, changes: dict) -> str:
             S2 = _comp.compose(rp["genre"], rp["bpm"], rp["key"], rp["seed"], rp["words"], rp["verse_bars"], rp["duration"],
                                set(rp["available"]) if rp.get("available") else None, rp["felt_bpm"], rp["freedom"], None,
                                prefs=rp["prefs"], recent=rp["recent"], alt=random.randint(1, 10 ** 6), form_hist=rp.get("form_hist"),
-                               follow=rp.get("follow"), hooks_pick=rp.get("hooks_pick"), variety=rp.get("variety", 1))
+                               follow=rp.get("follow"), hooks_pick=rp.get("hooks_pick"), variety=rp.get("variety", 1), style=rp.get("style") or "")
             if S2.sections != S.sections or S2.chords != S.chords:
                 _warn("the new take didn't line up with this beat - kept the old parts")
             else:

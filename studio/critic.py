@@ -41,6 +41,15 @@ INFO_ONLY = {"beat": ("clarity", "drums")}
 MAJOR = {"glitch", "clicky", "phase", "level", "same", "offbeat", "flat_hooks", "taste"}
 
 
+STUDIO_WAY = "on purpose: "   # a reason that starts with this is how the studio builds the genre, not something set in the Mixer
+
+
+def _chosen(why) -> str:
+    """'your Mixer choice (...)' - or, when nobody set it, that the beat is made that way on purpose (23 Dec)."""
+    w = str(why)
+    return w.rstrip(".") if w.startswith(STUDIO_WAY) else f"your Mixer choice ({w})"
+
+
 def problem_weight(tag, mode):
     return 2.0 if tag in CRITICAL.get(mode, ()) else 1.0 if tag in MAJOR else 0.5
 
@@ -1101,7 +1110,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
         kept_ = []
         for t, txt in problems:
             if t in uc_:
-                lines.append(f"your Mixer choice ({uc_[t]}): {txt.split(' - ')[0].strip()} - not counted")
+                lines.append(f"{_chosen(uc_[t])}: {txt.split(' - ')[0].strip()} - not counted")
             else:
                 kept_.append((t, txt))
         problems = kept_
@@ -1139,6 +1148,9 @@ def _dna_ref(r):
     d = (r or {}).get("dna") or {}
     try:
         import genre_dna as _gd
+        if d.get("style"):
+            import styles as _sty
+            return dict(d, genre=d["style"]), _sty.dna(d.get("genre"), d["style"])
         return d, (_gd.GENRE_DNA.get(d.get("genre")) if d.get("genre") else None)
     except Exception:
         return d, None
@@ -1176,7 +1188,7 @@ def _panel(ev, r, mode, name):
     def own(tag, note):
         """A complaint about something he set in the Mixer becomes a neutral note: his choice, not a fault."""
         if tag in uc and note[0] == "-":
-            return ("+", f"{note[1]} - your Mixer choice ({uc[tag]})", 0.0)
+            return ("+", f"{note[1]} - {_chosen(uc[tag])}", 0.0)
         return note
     clicky_ = _clicky(r.get("ticks") or {}) and "clicky" not in uc
     ticky_ = _ticky(r.get("ticks") or {}) and "clicky" not in uc

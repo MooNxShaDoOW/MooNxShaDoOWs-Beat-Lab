@@ -3,7 +3,7 @@
 // from the studio's own catalog (/api/catalog: genres, moods, instruments by family); the panel writes the exact English
 // request the studio understands, and shows the person a plain summary of what they'll get instead.
 "use strict";
-const B = {action: "beat", genres: [], n: 1, moods: [], instr: [], bpm: 0, key: "", early: false, best: false, follow: false,
+const B = {action: "beat", genres: [], style: "", n: 1, moods: [], instr: [], bpm: 0, key: "", early: false, best: false, follow: false,
            link: "", changes: [], amt: {}, target: "", checkWhat: "last", fam: "", feel: "", q: "", pickOpen: false, sending: false};
 let CAT = null;
 const ACTIONS = [
@@ -39,6 +39,15 @@ const isLink = s => /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com\/(watch\?\S*
 const hasBeat = () => typeof BEATS !== "undefined" && BEATS.length > 0;
 const listEn = a => a.length <= 1 ? (a[0] || "") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
 
+// ---- the styles inside a genre (23 Dec: Jersey club, Detroit, Chicago drill, jerk ...) - the studio's own list, for one picked genre
+const stylesOf = () => (B.action === "beat" && B.genres.length === 1 && CAT && (CAT.styles || {})[B.genres[0]]) || [];
+const styleOn = () => stylesOf().some(s => s.name === B.style) ? B.style : "";
+function stylesField() {
+  const st = stylesOf();
+  return st.length ? `<div class="b-f"><label>${t("Style (optional)")}</label><div class="chips small">${st.map(s =>
+    `<button class="chip ${B.style === s.name ? "on" : ""}" data-bs="${esc(s.name)}" data-no-tr title="${esc(s.say)}">${esc(s.name)}</button>`).join("")}</div></div>` : "";
+}
+
 // ---- the request, in the studio's own English (always what the rules know)
 function sentence() {
   const g = B.genres, link = B.link.trim() && !/^https?:/i.test(B.link.trim()) ? "https://" + B.link.trim() : B.link.trim();
@@ -48,8 +57,8 @@ function sentence() {
       const mood = B.moods.length ? B.moods.join(" ") + " " : "";
       const withI = B.instr.length ? ` with ${listEn(B.instr)}` : "";
       if (g.length > 1) return `make ${g.length} ${mood}beats: ${g.join(", ")}${withI}${tail()}`;
-      const n = B.n > 1 ? B.n : 0;
-      return `make ${n ? n + " " : art(mood || g[0] || "beat") + " "}${mood}${g[0] ? g[0] + " " : ""}beat${n ? "s" : ""}${withI}${tail()}`;
+      const n = B.n > 1 ? B.n : 0, g0 = styleOn() || g[0];                    // a style's name stands for its genre ("a detroit beat")
+      return `make ${n ? n + " " : art(mood || g0 || "beat") + " "}${mood}${g0 ? g0 + " " : ""}beat${n ? "s" : ""}${withI}${tail()}`;
     }
     case "like": return `make ${art(g[0] || "beat")} ${g[0] ? g[0] + " " : ""}beat like ${link || "<link>"}${B.follow ? ", follow it closely" : ""}${B.best ? ", best quality" : ""}`;
     case "remix":
@@ -84,7 +93,7 @@ function summary() {
   switch (B.action) {
     case "beat":
       if (!g.length) return "";
-      bits.push(g.length > 1 ? t("{0} beats", g.length) + ": " + g.join(", ") : (B.n > 1 ? t("{0} beats", B.n) + ": " : t("1 beat") + ": ") + g[0]);
+      bits.push(g.length > 1 ? t("{0} beats", g.length) + ": " + g.join(", ") : (B.n > 1 ? t("{0} beats", B.n) + ": " : t("1 beat") + ": ") + (styleOn() ? `${styleOn()} (${g[0]})` : g[0]));
       return [...bits, ...extras()].join(" · ");
     case "like": return t("A new beat in the style of the song") + (g[0] ? " · " + g[0] : "") + (B.follow ? " · " + t("Follow it closely") : "")
       + (B.best ? " · " + t("Best quality") : "");
@@ -160,7 +169,7 @@ function tempoKeyField() {
 function drawBuilder() {
   const el = $("#builder"); if (!el) return;
   let body = "";
-  if (B.action === "beat") body = genresField(LIMITS.genresBeat)
+  if (B.action === "beat") body = genresField(LIMITS.genresBeat) + stylesField()
       + (B.genres.length <= 1 ? `<div class="b-f"><label>${t("How many")}</label><div class="chips">${[1, 2, 3].map(n => chip(n, n, B.n === n, "data-bn")).join("")}</div></div>` : "")
       + moodsField() + instrField(LIMITS.instrBeat, false) + tempoKeyField()
       + `<div class="b-f toggles">${toggle("early", "Hook early")}${toggle("best", "Best quality")}</div>`;
@@ -206,6 +215,7 @@ function wireBuilder(el) {
     if (B.genres.length > 1) B.n = 1;
     redraw();
   });
+  el.querySelectorAll("[data-bs]").forEach(b => b.onclick = () => { B.style = B.style === b.dataset.bs ? "" : b.dataset.bs; redraw(); });
   el.querySelectorAll("[data-bn]").forEach(b => b.onclick = () => { B.n = +b.dataset.bn; redraw(); });
   el.querySelectorAll("[data-bm]").forEach(b => b.onclick = () => {
     const m = b.dataset.bm;
@@ -283,7 +293,7 @@ function wireBuilder(el) {
 // a fresh page for the next request (MooNxShaDoOW 19 Dec): EVERYTHING back to its default - the mode too - so the next
 // one is just 'pick a mode, pick a genre, queue it'
 function resetBuilder() {
-  Object.assign(B, {action: "beat", genres: [], n: 1, moods: [], instr: [], bpm: 0, key: "", early: false, best: false, follow: false,
+  Object.assign(B, {action: "beat", genres: [], style: "", n: 1, moods: [], instr: [], bpm: 0, key: "", early: false, best: false, follow: false,
                     link: "", changes: [], amt: {}, target: "", checkWhat: "last", fam: "", feel: "", q: "", pickOpen: false});
 }
 

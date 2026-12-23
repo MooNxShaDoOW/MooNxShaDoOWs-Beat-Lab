@@ -11,6 +11,12 @@ import tempfile
 import types
 from unittest import mock
 
+try:   # before torch is replaced below: scipy looks for it while it loads
+    import scipy.signal  # noqa: F401
+    import scipy.stats  # noqa: F401
+except ImportError:
+    pass
+
 STUDIO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if STUDIO not in sys.path:
     sys.path.insert(0, STUDIO)

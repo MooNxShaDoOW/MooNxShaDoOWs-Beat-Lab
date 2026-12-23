@@ -113,6 +113,13 @@ def measure(S):
     # the lead (or whoever carries the tune)
     tune = next((p for p in ("lead", "counter", "arp") if S.notes.get(p)), "chords")
     L = sorted(x for x in S.notes.get(tune) or [] if inside(x[0], hooks))
+    if (getattr(S, "design", None) or {}).get("hook_grows"):                  # the tune itself, not its quiet double an octave up
+        by_ = {}
+        for x in L:
+            k = round(x[0], 2)
+            if k not in by_ or x[3] > by_[k][3]:
+                by_[k] = x
+        L = sorted(by_.values())
     M["lead"] = len({round(x[0], 2) for x in L}) / (dur(hooks) / fb)
     cov, end = 0.0, -1.0
     for x in L:
@@ -189,7 +196,7 @@ def measure(S):
     H = sorted(t for t, p, _ in S.drums if p == "hat")
     gaps = {round((b - a) / bar * 48) for a, b in zip(H, H[1:]) if b - a < bar / 2}
     M["hats_move"] = min(1.0, len(gaps) / 5.0) if g in ("trap", "drill", "rage", "phonk", "plugg") else 0.8
-    dna = GD.dna(g) or {}
+    dna = getattr(S, "dna", None) or GD.dna(g) or {}
     want = {b: [s / 48 for s in (dna.get("snare") or {}).get(b, [12, 36])] for b in ("bar1", "bar2")}
     hit = tot = 0
     sn = {}
@@ -228,7 +235,7 @@ def measure(S):
                 m = q[1] + (oct_.get(p, 0) if p in ("lead", "counter") else 0)
                 tot2, ok = tot2 + 1, ok + (e["lo"] - 2 <= m <= e["hi"] + 2)
     M["playable"] = ok / max(1, tot2)
-    core = _core(g)
+    core = _core(g, (getattr(S, "design", None) or {}).get("style") or "")
     jobs = {"lead": 2.0, "chords": 2.0, "counter": 1.0, "arp": 0.7, "double": 0.6, "pad": 0.7}
     w = sum(jobs[p] for p in inst) or 1.0
     M["faithful"] = min(1.0, sum(jobs[p] * core.get(x, 0.0) for p, x in inst.items()) / w / 0.94)
@@ -238,13 +245,14 @@ def measure(S):
 _CORE = {}
 
 
-def _core(g):
+def _core(g, style=""):
     """How much each instrument belongs to a genre: 1 = its signature / first choices, 0.7 = its palette, 0 = foreign."""
-    if g not in _CORE:
+    if (g, style) not in _CORE:
         import composer as C
         import genre_dna as GD
+        import styles as STY
         import instrument_book as IB
-        D, P, c = GD.dna(g) or {}, C.GENRES.get(g, {}), {}
+        D, P, c = (STY.dna(g, style) if style else GD.dna(g)) or {}, C.GENRES.get(g, {}), {}
         for x in C.genre_own(g):
             c[x] = 0.6
         for x in IB.ALSO.get(g, ()):
@@ -259,8 +267,8 @@ def _core(g):
             c[b] = max(c.get(b, 0), c.get(a, 0))
         for x in D.get("not_inst") or ():
             c[x] = 0.0
-        _CORE[g] = c
-    return _CORE[g]
+        _CORE[(g, style)] = c
+    return _CORE[(g, style)]
 
 
 def fresh(S, recent):
@@ -284,6 +292,10 @@ def judge(S, recent=()):
     """Every expert's mark for a draft: {"Producer": 0-10, ..., "total": 0-10, "marks": {thing: 0-1}, "broken": [musts]}"""
     g = S.genre
     X = EXPERT.get(g) or EXPERT["hip hop"]
+    st_ = (getattr(S, "design", None) or {}).get("style")
+    if st_:                                                                   # a style has its own ranges (styles.py)
+        import styles as STY
+        X = {**X, **STY.STYLES[st_].get("expert", {})}
     M = measure(S)
     marks = {k: _in(M[k], r) for k, r in X.items()}
     for k in ("steps", "memory", "smooth", "evolve", "twice", "hats_move", "backbeat", "room", "blend", "playable", "faithful"):
@@ -309,7 +321,7 @@ def judge(S, recent=()):
     for who, things in WHO.items():
         t = [(WEIGHT.get(k, 1.0), marks[k]) for k in things if k in marks]
         out[who] = round(10 * (sum(a * b for a, b in t) / sum(a for a, _ in t)) ** 1.8, 2)   # strict: "fine" everywhere is a 7, not a 9
-    broken = [k for k in MUSTS.get(g, ()) if marks.get(k, 1.0) < 0.5]
+    broken = [k for k in MUSTS.get(g, ()) if (not st_ or k in ("backbeat", "faithful")) and marks.get(k, 1.0) < 0.5]
     bad = sum(not ok for ok, _ in getattr(S, "checks", []) or [])             # the composer's own checks
     out["total"] = round((out["Producer"] + out["Session Player"] + 1.3 * out["Head of Quality"]) / 3.3 - 1.5 * len(broken) - 0.8 * bad, 3)
     out["marks"], out["broken"], out["measured"] = {k: round(v, 2) for k, v in marks.items()}, broken, M

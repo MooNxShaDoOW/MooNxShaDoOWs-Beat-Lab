@@ -272,7 +272,8 @@ def dna(genre: str) -> dict:
     return GENRE_DNA.get(genre) or GENRE_DNA["trap"]
 
 
-def guide_text(genre: str) -> str:
-    d = dna(genre)
+def guide_text(genre: str, d: dict = None) -> str:
+    d = d or dna(genre)
+    genre = f"{d['style']} (a {genre} style)" if d.get("style") else genre
     return (f"{genre.upper()}: {d['summary']}\n  defining traits: " + "; ".join(d["traits"]) +
             ("\n  avoid: " + "; ".join(d["avoid"]) if d.get("avoid") else ""))

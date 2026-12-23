@@ -623,7 +623,9 @@ def list_beats(limit=300) -> list:
 
 
 GENRE_NAMES = {"gfunk": "g-funk", "boombap": "boom bap", "lofi": "lo-fi", "rb": "r&b", "hiphop": "hip hop", "hardrock": "hard rock",
-               "drumandbass": "drum and bass", "saudishaabi": "saudi shaabi"}
+               "drumandbass": "drum and bass", "saudishaabi": "saudi shaabi",
+               "jerseyclub": "jersey club", "jerseydrill": "jersey drill", "chicagodrill": "chicago drill", "jerkdrill": "jerk drill", "memphisrap": "memphis rap",
+               "modernwestcoast": "modern west coast"}
 
 
 def _list_beats(limit=300) -> list:
@@ -914,7 +916,7 @@ def catalog() -> dict:
             import genre_instruments as gi
             import composer as C_
             return {"ready": True, "warming": True, "genres": list(C_.GENRES), "moods": list(MOODS_FALLBACK),
-                    **_inst_catalog(gi, list(gi.NAMES.values())), "by_genre": {g: list(v) for g, v in gi.GENRE_INSTRUMENTS.items()}}
+                    **_inst_catalog(gi, list(gi.NAMES.values())), "by_genre": {g: list(v) for g, v in gi.GENRE_INSTRUMENTS.items()}, "styles": _styles()}
         except Exception:
             return {"ready": False}
     try:   # the composer's own kit on this PC (genre_instruments.py, English names) - the only instruments it plays
@@ -933,7 +935,19 @@ def catalog() -> dict:
         cat_ = _inst_catalog(gi, offered)
     except Exception:
         cat_ = {"instruments": [{"family": "All", "items": sorted(offered)}], "feel": {}}
-    return {"ready": True, "genres": [g for g in S._comp.GENRES], "moods": list(S._MOODS), **cat_, "by_genre": by_genre}
+    return {"ready": True, "genres": [g for g in S._comp.GENRES], "moods": list(S._MOODS), **cat_, "by_genre": by_genre, "styles": _styles()}
+
+
+def _styles() -> dict:
+    """{genre: [{name, say}]}: the styles that live in it (styles.py)."""
+    try:
+        import styles as ST
+        out = {}
+        for n, s in ST.STYLES.items():
+            out.setdefault(s["parent"], []).append({"name": n, "say": s["say"]})
+        return out
+    except Exception:
+        return {}
 
 
 def _inst_catalog(gi, offered) -> dict:

@@ -235,7 +235,7 @@ def beat_lab_status() -> dict:
 def list_choices(genre: str = "") -> dict:
     """The genres, moods and instruments Beat Lab knows, in its own spelling. Give a genre to see the instruments that suit it."""
     c = _choices()
-    out = {"genres": c.get("genres"), "moods": c.get("moods")}
+    out = {"genres": c.get("genres"), "moods": c.get("moods"), "styles": {g: {s["name"]: s["say"] for s in ss} for g, ss in (c.get("styles") or {}).items()}}
     if genre:
         g = _pick(genre, c.get("genres") or [], "a genre")[0]
         out.update(genre=g, instruments_that_suit_it=(c.get("by_genre") or {}).get(g))
@@ -290,8 +290,8 @@ def beat_parts(file: str = "") -> dict:
 # ------------------------------------------------------------------------------------------------ make
 @_tool
 def make_beat(genre: str, moods: list[str] | None = None, instruments: list[str] | None = None, bpm: int = 0, key: str = "", count: int = 1,
-              hook_early: bool = False, best_quality: bool = False) -> dict:
-    """Makes 1-3 new beats in a genre. Everything but the genre is optional - leave it out and the team chooses, which gives the most variety.
+              hook_early: bool = False, best_quality: bool = False, style: str = "") -> dict:
+    """Makes 1-3 new beats in a genre. style: a style inside the genre (list_choices), e.g. trap + "detroit", drill + "chicago drill". Everything but the genre is optional - leave it out and the team chooses, which gives the most variety.
     bpm 60-180; key like 'F minor' or 'C#m'; best_quality plays 3 versions and keeps the best (about 3x longer). Then call wait_for_beats."""
     c = _choices()
     g = _pick(genre, c.get("genres") or [], "a genre")
@@ -305,6 +305,12 @@ def make_beat(genre: str, moods: list[str] | None = None, instruments: list[str]
     k = _oneline(key, 12)
     if k and not re.fullmatch(r"(?i)[A-G](#|b)?\s*(m|min|minor|maj|major)?", k):
         raise BeatLabError("Write the key like 'F minor', 'C#m' or 'A major'.")
+    if style:
+        have = {s["name"]: gn for gn, ss in (c.get("styles") or {}).items() for s in ss}
+        st = _pick(style, have, "a style")[0]
+        if have[st] != g[0]:
+            raise BeatLabError(f"'{st}' is a {have[st]} style - use genre '{have[st]}' with it.")
+        g = [st]
     what = " ".join(md + g)
     text = (f"make {n} {what} beats" if n > 1 else f"make {'an' if what[0].lower() in 'aeiou' else 'a'} {what} beat") \
         + (f" with {_and(ins)}" if ins else "") + (f", {int(bpm)} bpm" if bpm else "") + (f", in {k}" if k else "") \

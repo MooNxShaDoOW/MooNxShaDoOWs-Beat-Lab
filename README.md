@@ -36,6 +36,18 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   works, how every review is calculated, tips and tricks
 - 15 languages, its own app window, everything runs on your PC
 
+## Coming in the next version
+
+- **Styles inside the genres**: Jersey club, Jersey drill, Detroit, Chicago drill, jerk, jerk drill, Memphis rap, Milwaukee and modern
+  West Coast, each with its own tempo, drum patterns and sounds. Pick a genre in Create and its styles appear under it.
+- **Drums built for every beat**: the kick, snare, clap and open hat are made for the genre or style (the kick tuned to the beat's key),
+  with the kit's own recordings inside them. The kick, snare and hi-hat patterns are new in every beat; the backbeat stays.
+- **A real tune**: four lines that belong together - an idea, its answer, one high point, an ending that comes home - instead of one
+  bar repeated. Hooks grow in their middle, the same way every time they come back.
+- **"No drums", "no hooks", "no piano", "no tag", "2 minutes long"** are followed when an AI assistant or you write them in a request.
+- **Fairer scores**: closer to how people rated the beats; a calm genre is no longer marked down for being calm.
+- Fixed: muting the arp in the Mixer was refused, and "darker" also made the beat louder.
+
 ## What's new in v1.4.1 (December 23)
 
 - **Swapping an instrument in the Mixer** moves the whole part to where that instrument plays, so the melody keeps its shape.

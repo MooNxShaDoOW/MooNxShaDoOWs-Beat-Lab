@@ -24,7 +24,11 @@ FOR = {   # what keeps time in each genre (weights)
     "trap": dict(tip=3, kit=3, paper=3, shank=2, finger=1), "drill": dict(tip=3, kit=3, paper=3, shank=1), "rage": dict(kit=3, paper=3, tip=2),
     "plugg": dict(chick=2, shaker=2, paper=3, kit=2, finger=1), "phonk": dict(loose=2, kit=3, paper=2, shaker=2), "boom bap": dict(loose=3, kit=3, brush=1, tamb=1, shaker=1),
     "lo-fi": dict(brush=3, shaker=2, finger=2, chick=2, kit=2), "hip hop": dict(shank=2, kit=3, shaker=2, brush=1, tamb=1, paper=1), "g-funk": dict(shaker=3, tamb=2, loose=2, kit=2),
-    "r&b": dict(shaker=3, finger=2, brush=2, chick=2, paper=1), "pop": dict(shaker=3, kit=2, tamb=2, paper=2)}
+    "r&b": dict(shaker=3, finger=2, brush=2, chick=2, paper=1), "pop": dict(shaker=3, kit=2, tamb=2, paper=2),
+    # the styles (styles.py): each keeps time its own way
+    "jersey club": dict(shaker=3, kit=2, tamb=2, tip=1), "jersey drill": dict(tip=3, kit=3, paper=2), "detroit": dict(paper=3, chick=2, kit=2, tip=1), "milwaukee": dict(kit=3, paper=2, tamb=1, tip=1),
+    "chicago drill": dict(kit=3, tip=3, shank=2, loose=1), "jerk": dict(paper=3, tip=2, shaker=2, finger=1), "jerk drill": dict(tip=3, paper=3, chick=1), "memphis rap": dict(loose=3, kit=3, chick=2),
+    "modern west coast": dict(shaker=3, finger=2, tamb=2, chick=1)}
 #  where it plays (share of beats): rests = out for the first bars of every phrase; late = comes in halfway through a verse; hooks = verses without it;
 #  trade = verses keep only the beats; thin = one phrase in two
 PLACES = {"trap": dict(rests=3, late=3, thin=2, trade=2), "drill": dict(rests=3, late=3, thin=2, trade=2), "rage": dict(rests=3, late=2, thin=2),

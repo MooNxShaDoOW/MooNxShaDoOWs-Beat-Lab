@@ -57,6 +57,68 @@ def _kick(r, g, snare):
     return tuple(sorted(k))
 
 
+# the snare around the backbeat (23 Dec, MooNxShaDoOW: "drum pattern snares too"): {bar of four: [(step of 48, strength)]}. The backbeat itself is the genre.
+SN_HALF = {"plain": {}, "late two": {1: [(42, .5)]}, "pull": {3: [(36, .55), (42, .45)]}, "double": {1: [(27, .38)], 3: [(27, .38)]}, "lead in": {3: [(18, .34), (21, .44)]},
+           "answer": {1: [(45, .42)], 3: [(39, .38), (45, .5)]}, "skip": {3: [(33, .5)]}, "triplet": {3: [(40, .38), (44, .48)]}, "early": {1: [(15, .36)], 3: [(15, .36), (42, .44)]},
+           "call": {0: [(42, .34)], 2: [(42, .34)], 3: [(36, .5)]}}
+SN_FULL = {"plain": {}, "ghosts": {0: [(21, .26)], 1: [(21, .26), (45, .28)], 2: [(21, .26)], 3: [(33, .26), (45, .3)]}, "push": {1: [(33, .4)], 3: [(33, .4)]}, "turn": {3: [(42, .42), (45, .5)]},
+           "drag": {1: [(9, .24)], 3: [(9, .24), (33, .28)]}, "early": {3: [(30, .44)]}, "late": {1: [(42, .34)], 3: [(42, .34)]}, "shuffle": {0: [(9, .24)], 1: [(27, .26)], 2: [(9, .24)], 3: [(27, .26), (45, .34)]}}
+SN_LIKES = {"trap": ("late two", "pull", "double", "lead in", "answer", "triplet", "plain"), "drill": ("double", "answer", "early", "plain", "lead in", "triplet"),
+            "phonk": ("plain", "late two", "pull", "call", "skip"), "rage": ("plain", "late two", "pull", "answer", "triplet"), "plugg": ("double", "early", "call", "answer", "skip", "late two"),
+            "boom bap": ("ghosts", "push", "drag", "shuffle", "early", "late"), "hip hop": ("ghosts", "push", "turn", "early", "late", "plain"), "g-funk": ("ghosts", "plain", "late", "shuffle", "turn"),
+            "lo-fi": ("ghosts", "drag", "plain", "shuffle", "late"), "r&b": ("plain", "ghosts", "late", "drag"), "pop": ("plain", "turn", "push", "late")}
+
+
+# drill's hats: 3+3+2 is the genre, but not one fixed bar - (bar 1, bar 2) lines, most hits on the 3+3+2 grid
+DRILL = {"classic": ((0, 9, 18, 24, 33, 42), (0, 9, 18, 24, 33, 42)), "rolling": ((0, 9, 18, 24, 33, 42), (0, 9, 18, 27, 36, 42)), "held": ((0, 9, 18, 24, 33), (0, 9, 18, 24, 42)),
+         "skip": ((0, 9, 24, 33, 42), (0, 9, 18, 33, 42)), "push": ((0, 9, 18, 24, 30, 42), (0, 9, 18, 24, 33, 42)), "lean": ((0, 9, 18, 24, 33, 39), (0, 9, 18, 24, 33, 42)),
+         "ghost": ((0, 6, 9, 18, 24, 33, 42), (0, 9, 18, 24, 33, 42, 45)), "answer": ((0, 9, 18, 24, 33, 42), (0, 9, 18, 24)), "late": ((9, 18, 24, 33, 42), (0, 9, 18, 24, 33, 42))}
+
+
+def few_hats(G, seed, last=()):
+    """A genre with few hats (plugg, Detroit, West Coast) had three lines in all: now one or two quiet strokes of this beat's own beside them."""
+    if len(G["hats"]) > 4:
+        return G
+    r = random.Random(f"{seed or 1}:few-hats")
+    used = [tuple(((x or {}).get("groove") or {}).get("hats") or ()) for x in list(last or ())[:6]]
+    base = tuple(G["hats"])
+    for _ in range(12):
+        s = set(base) | set(r.sample((3, 9, 15, 21, 27, 33, 39, 45), r.choice((0, 1, 1, 2))))
+        if len(base) == 4 and r.random() < .3:
+            s.discard(r.choice(base[1:]))
+        if tuple(sorted(s)) not in used:
+            break
+    G["hats"] = tuple(sorted(s))
+    return G
+
+
+def drill_hats(seed, last=()):
+    r = random.Random(f"{seed or 1}:drill-hats")
+    used = [((x or {}).get("groove") or {}).get("drill", {}).get("name") for x in list(last or ())[:5]]
+    name = r.choice([k for k in DRILL if k not in used] or list(DRILL))
+    return {"name": name, "bars": [list(x) for x in DRILL[name]], "acc": r.choice(("pairs", "pairs", "first", "level")), "into": round(r.uniform(.15, .55), 2), "roll": r.choice((2, 1.5, 3, 2, 4))}
+
+
+def snares(genre, seed, main, feel=None, last=()):
+    """This beat's snare line: the backbeat of the genre (main) and its own hits around it, not the way the last beats did it."""
+    F, r = feel or {}, random.Random(f"{seed or 1}:snares")
+    half = max(len(main[0]), len(main[1])) == 1
+    pool = SN_HALF if half else SN_FULL
+    likes = [k for k in SN_LIKES.get(genre, tuple(pool)) if k in pool] or list(pool)
+    if F.get("drums") == "strict":
+        return {"name": "plain", "adds": {}}
+    used = [((x or {}).get("snares") or {}).get("name") for x in list(last or ())[:max(1, len(likes) - 2)]]
+    name = r.choice([k for k in likes if k not in used and not (k == "plain" and F.get("drums") == "wild")] or likes)
+    adds = {}
+    for b, hits in pool[name].items():
+        keep = [(s, round(v * r.uniform(.88, 1.1), 2)) for s, v in hits if all(abs(s - m) > 2 for m in main[b % 2])]
+        if keep:
+            adds[b] = keep
+    if F.get("drums") == "wild":
+        adds.setdefault(3, []).append((r.choice((30, 39, 45)) if half else r.choice((27, 42, 45)), .45))
+    return {"name": name, "adds": adds}
+
+
 def _simpler(r, k):
     """The verse's version of the hook's kick: one or two hits less or moved - a drummer keeps his pattern and eases off."""
     k = list(k)

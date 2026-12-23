@@ -74,7 +74,7 @@ def _studio_sync(request: str = "", message: str = "", text: str = "") -> str:
         _JOB["done"].wait(timeout=3600)
         return "(same request as the one already running - its result:)\n" + str(_JOB.get("result") or "")
     # 23 Dec: the Mixer's and the Export window's own orders are not sentences - "mute the arp" was refused as an instrument we don't have
-    rg_ = "" if str(msg).startswith(("mixer edit {", "pro export {")) else _removed_genre_asked(msg) or _removed_instrument_asked(_wishes_in(msg)["text"])
+    rg_ = "" if str(msg).startswith(("mixer edit {", "pro export {")) else ("" if _style_in(msg)[0] else _removed_genre_asked(msg)) or _removed_instrument_asked(_style_in(_wishes_in(msg)["text"])[1])
     if rg_:
         return _finish(rg_)
     _JOB["id"] += 1   # any older job still running (the user stopped it) quits at its next step
@@ -141,6 +141,47 @@ def _swap_genre(req: str, genre: str) -> str:
     return f"{out} {genre}"
 
 
+def _style_in(msg):
+    """A style named in the request (styles.py) -> (what, the sentence with the parent genre in its place).
+    what: '' none; 'detroit' a style; ('trap', 'Florida') = no style of its own yet, its closest genre; ['detroit', '', ..] = one per beat of a list."""
+    t = str(msg or "")
+    try:
+        import styles as _sty
+    except Exception:
+        return "", t
+    if re.search(r"(?i)\b(remix|swap|restyle)\b", t):
+        return "", t
+    parts = re.split(r"(https?://\S+)", t)
+    words = " ".join(parts[::2])
+    m = re.search(r":\s*(.+)$", words)                                         # '3 beats: detroit, jerk, trap'
+    if m and "," in m.group(1):
+        toks = [x for x in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", m.group(1)) if x.strip()][:3]
+        got = [(n_, _sty.STYLES[n_]["parent"]) if n_ else ("", _comp.genre_of(x)) for x in toks for n_ in (_sty.find(x),)]
+        if len(got) >= 2 and all(g for _, g in got) and any(n_ for n_, _ in got):
+            return [n_ for n_, _ in got], words[: m.start()] + ": " + ", ".join(g for _, g in got)
+    n = _sty.find(t)
+    if n:
+        rx, g_ = _sty.STYLES[n]["words"], _sty.STYLES[n]["parent"]
+    else:
+        near = _sty.nearest(t)
+        if not near:
+            return "", t
+        rx, g_, n = next(k for k, v in _sty.NEAREST.items() if v == near), near[0], near
+    rx = rf"(?i)(?<![\w-])(?:{rx})(?:\s+rap)?(?![\w-])"
+    own_ = _genres_in_text(re.sub(rx, " ", words))
+    if isinstance(n, tuple) and own_:                                         # 'a florida drill beat': he named the genre himself
+        return "", t
+    done = False
+    for i in range(0, len(parts), 2):
+        if own_:                                                              # 'detroit trap beat': the style decides which genre it lives in
+            for x in own_:
+                parts[i] = re.sub(rf"(?i)(?<![\w-]){re.escape(x)}(?![\w-])", " ", parts[i])
+        if not done and re.search(rx, parts[i]):
+            parts[i], done = re.sub(rx, f" {g_} ", parts[i], count=1), True
+            parts[i] = re.sub(rx, " ", parts[i]) if not re.search(rx, g_) else parts[i]
+    return n, re.sub(r"[ ]+", " ", "".join(parts)).strip()
+
+
 def _wishes_in(msg) -> dict:
     """What the sentence leaves out or fixes: "no drums", "without hooks", "no piano", "2 minutes" (wishes.py)."""
     try:
@@ -168,7 +209,7 @@ def _studio_run(msg: str) -> str:
         return pro_export(pl_.get("beat", ""), pl_.get("what"))
     if re.match(r"(?i)\s*(?:please\s+)?(?:delete|erase|trash|throw away|get rid of)\b", str(msg)) and not re.search(r"https?://|\b(make|create)\b", str(msg), re.I):
         return ("studio understood: help | nothing was deleted and nothing was made. The studio never deletes beats by request - "   # 23 Dec: it made a NEW beat
-                "use the bin button next to the beat in your library.")
+                "to remove one, open it in the Library, press Show in folder and delete the file there.")
     r = _route(msg)
     if r["mode"] == "again":   # "another take" / "again" / "one more" -> the last beat/swap/restyle request, new seed
         try:
@@ -206,6 +247,24 @@ def _studio_run(msg: str) -> str:
                 _comp.WISHES = w_["prefs"]
                 if r["args"].get("reference_audio_path") and set(w_["prefs"]) - {"mute", "no_tag"}:
                     _warn("a beat like a song keeps the song's own form and sounds - only 'no drums / no <part>' and 'no tag' were applied")
+    st_, st_text = _style_in(msg) if r["mode"] in ("beat", "help") and _comp is not None else ("", msg)
+    if st_:                                                                   # 23 Dec: Detroit, Jersey club, jerk ... came out as plain hip hop
+        r3_ = _route(st_text)
+        if r3_["mode"] == "beat":
+            r3_["notes"] = [n_ for n_ in list(r["notes"]) + list(r3_["notes"]) if n_ != "not a music request I recognise"]
+            r3_["notes"] = list(dict.fromkeys(r3_["notes"]))
+            if isinstance(st_, tuple):
+                r3_["notes"].append(f"{st_[1]} has no style of its own here yet - made as {st_[0]}, its closest")
+                _warn(f"{st_[1]} has no style of its own in Beat Lab yet - this is a {st_[0]} beat, its closest relative")
+            elif isinstance(st_, list):
+                r3_["args"]["take_genres"] = [x.strip() for x in st_text.rsplit(":", 1)[1].split(",")]
+                r3_["args"]["takes"], r3_["args"]["genre"] = len(st_), ""
+                _comp.WISHES = dict(_comp.WISHES or {}, styles=st_)
+                r3_["notes"].append("styles: " + ", ".join(x or g_ for x, g_ in zip(st_, r3_["args"]["take_genres"])))
+            else:
+                _comp.WISHES = dict(_comp.WISHES or {}, style=st_)
+                r3_["notes"].append(f"style: {st_}")
+            r, msg = r3_, st_text
     a = r["args"]
     _RESEARCH["notes"] = []
     _RESEARCH["song"] = {}
