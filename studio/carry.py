@@ -132,6 +132,30 @@ def _room(S, p_, bed):
                     on.remove(p)
 
 
+def trim(S):
+    """... and on average not either, by the team's own count (it counts the bass too). The last places give way first, the way out of the intro last.
+    Called again when the players are done: a turn or a held note may have carried a part into the next phrase."""
+    import team_room as TR
+    p_ = (getattr(S, "design", None) or {}).get("carry")
+    if not p_ or p_["way"] == "switch":
+        return
+    bed, pf = p_.get("bed"), max(1, int(round(S.bpm / S.felt)))
+    m = TR.measure(S)
+    top = min(_most(S) + (0.8 if getattr(S, "density", None) == "lush" else 0.4), m["hook"] - 0.4)
+    _, (_, v0, vnb) = first(S)
+    spots = [(s0 + k, min(s0 + nb, s0 + k + 2 * pf)) for name, s0, nb in S.sections if name.startswith("verse") for k in range(0, nb, 2 * pf)][::-1]
+    for keep in (True, False):                                                 # only when nothing else helps, the first verse gives too
+        for p in [q for q in ("arp", "counter", "double", "pad") if q != bed] + [bed, "lead"]:
+            for a, b in spots:
+                if m["verse"] <= top:
+                    return
+                t0, t1 = a * S.bar_s, b * S.bar_s
+                on = [q for q in ("chords", "lead", "counter", "arp", "double", "pad") if _at(S.notes.get(q), t0, t1)]
+                if p in on and len(on) > 2 and not (keep and p in (bed, "lead") and v0 <= a < v0 + 4 * pf):
+                    S.notes[p] = [n for n in S.notes[p] if not t0 - 0.03 <= n[0] < t1 - 0.03]
+                    m = TR.measure(S)
+
+
 def keeps(S, b):
     """Does the chord player keep his whole figure in this bar? The first eight counted bars after the intro (touch.comp plays less under a verse)."""
     p_ = (getattr(S, "design", None) or {}).get("carry")

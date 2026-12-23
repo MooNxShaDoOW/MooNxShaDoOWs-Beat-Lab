@@ -2804,6 +2804,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             TOUCH.play(S, seed)
         if variety >= 27:
             S.breaths = one_player(S)
+        if CARRY_:
+            CARRY_.trim(S)
         same_hooks(S)
     S.checks = producer_review(S)
     if getattr(S, "human", False):                                            # the Session Player's notes for the team report
