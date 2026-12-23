@@ -39,10 +39,10 @@ The team's <b>Session Player</b> plays every part the way musicians play that in
 drill, trap and pop on the grid, boom bap, lo-fi, r&b and g-funk laid back behind it; each genre's colour on its instruments.
 The piano is re-pedalled as the harmony moves (with the real key-release sound), strings, winds and voices sit a
 few cents off like real players, a soft note on a one-layer sound is darker than a hard one, and recorded sounds come before
-modelled ones. <b>Human feel</b> in the Mixer (Sound & feel) makes him tighter or looser. His line in the report says how he played the beat. (His knowledge comes from producers' and players' own guides - the sources are
-kept with it in <code>session_player.py</code>.)
-The <b>Producer</b> works with him: each melodic part is placed by how loud it really sounds, a low cut leaves the low end to the 808 and bass,
-and the other parts step aside where the lead sings. The <b>mood</b> you pick changes how he plays (touch, timing, colour).
+modelled ones. <b>Human feel</b> in the Mixer (Sound & feel) makes the playing tighter or looser. The Session Player's line in the report says how the beat was played. (The knowledge comes from producers' and players' own guides - the sources are
+kept in <code>session_player.py</code>.)
+The <b>Producer</b> works alongside: each melodic part is placed by how loud it really sounds, a low cut leaves the low end to the 808 and bass,
+and the other parts step aside where the lead sings. The <b>mood</b> you pick changes the playing (touch, timing, colour).
 The studio's own modelled instruments (Rhodes, Wurlitzer, organ, music box, celesta, toy piano, choir, accordion, harmonica, steelpan, handpan) are built from how the real ones make their sound - a Rhodes only barks when it's hit hard.
 It auditions several drum kits and 808s and keeps the one the team likes best. When you ask for several genres, the next beat is already being played while this one is mastered; before every beat the studio checks how busy your PC is and how hot the graphics card is, and slows down when it needs to (Settings - Performance - Light never does two things at once).</li>
 <li><b>The mix and master</b>: each instrument is balanced and EQ'd on its own (never the whole mix), aimed at the genre's

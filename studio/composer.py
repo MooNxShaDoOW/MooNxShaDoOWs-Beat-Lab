@@ -326,7 +326,7 @@ GROOVE
   Boom bap / lo-fi: snare on 2 and 4, swung hats, bass guitar, dusty and warm. R&B: 7th/9th chords, soft kit, space.
 WHAT NOT TO MAKE
 - No random new drum pattern every bar; no notes that rub against the chord on strong beats; no key changes mid-beat.
-- No fixed layer count (22 Dec, his call): each beat gets its own density - from sparse (a riff, drums and bass) to
+- No fixed layer count (22 Dec): each beat gets its own density - from sparse (a riff, drums and bass) to
   lush (5-6 layers in the hook) - hooks always fuller than verses; the layers in verses sit out of the vocal range.
 - No 808 hitting between kicks in a way that fights them; no silence longer than 2 beats except the planned pre-hook drop.
 - No identical 16-bar blocks; no 30-second outros; no intro longer than ~15 s before something happens."""

@@ -142,7 +142,7 @@ T = {
     "الفحص النهائي": ["final check", "الفحص الأخير", "最终检查", "फ़ाइनल चेक", "revisión final", "check final", "ফাইনাল চেক", "checagem final", "финальная проверка", "فائنل چیک", "son kontrol", "cek akhir", "最終チェック", "최종 점검", "Endkontrolle"],
     "توقيع المنتج": ["producer tag", "توقيع المنتج", "制作人签名音", "प्रोड्यूसर टैग", "tag del productor", "tag du producteur", "প্রোডিউসার ট্যাগ", "tag do produtor", "тег продюсера", "پروڈیوسر ٹیگ", "prodüktör etiketi", "producer tag", "プロデューサータグ", "프로듀서 태그", "Producer-Tag"],
     "ملخص البيت": ["Beat summary", "ملخّص اللحن", "Beat 概要", "बीट का सार", "Resumen del beat", "Résumé du beat", "বিটের সারাংশ", "Resumo do beat", "Кратко о бите", "بیٹ کا خلاصہ", "Beat özeti", "Ringkasan beat", "ビートの概要", "비트 요약", "Beat-Übersicht"],
-    "ما قرأه الباحث وبحث عنه": ["what he read, looked up and found", "وش قرأ ووش دوّر ووش لقى", "他读到、查到和发现的", "उसने क्या पढ़ा, खोजा और पाया",
+    "ما قرأه الباحث وبحث عنه": ["what was read, looked up and found", "وش قرأ ووش دوّر ووش لقى", "他读到、查到和发现的", "उसने क्या पढ़ा, खोजा और पाया",
                                 "lo que leyó, buscó y encontró", "ce qu'il a lu, cherché et trouvé", "সে কী পড়ল, খুঁজল আর পেল",
                                 "o que ele leu, pesquisou e achou", "что он прочитал, искал и нашёл", "اس نے کیا پڑھا، ڈھونڈا اور پایا",
                                 "ne okudu, neye baktı, ne buldu", "yang dia baca, cari, dan temukan", "読んだこと・調べたこと・見つけたこと",

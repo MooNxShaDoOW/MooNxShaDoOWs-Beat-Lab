@@ -81,11 +81,11 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   strings and winds legato (winds breathe, saxes scoop, long notes swell and get vibrato), guitar chords strummed and its
   lines fretted with hammer-ons and pull-offs, keys rolled and touched lightly, the g-funk whistle gliding; drill, trap
   and pop on the grid, boom bap, lo-fi, r&b and g-funk laid back behind it with the counter-melody swinging with the
-  drums; each genre's colour on its instruments. His knowledge and its sources live in `studio/session_player.py`.
+  drums; each genre's colour on its instruments. The knowledge and its sources live in `studio/session_player.py`.
   Piano re-pedalled with each chord change (with real key-release sounds), strings and voices a few cents apart like
   players, a bass player in the pocket with the kick (finger lifts, slides), oud / qanun / banjo tremolo. **Human feel**
   in the Mixer: tight, natural or loose.
-- **The Producer** works with him: every melodic part is placed by how loud it really sounds, a proper low cut keeps the
+- **The Producer** works alongside: every melodic part is placed by how loud it really sounds, a proper low cut keeps the
   low end for the 808 and bass, the other parts step aside where the lead sings - written on the beat's report.
 - **Realer instruments**: piano plays a sampled upright with a note every 2 semitones (was every 7), tenor sax plays
   non-vibrato recordings (vibrato only where a player adds it), recorded instruments stay in the range they were
@@ -125,8 +125,8 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
 - **YouTube blocking downloads?** Paste the same song's **Spotify, Apple Music or Deezer** link (the studio reads the
   song's name and gets the audio from SoundCloud - only if it's really the same song), a **SoundCloud** link, or use
   the song's MP3 on your PC. A song typed by name switches to SoundCloud by itself.
-- **Reports tell the whole session** (TXT and Word, 15 languages): a **Researcher** part (how he read your words, what he
-  looked up, what he measured from the link, where the genre DNA comes from) and **What happened, step by step** -
+- **Reports tell the whole session** (TXT and Word, 15 languages): a **Researcher** part (how your words were read, what was
+  looked up, what was measured from the link, where the genre DNA comes from) and **What happened, step by step** -
   request, team meeting, your Mixer choices, the takes and which one the critic kept, mastering, DJ touches, producer
   tag, final check, Head of Quality, the team's scores, problems on the way and the time each stage took.
 - Warnings now show on the result card.

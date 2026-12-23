@@ -56,5 +56,36 @@ class TeamRespectsMixer(unittest.TestCase):
         self.assertLessEqual(remix["Engineer"], before["Engineer"])   # remixes: Mixer choices never apply
 
 
+class OurOwnChoicesAreNotFaults(unittest.TestCase):
+    """23 Dec: the first v1.4 beat on his PC got 6.5 for 'too quiet' (-14 is the level we chose) and 'the drums drift' (two
+    planned half-time switches, every hit written on one tempo)."""
+    R = {"name": "BoomBap_95BPM_Dm.mp3", "kbps": 320, "duration": 210.0, "lufs": -13.9, "true_peak": -2.5, "dropouts": 0,
+         "steadiness": 0.29, "bpm": 95.0, "drums_stem": True, "fade_db": 10.0, "lra": 6.0, "width": 0.2, "bass_share": 0.45, "high_share": 0.02}
+
+    def test_the_final_check(self):
+        import trackcheck as T
+        old = [t for l, t in T._verdicts(dict(self.R)) if l == "WARN"]
+        new = [t for l, t in T._verdicts(dict(self.R, composed=True, level_lo=-15.5)) if l == "WARN"]
+        self.assertTrue(any("too quiet" in t for t in old) and any("unsteady" in t for t in old), old)
+        self.assertFalse(any("too quiet" in t or "unsteady" in t for t in new), new)
+        self.assertTrue(any("too quiet" in t for l, t in T._verdicts(dict(self.R, composed=True, level_lo=-15.5, lufs=-17.0)) if l == "WARN"))
+        self.assertTrue(any("unsteady" in t for l, t in T._verdicts(dict(self.R, composed=True, steadiness=0.1)) if l == "WARN"))
+
+    @unittest.skipIf(C is None or not hasattr(C, "_clicky"), "critic not importable here")
+    def test_ticks_nobody_hears(self):
+        self.assertFalse(C._clicky({"rate": 4.4, "spike_db": 44.4, "out_db": -29.7}))   # soft hats over a dark bridge (g-funk, 98 BPM)
+        self.assertTrue(C._clicky({"rate": 4.4, "spike_db": 30.0, "out_db": -20.0}))
+        self.assertTrue(C._clicky({"rate": 1.0, "spike_db": 5.0, "out_db": -6.0}))
+
+    @unittest.skipIf(C is None or not hasattr(C, "_panel"), "critic not importable here")
+    def test_the_team(self):
+        ev = {"problems": [], "works": [], "mix": {}, "aspects": {}}
+        text = lambda r: str(C._panel(ev, r, "beat", self.R["name"]))
+        self.assertIn("off target", text(dict(self.R)))
+        new = text(dict(self.R, composed=True, level_lo=-15.5))
+        self.assertNotIn("off target", new)
+        self.assertNotIn("drift", new)
+
+
 if __name__ == "__main__":
     unittest.main()

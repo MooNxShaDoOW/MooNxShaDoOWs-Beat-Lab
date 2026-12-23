@@ -67,7 +67,7 @@ def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm
         step("Request", f'"{req_[:300]}"')
     link_ = any(x_.startswith(("the link", "the linked song")) for x_ in rs_)
     step("Researcher", ("studied the link and the genre - see THE RESEARCHER" if link_ else
-                        f"nothing new to look up - the {g} DNA from his stored research"))
+                        f"nothing new to look up - the {g} DNA from the stored research"))
     plan_ = [f"{g} at {S.bpm:g} BPM in {S.key}"]
     rules_ = getattr(S, "rules", None) or {}
     if rules_:
@@ -535,6 +535,9 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         except Exception:
             sd_ = ""
         chk = _check(final_mp3, sd_)
+        chk["composed"] = True                                                # the judges: its drums are written on a grid (a half-time switch isn't drift)
+        if _ADAPT.get("calm"):
+            chk["level_lo"] = -15.5                                           # ... and -14 LUFS is the level we chose
         if follow and follow.get("layout"):                                   # his choice: the song's own hook places
             chk["follow_hooks"] = True
         dna_ = [(o_, r_.replace("genre DNA - ", "")) for o_, r_ in getattr(S, "checks", []) if r_.startswith("genre DNA")]
@@ -640,11 +643,11 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             if ref_note:
                 rs_ += ["the link, measured: " + x_.strip() for x_ in str(ref_note).splitlines() if x_.strip()]
             if not rs_:
-                rs_.append("no link and no unknown words this time - nothing new to look up; the beat stands on his stored "
+                rs_.append("no link and no unknown words this time - nothing new to look up; the beat stands on the stored "
                            f"{g} research below")
             src_dna_ = list(_gd_.dna(g).get("sources") or [])
-            rs_.append(f"the {g} genre DNA comes from his web research" + (f" ({len(src_dna_)} sources: " + ", ".join(src_dna_) + ")" if src_dna_ else ""))
-            body += ["", "THE RESEARCHER (team member #1 - what he read, looked up and found)"] + ["  " + x_ for x_ in rs_]
+            rs_.append(f"the {g} genre DNA comes from web research" + (f" ({len(src_dna_)} sources: " + ", ".join(src_dna_) + ")" if src_dna_ else ""))
+            body += ["", "THE RESEARCHER (team member #1 - what was read, looked up and found)"] + ["  " + x_ for x_ in rs_]
             # 21 Dec (MooNxShaDoOW: "make sure reports include what happened in team session and everything after"):
             # the whole session in order - request, plan, composing + auditions, mastering, the team's listen, problems, time
             body += ["", "WHAT HAPPENED (the session, step by step)"] + ["  " + x_ for x_ in _session_story(

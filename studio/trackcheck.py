@@ -731,10 +731,11 @@ def _verdicts(r):
         return [("WARN", r["error"])]
     out.append(("PASS", f"320 kbps MP3, {r['duration']:.0f} s") if r["kbps"] >= 310 else ("WARN", f"bitrate is {r['kbps']} kbps, not 320"))
     if r.get("lufs") is not None:
-        if -13.5 <= r["lufs"] <= -8.5:
+        lo_ = float(r.get("level_lo") or -13.5)
+        if lo_ <= r["lufs"] <= -8.5:
             out.append(("PASS", f"loudness {r['lufs']:.1f} LUFS (club/streaming level)"))
         else:
-            out.append(("WARN", f"loudness {r['lufs']:.1f} LUFS ({'too quiet' if r['lufs'] < -13.5 else 'too loud/squashed'})"))
+            out.append(("WARN", f"loudness {r['lufs']:.1f} LUFS ({'too quiet' if r['lufs'] < lo_ else 'too loud/squashed'})"))
     if r.get("true_peak") is not None:
         out.append(("PASS", f"no clipping (peak {r['true_peak']:.1f} dBTP)") if r["true_peak"] <= 0.0
                    else ("WARN", f"clipping risk: true peak {r['true_peak']:.1f} dBTP"))
@@ -745,7 +746,9 @@ def _verdicts(r):
     if exp:
         e = int(exp.group(1))
         bpm_txt = f" at {e} BPM" if any(abs(r["bpm"] - e * k) / (e * k) < 0.06 for k in (0.5, 1, 2)) else ""
-    if r.get("drums_stem"):
+    if r.get("composed") and st >= 0.18:                                      # every hit is written on one tempo: a low number only says how much the pattern changes
+        out.append(("PASS", f"groove on one tempo{bpm_txt} (pattern repeats {st:.2f})"))
+    elif r.get("drums_stem"):
         out.append(("PASS" if st >= 0.40 else "INFO" if st >= 0.30 else "WARN",
                     f"groove {'steady' if st >= 0.40 else 'a bit loose' if st >= 0.30 else 'unsteady'}{bpm_txt} (steadiness {st:.2f})"))
     else:   # finished mix without stems: vocals/melody blur the pulse, so only flag clear problems

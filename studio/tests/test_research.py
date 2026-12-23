@@ -130,7 +130,7 @@ file: D:\\beats\\GFunk_99BPM_Am_Hook1@39s_Hook2@87s.mp3
 length: 3:14
 composed: g-funk at 99 BPM in Am
 
-THE RESEARCHER (team member #1 - what he read, looked up and found)
+THE RESEARCHER (team member #1 - what was read, looked up and found)
   read / looked up: gfunk -> g-funk
   the link, measured: reference: tempo 99 and key Am measured from 'Some Song'
   the g-funk genre DNA comes from his web research (1 sources: https://en.wikipedia.org/wiki/G-funk)

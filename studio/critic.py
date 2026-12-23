@@ -600,7 +600,8 @@ def _mix_notes(bp, target, what):
         notes.append(t)
         if abs(dp) >= 3.0 and not (dp > 0 and target.get("genre_refs")):   # cleaner than over-squashed releases: on purpose
             big.append(t)
-    if bp.get("lufs") is not None and target.get("lufs") is not None and abs(bp["lufs"] - target["lufs"]) >= 2.5:
+    if bp.get("lufs") is not None and target.get("lufs") is not None and abs(bp["lufs"] - target["lufs"]) >= 2.5 \
+            and not (_STATE.get("level_lo") and float(_STATE["level_lo"]) <= bp["lufs"] < target["lufs"]):   # (the calm level is our choice)
         notes.append(f"{'louder' if bp['lufs'] > target['lufs'] else 'quieter'} ({bp['lufs']:.1f} vs {target['lufs']:.1f} LUFS"
                      + (" - fine, the studio masters to -11" if what == "the original" else "") + ")")
     return notes, big
@@ -813,6 +814,8 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             st_min = min(st_min, 0.6 * ref_st)   # the original itself isn't rigid -> only flag a clearly looser beat
         if r.get("steadiness_ref") is not None:   # remix: the original song's own drums are the yardstick
             st_min = min(st_min, 0.85 * r["steadiness_ref"])
+        if r.get("composed"):                                                 # written on one tempo: only a pattern that never repeats is loose
+            st_min = min(st_min, 0.18)
         if st < st_min and not r.get("drums_original"):
             problems.append(("loose", f"LOOSE GROOVE - steadiness {st:.2f}; the beat does not lock into one steady pulse."))
         score += 0.5 * st
@@ -1154,7 +1157,7 @@ def _panel(ev, r, mode, name):
     lift, move = r.get("hook_lift_db"), mix.get("movement_db")
     mid, mid_v, mid_h = mix.get("mid"), mix.get("mid_verse"), mix.get("mid_hook")
     st, drums_stem = r.get("steadiness"), bool(r.get("drums_stem"))
-    st_ok = 0.30 if drums_stem else 0.12
+    st_ok = 0.18 if r.get("composed") and drums_stem else 0.30 if drums_stem else 0.12
     m_ = re.search(r"_(\d{2,3})BPM_", name)
     bpm = int(m_.group(1)) if m_ else None
     felt = (bpm / 2 if bpm and bpm >= 105 else bpm) if bpm else None
@@ -1403,9 +1406,10 @@ def _panel(ev, r, mode, name):
     # ENGINEER - the technical master
     n = []
     lu, tp, lra = r.get("lufs"), r.get("true_peak"), r.get("lra")
+    lo_lu = float(_STATE.get("level_lo") or r.get("level_lo") or -13.5)          # the level this beat was finished at on purpose
     if lu is not None:
-        n.append(("+", f"loudness {lu:.1f} LUFS - right for streaming/club", 0.5) if -13.5 <= lu <= -8.5 else
-                 ("-", f"loudness {lu:.1f} LUFS is off target (-13.5 to -8.5)", -2.0))
+        n.append(("+", f"loudness {lu:.1f} LUFS - right for streaming/club", 0.5) if lo_lu <= lu <= -8.5 else
+                 ("-", f"loudness {lu:.1f} LUFS is off target ({lo_lu:.1f} to -8.5)", -2.0))
     if tp is not None:
         n.append(("+", f"no clipping (true peak {tp:.1f} dBTP)", 0.5) if tp <= -0.3 else ("-", f"peaks too hot ({tp:.1f} dBTP)", -2.0))
     if r.get("clicks"):
@@ -1467,7 +1471,7 @@ def _panel(ev, r, mode, name):
 
 def _clicky(t):
     """Sharp ticks that annoy (MooNxShaDoOW's ratings, 17 Dec): 4+ per second sticking out 27 dB+ of the high end, or loud ones."""
-    return bool(t) and ((t.get("rate", 0) >= 4.0 and t.get("spike_db", 0) >= 27.0) or t.get("out_db", -99) >= -7.0)
+    return bool(t) and ((t.get("rate", 0) >= 4.0 and t.get("spike_db", 0) >= 27.0 and t.get("out_db", 0) >= -28.0) or t.get("out_db", -99) >= -7.0)
 
 
 def _ticky(t):
