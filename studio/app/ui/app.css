@@ -142,6 +142,8 @@ h3{font-size:14px;font-weight:600;margin-bottom:6px}
 .row-item>div:nth-child(2){min-width:0}
 .row-item .s{color:var(--mut);font-size:12px;margin-top:4px}
 .row-item .fx{color:var(--mut);font-size:12px;line-height:1.4}
+.lib-styles{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;padding-inline-start:12px;border-inline-start:2px solid color-mix(in srgb,var(--a1) 50%,transparent)}
+.lib-styles .chip{font-size:12px;padding:4px 10px}
 .row-item .acts{align-items:center}
 .rate{display:flex;gap:8px;align-items:center}
 .rate input[type=range]{width:120px;accent-color:var(--a2)}

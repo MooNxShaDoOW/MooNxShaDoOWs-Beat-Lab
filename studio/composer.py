@@ -1755,7 +1755,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 25, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 26, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -4371,6 +4371,8 @@ def aim_at_refs(S, drums, bass, melody):
         import styles as STY
         lo_s = max(0.0, STY.low(S.design["style"]) - 0.08)                    # the master lifts every kick at 40-80 Hz: measured +0.05 to +0.15
         T = dict(T, bass=lo_s) if lo_s and "bass" in T else T
+    if "width" in T and not song_ and ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 26:
+        T = dict(T, width=max(0.17, float(T["width"])))                       # 24 Dec: the old boom bap records are nearly mono (0.11); beats were squeezed from 0.24 to that, came out at 0.08 and were rightly marked "narrow"
     before = _mix_read(drums, bass, melody)
     F_ = getattr(S, "feel", None) or {}                                       # what he chose himself isn't 'aimed' back
     # 1) punch: denser drums where the references are denser (a softer clip of the kit's peaks, never below 4.5 dB)

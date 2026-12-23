@@ -317,7 +317,7 @@ async function drawCardWave(el) {
 }
 
 // ---------------------------------------------------------------- library
-let BEATS = [], filt = "all";
+let BEATS = [], filt = "all", sub = "";   // filt: a genre with all its styles, sub: one style of it (or the plain genre)
 async function loadBeats() {
   const had = BEATS.length > 0;
   const r = await api("/api/beats"); BEATS = r.beats || []; drawLib(); drawRecent(); drawRatings();
@@ -336,6 +336,14 @@ function tile(b) {
     <div class="tile-play">${IC.play}</div></div>`;
 }
 function drawRecent() { const g = $("#recent"); g.innerHTML = BEATS.slice(0, 6).map(tile).join("") || `<div class="empty glass">No beats yet - make your first one above.</div>`; wire(g); }
+// a remark that is on a big part of all beats says something about the studio, not about this beat: it stays in the report and in the tooltip (24 Dec)
+let OFTEN = new Set();
+function countFixes() {
+  const n = {}, all = BEATS.filter(b => b.hoq != null);
+  all.forEach(b => { if (b.fix) { const k = b.fix.split(":")[0]; n[k] = (n[k] || 0) + 1; } });
+  OFTEN = new Set(all.length >= 20 ? Object.keys(n).filter(k => n[k] > all.length * .2) : []);
+}
+const fixOf = b => { const f = b.fix ? t("Fix:") + " " + trFix(b.fix) : ""; return f && !OFTEN.has(b.fix.split(":")[0]) ? f : b.shape ? t(b.shape.split(" -> ")[0]) : ""; };
 function row(b) {
   return `<div class="row-item glass">
     <button class="icon-btn play" data-play="${esc(b.name)}" title="Play">${IC.play}</button>
@@ -344,14 +352,23 @@ function row(b) {
       <div class="st hoq ${b.hoq != null ? gradeCls(b.hoq) : ""}" title="${t("Head of Quality")}"><b>${b.hoq != null ? b.hoq : "–"}</b><i>HoQ</i></div>
       <div class="st you${b.mine != null ? " on" : ""}" title="${t("Your score")} - click to rate" data-rateopen="1"><b>${b.mine != null ? b.mine : "–"}</b><i>${t("You")}</i></div>
       <div class="st" title="${t("Team")}"><b>${b.team != null ? b.team : "–"}</b><i>${t("Team")}</i></div></div>
-    <div class="fx">${esc(b.fix ? t("Fix:") + " " + trFix(b.fix) : (b.shape ? t(b.shape.split(" -> ")[0]) : ""))}</div>
+    <div class="fx" title="${esc(b.fix ? t("Fix:") + " " + trFix(b.fix) : "")}">${esc(fixOf(b))}</div>
     <div class="acts"><button class="icon-btn" title="Change this beat" data-mod="${esc(b.name)}">${IC.wand}</button><button class="icon-btn" title="Show in folder" data-reveal="${esc(b.name)}">${IC.folder}</button><button class="icon-btn" title="Album" data-album="${esc(b.name)}">${IC.album}</button><button class="icon-btn" title="Write lyrics" data-write="${esc(b.name)}">${IC.pen}</button>${b.report ? `<button class="icon-btn" title="Read the report" data-read="${esc(b.name)}">${IC.eye}</button>` : ""}${b.word ? `<button class="icon-btn" title="Word report" data-open="${esc(b.word)}">${IC.word}</button>` : ""}${b.mixer ? `<button class="icon-btn" title="Export for your music program" data-export="${esc(b.name)}">${IC.export}</button>` : ""}${rateBox(b.name, b.mine)}</div></div>`;
 }
 const PAGE = 60; let shown = PAGE, alb = "all", LAST = [];
 function drawLib() {
-  const kinds = ["all", ...new Set(BEATS.map(b => (b.genre || b.kind).toLowerCase()))];
-  $("#lib-filter").innerHTML = kinds.map(k => `<button class="chip ${k === filt ? "on" : ""}" data-f="${esc(k)}">${esc(k)}<small>${k === "all" ? BEATS.length : BEATS.filter(b => (b.genre || b.kind).toLowerCase() === k).length}</small></button>`).join("");
-  $$("#lib-filter .chip").forEach(c => c.onclick = () => { filt = c.dataset.f; shown = PAGE; drawLib(); });
+  countFixes();
+  // 24 Dec: 27 chips in four rows -> the genres; a picked genre opens its styles in a second, smaller row
+  const own = b => (b.genre || b.kind).toLowerCase(), top = b => (b.parent || own(b)).toLowerCase(), count = f => BEATS.filter(f).length;
+  const kinds = [...new Set(BEATS.map(top))].sort((x, y) => count(b => top(b) === y) - count(b => top(b) === x));
+  if (filt !== "all" && !kinds.includes(filt)) { filt = "all"; sub = ""; }
+  const styles = filt === "all" ? [] : [...new Set(BEATS.filter(b => top(b) === filt).map(own))].sort((x, y) => (y === filt) - (x === filt) || x.localeCompare(y));
+  if (sub && !styles.includes(sub)) sub = "";
+  const chip = (k, on, label, n, at) => `<button class="chip ${on ? "on" : ""}" ${at}="${esc(k)}">${esc(label)}<small>${n}</small></button>`;
+  $("#lib-filter").innerHTML = chip("all", filt === "all", t("all"), BEATS.length, "data-f") + kinds.map(k => chip(k, k === filt, k, count(b => top(b) === k), "data-f")).join("")
+    + (styles.length > 1 ? `<div class="lib-styles">${chip("", !sub, t("all"), count(b => top(b) === filt), "data-sf")}${styles.map(k => chip(k, k === sub, k, count(b => own(b) === k), "data-sf")).join("")}</div>` : "");
+  $$("#lib-filter [data-f]").forEach(c => c.onclick = () => { filt = c.dataset.f; sub = ""; shown = PAGE; drawLib(); });
+  $$("#lib-filter [data-sf]").forEach(c => c.onclick = () => { sub = c.dataset.sf; shown = PAGE; drawLib(); });
   const names = [...new Set(BEATS.map(b => b.album).filter(Boolean))].sort((x, y) => x.localeCompare(y));
   if (alb !== "all" && alb !== "" && !names.includes(alb)) alb = "all";
   const none = BEATS.filter(b => !b.album).length;
@@ -360,7 +377,7 @@ function drawLib() {
   $$("#lib-albums .chip").forEach(c => c.onclick = () => { alb = c.dataset.al; shown = PAGE; drawLib(); });
   $("#album-list").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
   const q = ($("#lib-search").value || "").toLowerCase(), sort = $("#lib-sort").value, grid = SET.libview === "grid";
-  let L = BEATS.filter(b => (alb === "all" || (b.album || "") === alb) && (filt === "all" || (b.genre || b.kind).toLowerCase() === filt) && (!q || b.name.toLowerCase().includes(q) || (b.fix || "").toLowerCase().includes(q) || (b.album || "").toLowerCase().includes(q)));
+  let L = BEATS.filter(b => (alb === "all" || (b.album || "") === alb) && (filt === "all" || (top(b) === filt && (!sub || own(b) === sub))) && (!q || b.name.toLowerCase().includes(q) || (b.fix || "").toLowerCase().includes(q) || (b.album || "").toLowerCase().includes(q)));
   const by = {hoq: b => -(b.hoq ?? -1), mine: b => -(b.mine ?? -1), bpm: b => b.bpm ?? 999, new: b => -b.mtime}[sort];
   L = [...L].sort((a, b) => by(a) - by(b)); LAST = L;
   const el = $("#lib-list");

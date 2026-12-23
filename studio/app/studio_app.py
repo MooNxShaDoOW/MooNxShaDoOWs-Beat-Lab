@@ -672,9 +672,11 @@ def list_beats(limit=300) -> list:
 GENRE_NAMES = {"gfunk": "g-funk", "boombap": "boom bap", "lofi": "lo-fi", "rb": "r&b", "hiphop": "hip hop", "hardrock": "hard rock",
                "drumandbass": "drum and bass", "saudishaabi": "saudi shaabi",
                "jerseyclub": "jersey club", "memphisrap": "memphis rap"}
+GENRE_PARENT = {}   # style -> its genre (the library's filter: 11 genres, the styles inside them)
 try:   # every style by its own name (styles.py), so a new one is never shown as "newjackswing"
     import styles as _sty_
     GENRE_NAMES.update({n_.replace(" ", "").replace("-", "").lower(): n_ for n_ in _sty_.STYLES})
+    GENRE_PARENT.update({n_: s_["parent"] for n_, s_ in _sty_.STYLES.items()})
 except Exception:
     pass
 
@@ -715,7 +717,7 @@ def _list_beats(limit=300) -> list:
         m = re.match(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)(?:_Hook1@(\d+)s)?(?:_Hook2@(\d+)s)?(?:_NoHook)?(?:_(?:mix|rev|\d{6})\w*)*(?:\.mp3)?$", n) \
             or re.match(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)_Hook1@(\d+)s_Hook2@(\d+)s", n)
         if m:
-            it.update(kind="beat", genre=GENRE_NAMES.get(m.group(1).lower(), m.group(1).lower()), bpm=int(m.group(2)), key=m.group(3),
+            it.update(kind="beat", parent=GENRE_PARENT.get(GENRE_NAMES.get(m.group(1).lower(), m.group(1).lower()), ""), genre=GENRE_NAMES.get(m.group(1).lower(), m.group(1).lower()), bpm=int(m.group(2)), key=m.group(3),
                       h1=int(m.group(4)) if m.group(4) else None, h2=int(m.group(5)) if m.group(5) else None)
         else:
             it["kind"] = "remix" if "_Remix" in n else "other"

@@ -150,6 +150,7 @@ class AppStress(unittest.TestCase):
                 f.write(b"x")
         try:
             got = {b["name"]: (b["kind"], b.get("genre")) for b in self.A._list_beats()}
+            self.assertEqual({b["name"]: b.get("parent") for b in self.A._list_beats()}[ns[2]], "drill")
             self.assertEqual([got[n] for n in ns], [("beat", g) for g in ("lo-fi", "trap", "uk drill", "boom bap", "r&b")])
         finally:
             for n in ns:
