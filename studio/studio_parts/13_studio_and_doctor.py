@@ -141,6 +141,20 @@ def _swap_genre(req: str, genre: str) -> str:
     return f"{out} {genre}"
 
 
+def _at_most_three(msg):
+    """'make 5 beats: trap, drill, phonk, crunk, detroit' -> the first three (23 Dec: five made one phonk beat). Everything else stays as typed."""
+    t = str(msg or "")
+    rx = r"(?i)(?<![\w.:#/-])(four|five|six|seven|eight|nine|ten|twenty|[4-9]|[1-9]\d)(\s+(?:[^\W\d][\w&-]*\s+){0,5}beats)\b"
+    if re.search(r"https?://", t) or not re.search(rx, t):
+        return t
+    names = re.search(r":\s*(.+)$", t)
+    want = [x.strip() for x in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", names.group(1)) if x.strip()] if names and "," in names.group(1) else []
+    if 2 <= len(want) <= 3:                                                   # (he named two or three: that many)
+        return re.sub(rx, lambda m: str(len(want)) + m.group(2), t, count=1)
+    t = re.sub(rx, lambda m: "3" + m.group(2), t, count=1)
+    return t[: t.index(":")] + ": " + ", ".join(want[:3]) if want else t
+
+
 def _style_in(msg):
     """A style named in the request (styles.py) -> (what, the sentence with the parent genre in its place).
     what: '' none; 'detroit' a style; ('trap', 'Florida') = no style of its own yet, its closest genre; ['detroit', '', ..] = one per beat of a list."""
@@ -210,7 +224,12 @@ def _studio_run(msg: str) -> str:
     if re.match(r"(?i)\s*(?:please\s+)?(?:delete|erase|trash|throw away|get rid of)\b", str(msg)) and not re.search(r"https?://|\b(make|create)\b", str(msg), re.I):
         return ("studio understood: help | nothing was deleted and nothing was made. The studio never deletes beats by request - "   # 23 Dec: it made a NEW beat
                 "to remove one, open it in the Library, press Show in folder and delete the file there.")
-    r = _route(msg)
+    few_ = _at_most_three(msg)
+    r = _route(few_)
+    if few_ != msg:
+        msg = few_
+        r["notes"] = list(r["notes"]) + ["3 beats at a time is the most - ask again for more"]
+        _warn("3 beats at a time is the most - made the first 3, ask again for the rest")
     if r["mode"] == "again":   # "another take" / "again" / "one more" -> the last beat/swap/restyle request, new seed
         try:
             last = open(_LAST_REQ_FILE, encoding="utf-8").read().strip()

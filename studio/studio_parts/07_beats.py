@@ -2195,6 +2195,8 @@ def edit_beat(beat: str, changes: dict) -> str:
                         S.drums, S.moves = S2.drums, getattr(S2, "moves", [])
                     else:
                         S.notes[p_] = S2.notes[p_]
+                        S.art = dict(getattr(S, "art", None) or {})           # ... and how they are played (pedal, vibrato, lifted fingers)
+                        S.art[p_] = dict((getattr(S2, "art", None) or {}).get(p_) or {})
                 notes.append("new " + ", ".join("drum pattern" if p_ == "drums" else f"{p_} melody" for p_ in rr))
     if not notes:
         return _finish("ERROR: nothing to change - move a slider, pick another instrument or press New on a part first.")

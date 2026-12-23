@@ -112,7 +112,7 @@ def read(text, words=None) -> dict:
             ln = int(a.split(":")[0]) * 60 + int(a.split(":")[1])
         elif unit != "long":
             ln = float(NUM.get(a) or a) * (60 if unit.startswith("min") else 1) + (30 if "half" in more else int(re.match(r"\d+", more).group(0)) if more else 0)
-        if ln and 15 <= ln <= 900:
+        if ln and 1 <= ln <= 7200:
             use = max(MIN_LEN, min(MAX_LEN, ln))
             pf["rules"]["length"] = use
             said.append(f"{int(use) // 60}:{int(use) % 60:02d} long" + ("" if use == ln else f" (you asked for {int(ln) // 60}:{int(ln) % 60:02d}; beats go from 2:00 to 5:00)"))

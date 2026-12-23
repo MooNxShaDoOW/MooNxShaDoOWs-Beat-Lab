@@ -49,6 +49,10 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   with the kit's own recordings inside them. The kick, snare and hi-hat patterns are new in every beat; the backbeat stays.
 - **A real tune**: four lines that belong together - an idea, its answer, one high point, an ending that comes home - instead of one
   bar repeated. Hooks grow in their middle, the same way every time they come back.
+- **Played like people play**: the band drifts together instead of every part slipping at random, the kick has weight, soft hits are duller
+  hits, the bass and the hat hand turn the ends of phrases around, chords change their voicing, the sound opens toward the hook. Trap, drill
+  and dance music stay tight; lo-fi, boom bap and neo soul lean back. Mixer -> Human feel (tight / natural / loose) sets how much.
+- **Long songs keep moving**: five minutes no longer end in one endless verse or outro.
 - **"No drums", "no hooks", "no piano", "no tag", "2 minutes long"** are followed when an AI assistant or you write them in a request.
 - **Fairer scores**: closer to how people rated the beats; a calm genre is no longer marked down for being calm.
 - Fixed: muting the arp in the Mixer was refused, and "darker" also made the beat louder.

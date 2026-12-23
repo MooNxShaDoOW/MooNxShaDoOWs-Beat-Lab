@@ -41,6 +41,22 @@ class Wishes(unittest.TestCase):
             r = read(t)
             self.assertEqual((r["prefs"], r["text"]), ({}, t))
 
+    def test_odd_requests(self):
+        """23 Dec, "Account for all possible scenarios"."""
+        import _setup
+        S = _setup.studio()
+        real, got = S.generate_Instrumental_Track, []
+        S.generate_Instrumental_Track = lambda **a: got.append(a) or "x"
+        try:
+            for t, want in (("make 5 trap beats", dict(takes=3, genre="trap")), ("make 5 beats: trap, drill, phonk, rage, plugg", dict(takes=3, take_genres=["Trap", "Drill", "Phonk"])),
+                            ("make a trap beat 400 bpm", dict(bpm=220)), ("make a drill beat 20 bpm", dict(bpm=50)), ("\u0633\u0648 \u0628\u064a\u062a \u062a\u0631\u0627\u0628 \u062d\u0632\u064a\u0646", dict(genre="trap", prompt_tags="sad")),
+                            ("make 2 trap beats", dict(takes=2))):
+                got.clear()
+                S._studio_run(t)
+                self.assertEqual({k: got[-1].get(k) for k in want}, want, t)
+        finally:
+            S.generate_Instrumental_Track = real
+
     def test_the_beat_follows_them(self):
         C.WISHES = read("no piano, no hooks, no 808")["prefs"]
         for g in C.GENRES:

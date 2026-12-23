@@ -1359,7 +1359,32 @@ def _two_hook_form(secs, fb):
     return fixed
 
 
-def _rules_form(secs, R, fb, duration, verse_bars=None, even=False):
+def _break_up(secs, fb, bridges=True):
+    """A verse of more than about 66 seconds becomes even ones with a short break before every second (felt bars in, felt bars out)."""
+    most, bmax, out = max(8, int(45.0 / fb) // 4 * 4), max(2, int(14.0 / fb) // 2 * 2), []
+    for nm, n in secs:
+        if not nm.startswith("verse") or n * fb <= 66.0:
+            out.append((nm.rstrip("0123456789"), n))
+            continue
+        k = -(-n // most)
+        br = (k // 2) * bmax if bridges and n - (k // 2) * bmax >= 8 * k else 0
+        n -= br
+        each, more = n // k // 4 * 4, (n - n // k // 4 * 4 * k) // 4          # (the bars left over: four more for the first ones)
+        for i in range(k):
+            v = each + 4 * (i < more) if i < k - 1 else n
+            if br and i % 2:
+                out.append(("bridge", bmax))
+            out.append(("verse", v))
+            n -= v
+    c, res = {"verse": 0, "hook": 0}, []
+    for k, n in out:
+        if k in c:
+            c[k] += 1
+        res.append((f"{k}{c[k]}" if k in c else k, int(n)))
+    return res
+
+
+def _rules_form(secs, R, fb, duration, verse_bars=None, even=False, full=False):
     """20 Dec pm (MooNxShaDoOW: "3 hooks in a 2:30 window needs shorter hooks too ... make sure everything respects mixer
     settings"): the form built FROM his song rules - exactly his number of hooks (all the same length), every verse
     exactly his length, intro / outro / bridge as he set them - fitted to the song length: too long, the hooks get shorter
@@ -1482,6 +1507,19 @@ def _rules_form(secs, R, fb, duration, verse_bars=None, even=False):
     if left > 0 and br_ok and N == 0:                                     # no hooks: a bridge between verses
         brs[0] = brs.get(0, 0) + left
         left = 0
+    more = []
+    if full and N and left > 0:                                                  # 23 Dec (variety 22): seven minutes with one hook ended in a five-minute outro:
+        v_, k = V or 8 * u, 0                                             # what is left is more verses with a break before every second one
+        while left >= v_:
+            b_ = min(bmax, 4 * u, left - v_) if br_ok and k % 2 == 0 else 0
+            more += ([("bridge", b_)] if b_ >= 2 else []) + [("verse", v_)]
+            left, k = left - v_ - (b_ if b_ >= 2 else 0), k + 1
+        for q, x in enumerate(more):
+            if left and x[0] == "bridge":
+                k_ = min(left, bmax - x[1])
+                more[q], left = ("bridge", x[1] + k_), left - k_
+        if O:
+            O, left = O + min(left, max(0, ocap - O)), 0                  # (a few bars short rather than an ending that never ends)
     if left > 0 and O:                                                    # the last few bars: the outro
         O += left
         left = 0
@@ -1502,7 +1540,7 @@ def _rules_form(secs, R, fb, duration, verse_bars=None, even=False):
         if j == 0 and N >= 2 and 0 in brs and N - 1 != 0:                 # the breakdown after hook 1
             out.append(("bridge", brs[0]))
     if N:
-        out += [("verse", v) for v in tail]
+        out += [("verse", v) for v in tail] + more
     if O:
         out.append(("outro", O))
     got = sum(n for _, n in out) * fb
@@ -1714,12 +1752,14 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 21, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 22, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
     "chords": [scale degree per bar], "vocal": [bool per bar], "dur"}. The composer then plays the new genre on the
     song's tempo, chords and structure, and keeps its lead melodies out of the bars where the singer sings."""
+    if seed is None and variety >= 22:                                        # its own number, so it can be played again exactly
+        seed = random.SystemRandom().randint(1, 2 ** 31 - 1)
     rng = random.Random(seed)
     g = genre_of(genre) or "trap"
     P = GENRES[g]
@@ -2190,7 +2230,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             S.two_hooks = True
         S.rules_note = ""
         if not fsecs_ and any(k_ in R_ for k_ in ("hooks", "verse_bars")):   # his hooks / verse length (the Mixer): the form
-            secs, S.rules_note = _rules_form(secs, R_, fb, duration, verse_bars, even=variety >= 19)   # is built from his rules, fitted to the length
+            secs, S.rules_note = _rules_form(secs, R_, fb, duration, verse_bars, even=variety >= 19, full=variety >= 22)   # is built from his rules, fitted to the length
             S.rules = R_
         elif not fsecs_ and any(k_ in R_ for k_ in ("length", "intro", "outro", "bridge")):   # his other song rules: the
             u_ = 2 if fb < 2.3 else 1                                         # studio's own form when it keeps them all,
@@ -2199,8 +2239,10 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             if _rules_ok(s2_, R_, fb, duration):
                 secs = s2_
             else:
-                secs, S.rules_note = _rules_form(secs, R_, fb, duration, even=variety >= 19)
+                secs, S.rules_note = _rules_form(secs, R_, fb, duration, even=variety >= 19, full=variety >= 22)
             S.rules = R_
+        if variety >= 22 and not fsecs_ and not R_.get("verse_bars") and not verse_bars:   # a long song: no verse of three minutes
+            secs = _break_up(secs, fb, R_.get("bridge") is not False)
         S.sections, t = [], 0
         for name, n in secs:
             S.sections.append((name, t, n * pf))
@@ -2686,6 +2728,11 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         if variety >= 21 and not (follow or {}).get("like"):
             hook_grows(S, seed)
             _no_rub(S)                                                        # (the part that waits may have carried a note the tune leaned on)
+        if variety >= 22 and not (follow or {}).get("like"):                   # touch.py: turned phrase ends, then one band's drift and weight
+            import touch as TOUCH
+            S.turned = (TOUCH.turns(S, seed) if F_.get("drums") != "strict" else []) + TOUCH.revoice(S, seed)
+            _no_rub(S)
+            TOUCH.play(S, seed)
         same_hooks(S)
     S.checks = producer_review(S)
     if getattr(S, "human", False):                                            # the Session Player's notes for the team report
@@ -2821,6 +2868,9 @@ def session_player_note(S) -> str:
         bits.append(f"time is kept by {TK.say(S.design['timekeeper'], DR.PLACE_SAYS if getattr(S, 'drummer', None) else None)} (in {S.tk_stat['bars'] * 100:.0f}% of the bars)")
     if getattr(S, "hook_news", None):
         bits.append("; ".join(S.hook_news))
+    if getattr(S, "touch", None):
+        import touch as TOUCH
+        bits.append(TOUCH.say(S))
     bk_ = getattr(S, "book", None) or {}
     if bk_.get("rolled"):
         bits.append(f"long notes on wood or steel held by rolls ({bk_['rolled']})")
@@ -3297,6 +3347,9 @@ def same_hooks(S):
         for p in list(S.notes):
             S.notes[p] = fill(S.notes[p] or [])
         S.drums = fill(S.drums)
+        if ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 22:     # ... and its playing: pedal, vibrato, lifted fingers
+            import touch as TOUCH
+            TOUCH.carry_art(S, (b1 * T - e, (b1 + n1) * T - e), [((b0 + k - b1) * T, t1) for k in turns])
         for i in range(nb):
             if b1 + i % n1 < len(S.chords) and b0 + i < len(S.chords):
                 S.chords[b0 + i] = S.chords[b1 + i % n1]
@@ -4800,6 +4853,10 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             mel[part] = _producer_part(S, part, name, mel[part], prod_)       # the producer sets each part where it belongs
         else:
             mel[part] *= 10 ** (mix_db[part] / 20.0)
+        if getattr(S, "touch", None) and not getattr(S, "remix", False) \
+                and not any((getattr(S, "feel", None) or {}).get(k_) for k_ in ("tone", "tone_" + part)):   # variety 22: the sound opens toward the hook (his own tone stays)
+            import touch as TOUCH
+            mel[part] = TOUCH.open_up(S, mel[part], _onepole, SR, 0.4 if part in ("lead", "counter") else 1.0)
         e_mel[part] = float(np.mean(mel[part] ** 2))
         if U_.get(part, 1.0) != 1.0:
             mel[part] *= U_[part]
@@ -5040,6 +5097,11 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             if amt_ > 0:
                 takes_[p_] = MS_.drum_takes(parts[p_], amt_, 3, seed=zlib.crc32(f"{S.seed or 1}:{p_}".encode()), part=p_)
     rr_t = random.Random(f"{S.seed or 1}:takes")
+    soft_, soft_c = {}, {}
+    if getattr(S, "touch", None):
+        for _, p_, v_ in S.drums:
+            if p_ in ("kick", "snare", "clap", "rim"):
+                soft_[p_] = max(soft_.get(p_, 0.0), v_)
     for t, part, v in S.drums:
         smp = parts.get(part)
         if part in takes_:
@@ -5085,6 +5147,12 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             x = np.asarray(x, np.float32).copy()
             a_ = min(len(x), int(0.0015 * SR))
             x[:a_] *= np.linspace(0, 1, a_)
+        if soft_ and part in soft_ and v < 0.93 * soft_[part]:                 # variety 22: a softer hit is a duller hit, not the same one turned down
+            q_ = round(v / soft_[part] * 12)
+            c_k = (part, id(smp), q_)
+            if c_k not in soft_c:
+                soft_c[c_k] = _onepole(np.asarray(x, np.float32)[:, None], 3200.0 + 13000.0 * (q_ / 12) ** 1.6, "lp")[:, 0]
+            x = soft_c[c_k]
         y = np.repeat((x * v)[:, None], 2, 1)
         gain = {"kick": 0.85, "snare": 1.0, "clap": 0.9, "hat": 0.52, "ohat": 0.4, "rim": 0.42, "perc": 0.35, "crash": 0.4, "cowbell": 0.25, "scratch": 0.35, "chop": 0.5}[part] * (KNOBS["hat_gain"] * HAT_BOOST(S) * GENRE_HAT.get(S.genre, 1.0) if part in ("hat", "ohat") else 1.0) * (GENRE_CLAP.get(S.genre, 1.0) if part in ("clap", "snare") else 1.0)
         if part == "scratch" and getattr(S, "tidied", None) is not None:          # variety 18: it answers the snare, it doesn't shout over it

@@ -380,7 +380,9 @@ def _route_inner(m: str, forced_ref: str = "") -> dict:
         a["verse_bars"] = int(vb.group(1))
     b = re.search(r"\b(\d{2,3})\s*bpm\b", low)
     if b:
-        a["bpm"] = int(b.group(1))
+        a["bpm"] = max(50, min(220, int(b.group(1))))                         # (what the Mixer allows too)
+        if a["bpm"] != int(b.group(1)):
+            notes.append(f"{b.group(1)} bpm is outside 50-220: {a['bpm']} bpm")
     k = (re.search(r"(?i)\b(?:in|key(?: of)?)\s+([A-G](?:#|b|♯|♭)?)\s*(minor|major|min|maj)\b", text)
          or re.search(r"\b([A-G](?:#|b|♯|♭)?)\s*([Mm]inor|[Mm]ajor)\b", text))
     if k:
