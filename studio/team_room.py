@@ -71,11 +71,11 @@ WORDS = {"lead": "melody notes per bar", "space": "silence in the melody", "hats
          "low": "different bass notes", "ext": "notes in a chord", "lift": "hooks bigger than verses", "hook": "parts in a hook", "verse": "parts in a verse", "slides": "bass slides",
          "smooth": "chords move smoothly", "room": "parts leave each other room", "blend": "instruments that belong together", "playable": "playable by real players", "steps": "a singable melody",
          "memory": "a melody worth remembering", "evolve": "something new every 8 bars", "faithful": "the genre's own sounds", "fresh": "different from the last beats", "hats_move": "hats that change speed",
-         "backbeat": "the snare where the genre wants it", "kick_bass": "kick and bass together", "twice": "Hook 2 brings something new"}
+         "backbeat": "the snare where the genre wants it", "kick_bass": "kick and bass together", "twice": "the hook stays the same hook", "voice": "room for a voice in the hook"}
 WHO = {"Producer": ("hats", "kicks", "bass", "rest", "slides", "lift", "hook", "verse", "evolve", "twice", "hats_move", "backbeat", "kick_bass"),
-       "Session Player": ("space", "smooth", "room", "blend", "playable", "low", "ext"),
+       "Session Player": ("space", "voice", "smooth", "room", "blend", "playable", "low", "ext"),
        "Head of Quality": ("lead", "steps", "memory", "faithful", "fresh")}
-WEIGHT = {"memory": 2.0, "faithful": 2.0, "fresh": 1.6, "lift": 1.6, "evolve": 1.5, "room": 1.4, "blend": 1.2, "backbeat": 1.5, "space": 1.2}
+WEIGHT = {"memory": 2.0, "faithful": 2.0, "fresh": 1.6, "lift": 1.6, "evolve": 1.5, "room": 1.4, "blend": 1.2, "backbeat": 1.5, "space": 1.2, "voice": 1.8}
 MUSTS = {"drill": ("backbeat", "slides", "faithful"), "trap": ("backbeat", "hats_move", "faithful"), "phonk": ("backbeat", "faithful"), "rage": ("backbeat", "faithful", "hats"),
          "plugg": ("backbeat", "faithful", "hats"), "g-funk": ("backbeat", "faithful", "ext"), "boom bap": ("backbeat", "faithful", "ext"), "lo-fi": ("backbeat", "faithful", "ext"),
          "hip hop": ("backbeat", "faithful"), "r&b": ("backbeat", "faithful", "ext"), "pop": ("backbeat", "faithful", "lift")}
@@ -107,7 +107,9 @@ def measure(S):
     M = {}
     count = lambda p: sum(1 for _, q, _v in S.drums if q == p)
     play = max(1.0, n - sum(nb for k, _, _b, nb in secs if k in ("intro", "outro")))
-    M["hats"], M["kicks"] = count("hat") / play, count("kick") / play
+    v16 = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 16
+    hb = len({int(t / bar + 0.02) for t, q, _ in S.drums if q == "hat"}) if v16 else play   # (the timekeeper rests now: counted where it plays)
+    M["hats"], M["kicks"] = count("hat") / max(1.0, hb), count("kick") / play
     # the lead (or whoever carries the tune)
     tune = next((p for p in ("lead", "counter", "arp") if S.notes.get(p)), "chords")
     L = sorted(x for x in S.notes.get(tune) or [] if inside(x[0], hooks))
@@ -118,6 +120,8 @@ def measure(S):
         if b > a:
             cov, end = cov + b - a, b
     M["space"] = max(0.0, 1.0 - cov / dur(hooks))
+    if v16 and L:
+        M["voice"] = min(1.0, M["space"] / 0.5)                               # half of every hook is the singer's
     iv = [abs(b[1] - a[1]) for a, b in zip(L, L[1:]) if b[0] - a[0] < bar]
     M["steps"] = 1.0 - abs((sum(i <= 4 for i in iv) / len(iv) if iv else 0.5) - 0.72) / 0.5
     # memory: a phrase comes back (rhythm), but not every time as an exact copy
@@ -163,6 +167,8 @@ def measure(S):
         return (e + sum(0.12 * v * v for t, _, v in S.drums if inside(t, sp))) / dur(sp) + 1e-9
     # (+ what the mixer always does: verses sit about 2.5 dB lower, 1.2 in the smooth genres)
     M["lift"] = 10 * math.log10(power(hooks) / power(verses)) + (1.2 if g in ("r&b", "lo-fi") else 2.5) if at("hook") else sum(EXPERT.get(g, EXPERT["hip hop"])["lift"]) / 2
+    if v16:                                                                   # fuller, not louder: the mix keeps hooks 1.5 dB over the verses
+        M["lift"] = sum(EXPERT.get(g, EXPERT["hip hop"])["lift"]) / 2 if M["hook"] >= M["verse"] else 1.0
     # every 8 bars something is added, taken away or changed
     step = 8 if pf > 1 else 4
     blk = []
@@ -176,7 +182,7 @@ def measure(S):
         h1, h2 = at("hook")[0], at("hook")[-1]
         c = lambda s: [sum(1 for x in S.notes.get(p) or [] if s[0] <= x[0] < s[1]) / (s[1] - s[0]) for p in MEL]
         a, b = c(h1), c(h2)
-        M["twice"] = min(1.0, 0.35 + 0.35 * len(on(*h1) ^ on(*h2)) + sum(abs(x - y) for x, y in zip(a, b)) / (sum(a) + 0.1) * 1.5)
+        M["twice"] = 1.0 if v16 and getattr(S, "hooks_same", 0) else min(1.0, 0.35 + 0.35 * len(on(*h1) ^ on(*h2)) + sum(abs(x - y) for x, y in zip(a, b)) / (sum(a) + 0.1) * 1.5)
     else:
         M["twice"] = 0.7
     # hats that change speed; the snare
@@ -282,6 +288,11 @@ def judge(S, recent=()):
     marks = {k: _in(M[k], r) for k, r in X.items()}
     for k in ("steps", "memory", "smooth", "evolve", "twice", "hats_move", "backbeat", "room", "blend", "playable", "faithful"):
         marks[k] = max(0.0, min(1.0, M[k]))
+    if "voice" in M:
+        marks["voice"] = M["voice"]
+        marks["space"] = max(marks["space"], M["voice"])
+        if M["lead"] <= X["lead"][1]:                                         # fewer melody notes: he asked for the room
+            marks["lead"] = max(marks["lead"], 0.8)
     marks["kick_bass"] = _in(M["kick_bass"], (0.45, 1.0)) if g not in ("g-funk", "lo-fi", "boom bap", "r&b", "pop", "hip hop") else 0.8
     marks["fresh"] = fresh(S, list(recent or ()))
     F = getattr(S, "feel", None) or {}                                        # what he set himself is never a fault
@@ -313,16 +324,37 @@ def _named(S):
         return False
 
 
+def _note_bad(seed, e):
+    """Where a draft broke, for the developer (logs/generation_log.txt)."""
+    try:
+        import os
+        import time
+        import traceback
+        import studio_paths as sp
+        tb = traceback.extract_tb(e.__traceback__)[-3:]
+        with open(os.path.join(sp.LOG_DIR, "generation_log.txt"), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} team draft {seed} skipped: {type(e).__name__}: {e} at "
+                    + " < ".join(f"{os.path.basename(x.filename)}:{x.lineno} {x.name}" for x in reversed(tb)) + "\n")
+    except Exception:
+        pass
+
+
 def meeting(make, recent=(), drafts=DRAFTS, keep=1, new_seed=None):
     """make(seed) -> a draft. Writes `drafts` of them, lets the experts judge, returns the best `keep` [(S, seed, verdict)], different
     from each other. S.team = what was said (for the report)."""
     new_seed = new_seed or (lambda: random.randint(1, 2147483647))
-    pool = []
+    pool, bad = [], None
     for _ in range(max(1, int(drafts))):
         seed = new_seed()
-        S = make(seed)
-        rec = ((getattr(S, "replay", None) or {}).get("recent")) or recent
-        pool.append((S, seed, judge(S, rec)))
+        try:
+            S = make(seed)
+            rec = ((getattr(S, "replay", None) or {}).get("recent")) or recent
+            pool.append((S, seed, judge(S, rec)))
+        except Exception as e:                                                # one draft that can't be written is thrown away, not the meeting
+            bad = e
+            _note_bad(seed, e)
+    if not pool:
+        raise bad
     pool.sort(key=lambda t: -t[2]["total"])
     picked = []
     while pool and len(picked) < max(1, keep):

@@ -84,18 +84,45 @@ class Experts(unittest.TestCase):
 
 
 class HooksAndVerses(unittest.TestCase):
-    def test_hook_2_brings_something_new(self):
-        new = tot = 0
+    def test_the_hook_is_the_same_hook(self):
+        """23 Dec (MooNxShaDoOW: "hooks chorus must be the same on a given beat")."""
+        for g in C.GENRES:
+            for sd in range(1, 5):
+                s = make(g, sd)
+                hk = [(b0, nb) for n, b0, nb in s.sections if n.startswith("hook")]
+                for b0, nb in hk[1:]:
+                    n = min(nb, hk[0][1])
+                    part = lambda b: sorted((p, round(x[0] - b * s.bar_s, 6)) + tuple(x[1:2]) + (round(x[2] if p != "drums" else 0, 6),)
+                                            for p, ns in dict(s.notes, drums=s.drums).items() for x in ns or [] if b * s.bar_s - 0.03 <= x[0] < (b + n) * s.bar_s - 0.03)
+                    self.assertEqual(part(hk[0][0]), part(b0), (g, sd))
+                    self.assertEqual(s.chords[hk[0][0]:hk[0][0] + n], s.chords[b0:b0 + n])
+
+    def test_every_hook_leaves_room_for_a_voice(self):
         for g in C.GENRES:
             for sd in range(1, 6):
-                s = make(g, sd, hooks_pick=2)
-                hk = [(b0 * s.bar_s, nb * s.bar_s) for n, b0, nb in s.sections if n.startswith("hook")]
-                if len(hk) < 2 or abs(hk[0][1] - hk[1][1]) > 0.01:
-                    continue
-                part = lambda h: sorted((p, round((n[0] - h[0]) * 4), n[1]) for p in ("lead", "counter", "arp", "chords") for n in s.notes.get(p) or [] if h[0] - 0.05 <= n[0] < sum(h) - 0.05)
-                tot += 1
-                new += part(hk[0]) != part(hk[1]) and bool(s.hook_news)
-        self.assertGreater(new / tot, 0.85, (new, tot))
+                s = make(g, sd)
+                if s.notes.get("lead"):
+                    self.assertGreater(T.measure(s)["space"], 0.45, (g, sd))
+                self.assertTrue(s.notes.get("chords") or s.notes.get("pad"), (g, sd))
+
+    def test_older_beats_keep_their_own_way(self):
+        s = make("trap", 3, variety=15)
+        self.assertFalse(getattr(s, "voice", None))
+        self.assertNotIn("timekeeper", s.design)
+
+    def test_sections_are_even(self):
+        s = make("trap", 2)
+        n = int(s.duration * C.SR)
+        t = np.arange(n) / C.SR
+        tone = lambda f, a: np.repeat((a * np.sin(2 * np.pi * f * t))[:, None], 2, 1).astype(np.float32)
+        mel = tone(900, 0.1)
+        for k, b0, nb in s.sections:
+            if k.startswith("hook"):
+                mel[int(b0 * s.bar_s * C.SR):int((b0 + nb) * s.bar_s * C.SR)] *= 1.4
+        out = C._even_sections(s, tone(300, 0.03), tone(60, 0.05), mel)
+        lev = lambda kind: np.mean([10 * np.log10(np.mean((out + tone(300, 0.03))[int((b0 + 1) * s.bar_s * C.SR):int((b0 + nb - 1) * s.bar_s * C.SR), 0] ** 2))
+                                    for k, b0, nb in s.sections if k.startswith(kind)])
+        self.assertAlmostEqual(lev("hook") - lev("verse"), C.HOOK_OVER_VERSE, delta=0.5)
 
     def test_verses_leave_room(self):
         for g in C.GENRES:

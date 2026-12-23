@@ -46,13 +46,18 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   supports MCP can make beats, read the reports, change and export them - in the window you have open, in the same queue. It
   can't delete anything. The app now also refuses commands that come from web pages.
 - **The team meets before every beat**: a producer, a session player and a head of quality - each knowing the genre's own
-  numbers - write 16 drafts on paper, mark every one, and only the one they agree on is played. Verses leave room for a
-  voice, the second hook always brings something new, and hooks lift more. "Best quality" plays three drafts and keeps the
+  numbers - write 16 drafts on paper, mark every one, and only the one they agree on is played. Verses and hooks leave
+  room for a voice, and the hook is the same hook every time it comes back. "Best quality" plays three drafts and keeps the
   one that sounds best.
 - **Faster while you play a game**: the optional "second ear" steps aside when the graphics card is busy, instead of making
   every beat wait up to 3 minutes for a number that is only reported.
-- **A punchier master**: hooks keep their lift over the verses and drums keep their hit, at the same loudness and the same safe
+- **A punchier master**: drums keep their hit, at the same loudness and the same safe
   peaks. The deep bass, the hats and the drum peaks each have their own limiter, so none of them turns the whole beat down.
+- **Room for a voice**: in every hook the melody leaves about half of each phrase to the singer (the same half all the way
+  through), the middle of the mix steps back where words are understood, and hooks are fuller, not louder.
+- **Its own timekeeper in every beat**: a stick, a brush, a shaker, fingers, a soft noise... and it rests - the same soft hi-hat
+  no longer ticks through every beat. The DJ touches change from beat to beat too.
+- **One calm level**: every new beat is finished at -14 LUFS, the level Spotify and YouTube play at.
 - **A new 808 in every beat**: instead of five recordings, each beat builds its own 808 - 16 kinds (round, punchy, knocking,
   booming, tape, fuzzy, growling, hollow, rubbery, glassy...), every setting varied. About a third of trap, phonk, rage and
   plugg beats use another bass altogether. Your own 808s and your Mixer choices still win.
@@ -225,6 +230,7 @@ Everything you make and everything the studio learns about your taste stays on y
 | `instruments.py`, `studio_synth.py` | plays it: the sample libraries and the studio's own synths |
 | `instrument_book.py` | every instrument: range, how it is played, when to use it, what it blends with, sources (written out as `docs/INSTRUMENTS.md`) |
 | `agent_connector.py`, `connect_agents.py` | the MCP server for AI assistants (it talks to the open Beat Lab), and its one-click setup |
+| `timekeeper.py` | each beat's own hat / shaker / brush, and where it rests |
 | `maker_808.py` | builds each beat's own 808 |
 | `session_player.py` | the Session Player's knowledge: how each instrument is played and how each genre places and colours it (with sources) |
 | `critic.py`, `trackcheck.py` | the AI ears: compares every beat with real reference songs |

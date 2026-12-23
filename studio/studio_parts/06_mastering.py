@@ -57,6 +57,7 @@ class _SkipBusEq(Exception):
     pass
 
 
+CALM_LUFS = -14.0
 PUNCHY_VERSE_BUS = 0.80   # the composer lowers the verses itself now (variety 14); the bus adds ~2 dB, not 4: hooks hit the limiter less
 
 
@@ -67,6 +68,8 @@ def _punchy_target(genre: str) -> float:
         lu_ = (_comp.ref_targets(genre) or {}).get("lufs")
     except Exception:
         lu_ = None
+    if _ADAPT.get("calm"):   # variety 16 (23 Dec, MooNxShaDoOW: "some of them are way too loud"): one calm level for every beat, the level
+        return CALM_LUFS     # Spotify and YouTube play at anyway - and room left for the voice that goes on top
     return round(max(-13.4, min(-12.4, (float(lu_) if lu_ is not None else -13.0) + 0.5)), 1)
 
 
@@ -646,6 +649,12 @@ def _saturate_808(bass_w: str) -> None:
     os.replace(tmp, bass_w)
 
 
+def _fx_pick(seed) -> set:
+    """Which DJ touches this beat gets (23 Dec: every beat had all of them, the same way): none to two."""
+    r_ = random.Random(f"{seed or 1}:touches")
+    return set(r_.sample(("intro", "outro", "impact"), r_.choice((0, 1, 1, 2))))
+
+
 def _hat_rolls(drums_w: str, secs: list, bpm: float) -> int:
     """Trap hat roll in the 2-beat drum drop before each hook: 16ths speeding up to 32nds, getting louder,
     landing on the hook's first beat. Synthesised (bright, short noise hits), matched to the beat's own hats."""
@@ -1102,9 +1111,12 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
                     fx = []
                     if not _ADAPT.get("no_fx"):
                         try:
+                            _ADAPT["fx_pick"] = _fx_pick(_ADAPT.get("seed")) if _ADAPT.get("calm") else None
                             fx = list(_dj_touches(bass_w, other_w, secs_a, 240.0 / float(bpm), float(hooks[0])) or [])
                         except Exception as e:
                             _warn(f"DJ touches skipped ({str(e)[-80:]})")
+                    if _ADAPT.get("calm") and not _ADAPT.get("hat_rolls") and random.Random(f"{_ADAPT.get('seed') or 1}:roll").random() > 0.2:
+                        _ADAPT["hat_rolls"] = "off"   # 23 Dec: the same made-up roll came before every hook of 8 genres - now 1 beat in 5
                     rolls_ = _ADAPT.get("hat_rolls")   # the Mixer: 'on' / 'off' / None = the genre decides (hip hop family: on)
                     try:   # hat rolls are their own setting - switching the DJ touches off doesn't take them away
                         if ((is_hiphop and rolls_ != "off") or rolls_ == "on") and not _ADAPT.get("clean_fx") \
@@ -1140,7 +1152,7 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
                 except Exception as e:
                     _warn(f"producer tag skipped ({str(e)[-60:]})")
             bus = ""
-            if _ADAPT.get("composed") and _ADAPT.get("hook_secs"):
+            if _ADAPT.get("composed") and _ADAPT.get("hook_secs") and not _ADAPT.get("calm"):   # (variety 16: the mix is already even)
                 # composed beats: the stems carry the composer's section moves, but the stem compressors smooth them out -
                 # the real hook boundaries (every hook, not just two) go on the bus AFTER compression, like the AI path
                 smooth_ = _ADAPT.get("genre") in getattr(_comp, "SMOOTH_GENRES", ())

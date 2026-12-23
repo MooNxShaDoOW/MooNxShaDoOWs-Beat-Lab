@@ -900,14 +900,15 @@ def _dj_touches(bass_w: str, melody_w: str, secs: list, bar: float, h1: float) -
         r[-f:] *= np.linspace(1, 0, f, dtype=np.float32)[:, None]
         y[s0:s0 + L] += r
         done.append("riser")
+    pick_ = _ADAPT.get("fx_pick")                                             # variety 16: this beat's own few touches (None = all, as before)
     T = int(min(4 * bar, max(0.0, h1 - bar)) * sr)   # 3) intro opens up
-    if T > 2 * sr:
+    if T > 2 * sr and (pick_ is None or "intro" in pick_):
         d = lp(y[:T].copy(), 60)
         w = (np.linspace(1, 0, T, dtype=np.float32) ** 1.5)[:, None]
         y[:T] = d * w + y[:T] * (1 - w)
         done.append("intro filter")
     T2 = int(4 * bar * sr)   # 4) outro closes down
-    if n > 3 * T2:
+    if n > 3 * T2 and (pick_ is None or "outro" in pick_):
         d = lp(y[-T2:].copy(), 60)
         w = np.linspace(0, 1, T2, dtype=np.float32)[:, None]
         y[-T2:] = y[-T2:] * (1 - w) + d * w
@@ -921,7 +922,9 @@ def _dj_touches(bass_w: str, melody_w: str, secs: list, bar: float, h1: float) -
     t = np.arange(L) / srb
     hit = (np.sin(2 * np.pi * np.cumsum(80 * np.exp(-t * 2.2) + 35) / srb) * np.exp(-t * 5.5)).astype(np.float32)
     hit *= 1.2 * rms_b / (np.sqrt(np.mean(hit[: int(0.2 * srb)] ** 2)) + 1e-9)
-    for a, _b in secs:
+    if pick_ is not None:
+        hit = hit * 0.5
+    for a, _b in secs if pick_ is None or "impact" in pick_ else []:
         s0 = int(a * srb)
         if s0 + L <= len(yb):
             yb[s0:s0 + L] += hit[:, None]
