@@ -143,6 +143,18 @@ class AppStress(unittest.TestCase):
         self.assertEqual(self.crash, [])
         self.assertEqual(self.ask("POST", "/api/rate", b'{"file":"x.mp3","score":NaN}')[0], 400)
 
+    def test_every_beat_shows_its_genre(self):
+        ns = ["LoFi_82BPM_B_NoHook_rev.mp3", "Trap_140BPM_Dm_Hook1@30s_rev.mp3", "UKDrill_144BPM_A#m_Hook1@40s_Hook2@117s_mix_062125.mp3", "BoomBap_90BPM_Am_NoHook.mp3", "RB_80BPM_Am_Hook1@30s_Hook2@90s_061212.mp3"]
+        for n in ns:
+            with open(os.path.join(self.bd, n), "wb") as f:
+                f.write(b"x")
+        try:
+            got = {b["name"]: (b["kind"], b.get("genre")) for b in self.A._list_beats()}
+            self.assertEqual([got[n] for n in ns], [("beat", g) for g in ("lo-fi", "trap", "uk drill", "boom bap", "r&b")])
+        finally:
+            for n in ns:
+                os.remove(os.path.join(self.bd, n))
+
     def test_ranges(self):
         data = os.urandom(5003)
         with open(os.path.join(self.bd, "r.mp3"), "wb") as f:

@@ -712,7 +712,7 @@ def _list_beats(limit=300) -> list:
               "when": time.strftime("%b %d, %I:%M %p", time.localtime(st.st_mtime)), "ts": int(st.st_mtime), "mine": mine.get(n), "album": albums.get(n) or "",
               "request": asked.get(n, "")}
         it["mixer"] = os.path.isfile(os.path.join(_paths().LOG_DIR, "projects", os.path.splitext(n)[0] + ".pkl"))   # the Mixer can re-play it
-        m = re.match(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)(?:_Hook1@(\d+)s)?(?:_Hook2@(\d+)s)?(?:_NoHook)?(?:_mix\w*)?(?:\.mp3)?$", n) \
+        m = re.match(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)(?:_Hook1@(\d+)s)?(?:_Hook2@(\d+)s)?(?:_NoHook)?(?:_(?:mix|rev|\d{6})\w*)*(?:\.mp3)?$", n) \
             or re.match(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)_Hook1@(\d+)s_Hook2@(\d+)s", n)
         if m:
             it.update(kind="beat", genre=GENRE_NAMES.get(m.group(1).lower(), m.group(1).lower()), bpm=int(m.group(2)), key=m.group(3),
@@ -857,7 +857,7 @@ def stats() -> dict:
 
 # ---------------------------------------------------------------- HTTP
 # ---------------------------------------------------------------- MP3 tags: albums, artist (no re-encoding - tags only)
-_NAME_RE = re.compile(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)_Hook1@(\d+)s_Hook2@(\d+)s")
+_NAME_RE = re.compile(r"([A-Za-z&]+)_(\d+)BPM_([A-G][#b]?m?)(?=[_.]|$)")   # (beats with one hook or none too)
 
 
 def _tags_for(name: str, album: str) -> list:
