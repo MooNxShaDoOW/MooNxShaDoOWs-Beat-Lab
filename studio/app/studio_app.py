@@ -63,11 +63,22 @@ def load_settings() -> dict:
         return dict(DEFAULTS)
 
 
+def _swap(tmp: str, fp: str) -> None:
+    """os.replace, tried again for a moment: Windows refuses it while something (the window, a virus scanner) has the file open."""
+    for i in range(20):
+        try:
+            return os.replace(tmp, fp)
+        except PermissionError:
+            if i == 19:
+                raise
+            time.sleep(0.05)
+
+
 def save_settings(d: dict) -> None:
     tmp = SETTINGS_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(d, fh, indent=1)
-    os.replace(tmp, SETTINGS_FILE)
+    _swap(tmp, SETTINGS_FILE)
 
 
 SETTINGS = load_settings()
@@ -110,7 +121,7 @@ def save_albums(d: dict) -> None:
     tmp = ALBUMS_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(d, fh, indent=1, ensure_ascii=False)
-    os.replace(tmp, ALBUMS_FILE)
+    _swap(tmp, ALBUMS_FILE)
 
 
 def _limit_threads(profile: str) -> None:
@@ -141,6 +152,7 @@ JOB = {"running": False, "text": "", "t0": 0.0, "result": "", "error": "", "card
 JOB_LOCK = threading.Lock()
 QUEUE = []          # requests waiting their turn (one studio job at a time)
 QUEUE_LOCK = threading.Lock()
+SAVE_LOCK = threading.RLock()   # 23 Dec (stress test): settings, ratings, albums and lyrics are saved one at a time - 8 at once lost a third of them
 
 
 def _kind(text: str) -> str:
@@ -204,7 +216,7 @@ def _start(text: str) -> int:
 
 def _next_in_queue():
     with JOB_LOCK:
-        if JOB["running"]:
+        if JOB["running"] or STATE["S"] is None:
             return
         with QUEUE_LOCK:
             if not QUEUE:
@@ -443,6 +455,18 @@ def _beat_files() -> set:
         return set()
 
 
+_OURS_RE = re.compile(r"[A-Za-z&]+_\d+BPM_[A-G][#b]?m?(_|\.)|.*_Remix")   # names only the studio gives
+
+
+def _made_now(name: str, t0: float) -> bool:
+    """Was this MP3 made by the job that started at t0? 23 Dec (stress test): Stop also threw away a song of the user's own that he had copied into
+    the beats folder while a beat was being made. Only a file with one of the studio's own names, written since the job began, is ours to remove."""
+    try:
+        return bool(_OURS_RE.match(name)) and os.path.getmtime(os.path.join(_paths().BEATS_DIR, name)) >= t0 - 2
+    except OSError:
+        return False
+
+
 def _remove_unfinished(name: str) -> list:
     """Deletes a beat this job started but didn't finish (Stop pressed): its MP3 and kept stems - the studio's own
     output from the last minutes, never anything older."""
@@ -467,39 +491,46 @@ def _remove_unfinished(name: str) -> list:
 
 def _run_job(text: str):
     S = STATE["S"]
+    n_, t0, kind = JOB["n"], JOB["t0"], JOB.get("kind")
     before = _beat_files()
     album = album_now()
     try:
         out = S._studio_sync(text, "", "")
         JOB["result"] = out
-        JOB["card"] = parse_result(out)
+        card = parse_result(out)
     except Exception as e:
         JOB["error"] = f"{type(e).__name__}: {e}"
         JOB["result"] = "ERROR: " + JOB["error"]
-        JOB["card"] = parse_result(JOB["result"])
-    finally:
-        secs = time.time() - JOB["t0"]
+        card = parse_result(JOB["result"])
+    JOB["card"] = card
+    removed = []
+    try:
+        secs = time.time() - t0
         stopped = JOB["stopping"]
-        JOB["running"] = False
-        JOB["stopping"] = False
-        _history_add(text, JOB["card"], None if stopped else secs, JOB.get("kind"))
-        JOB["removed"] = []
+        _history_add(text, card, None if stopped else secs, kind)
+        fresh = _beat_files() - before
         if stopped:   # Stop = the beat being made is thrown away; beats this job already FINISHED (report written) stay
-            for n in sorted(_beat_files() - before):
-                if not _report_for(n):
-                    JOB["removed"].extend(_remove_unfinished(n))
-        try:   # the new beats belong to the album that was current when they were made
-            new = _beat_files() - before
-            if new:
+            for f_ in sorted(fresh):
+                if _made_now(f_, t0) and not _report_for(f_):
+                    removed.extend(_remove_unfinished(f_))
+        new = fresh - set(removed)   # the new beats belong to the album that was current when they were made
+        if new:
+            with SAVE_LOCK:
                 al = load_albums()
-                al.update({n: album for n in new})
+                al.update({f_: album for f_ in new})
                 save_albums(al)
-        except Exception:
-            pass
+    except Exception:
+        traceback.print_exc()
+    finally:
         BEATS_CACHE["sig"] = None
         # the finished job's card stays readable after the next queued job starts (18 Dec: a queued request started at once,
-        # the window never saw the finished beat and it looked cancelled)
-        JOB["last"] = {"n": JOB["n"], "card": JOB["card"], "removed": list(JOB["removed"] or [])}
+        # the window never saw the finished beat and it looked cancelled). 23 Dec: the job counts as running until all of this is written -
+        # a request that came in between started at once and the finished beat was announced without its result
+        with JOB_LOCK:
+            JOB["removed"] = removed
+            JOB["last"] = {"n": n_, "card": card, "removed": list(removed)}
+            JOB["stopping"] = False
+            JOB["running"] = False
         _next_in_queue()
 
 
@@ -520,7 +551,7 @@ def _history_add(text, card, secs=None, kind=""):
     try:
         with open(HISTORY_FILE + ".tmp", "w", encoding="utf-8") as fh:
             json.dump(h, fh)
-        os.replace(HISTORY_FILE + ".tmp", HISTORY_FILE)
+        _swap(HISTORY_FILE + ".tmp", HISTORY_FILE)
     except Exception:
         pass
 
@@ -687,6 +718,9 @@ def rate(file_name: str, score: float, note: str = "") -> dict:
     """Same as calibrate_team: your score + the team's scores for that beat go into logs/benchmark/my_scores.jsonl,
     then every member's weight is recomputed (logs/calibration.json). The studio picks it up on its next beat."""
     import numpy as np
+    score = float(score)
+    if not np.isfinite(score):   # 23 Dec: "not a number" was saved as 10/10
+        raise ValueError("the rating must be a number from 1 to 10")
     P = _paths()
     bdir = os.path.join(P.LOG_DIR, "benchmark")
     os.makedirs(bdir, exist_ok=True)
@@ -714,7 +748,7 @@ def rate(file_name: str, score: float, note: str = "") -> dict:
     with open(allp + ".tmp", "w", encoding="utf-8") as fh:
         for r in rows:
             fh.write(json.dumps(r) + "\n")
-    os.replace(allp + ".tmp", allp)
+    _swap(allp + ".tmp", allp)
 
     def corr(a, b):
         a, b = np.asarray(a, float), np.asarray(b, float)
@@ -735,7 +769,7 @@ def rate(file_name: str, score: float, note: str = "") -> dict:
     cal = {"time": time.strftime("%Y-%m-%d %H:%M"), "ratings": len(rows), "role_weights": W, "agreement": {"judges": rep, "roles": rc}}
     with open(os.path.join(P.LOG_DIR, "calibration.json") + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(cal, fh, indent=1)
-    os.replace(os.path.join(P.LOG_DIR, "calibration.json") + ".tmp", os.path.join(P.LOG_DIR, "calibration.json"))
+    _swap(os.path.join(P.LOG_DIR, "calibration.json") + ".tmp", os.path.join(P.LOG_DIR, "calibration.json"))
     S = STATE["S"]
     try:   # the running studio uses the new weights at once
         if S is not None and getattr(S, "_cr", None) is not None:
@@ -861,17 +895,20 @@ def retag(name: str, album: str) -> bool:
 
 def set_album(files: list, album: str) -> dict:
     album = (album or "").strip()[:80]
-    al = load_albums()
-    ok = 0
+    ok, done = 0, []
     for n in files:
         n = os.path.basename(str(n))
         if retag(n, album):
             ok += 1
+            done.append(n)
+    with SAVE_LOCK:   # on top of what is there NOW (a beat may have finished meanwhile)
+        now_ = load_albums()
+        for n in done:
             if album:
-                al[n] = album
+                now_[n] = album
             else:
-                al.pop(n, None)
-    save_albums(al)
+                now_.pop(n, None)
+        save_albums(now_)
     BEATS_CACHE["sig"] = None
     return {"done": ok, "of": len(files)}
 
@@ -994,7 +1031,13 @@ def _reveal_beat(name: str) -> bool:
     return True
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128   # Python's own 5 turned callers away when many came at once
+
+
 class H(BaseHTTPRequestHandler):
+    timeout = 120   # a caller that stops halfway doesn't keep its thread for ever
     server_version = "MooNxShaDoOWsBeatLab/" + VERSION
 
     def log_message(self, *a):
@@ -1006,8 +1049,11 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+        try:
+            self.end_headers()
+            self.wfile.write(b)
+        except ConnectionError:
+            pass
 
     def _outsider(self) -> bool:
         """23 Dec: a web page open in any browser could send commands to 127.0.0.1 - only this window, and programs on this PC (the agent
@@ -1020,10 +1066,17 @@ class H(BaseHTTPRequestHandler):
         self.send_error(403)
         return True
 
-    def _body(self):
-        n = int(self.headers.get("Content-Length") or 0)
+    def _length(self) -> int:
         try:
-            return json.loads(self.rfile.read(n) or b"{}")
+            return max(0, int(self.headers.get("Content-Length") or 0))
+        except ValueError:
+            return 0
+
+    def _body(self) -> dict:
+        """The request's JSON object; anything else (a list, a number, broken text) counts as empty."""
+        try:
+            d = json.loads(self.rfile.read(min(self._length(), 16 * 1024 * 1024)) or b"{}")
+            return d if isinstance(d, dict) else {}
         except Exception:
             return {}
 
@@ -1033,10 +1086,18 @@ class H(BaseHTTPRequestHandler):
             rng = self.headers.get("Range")
             ctype = ctype or mimetypes.guess_type(fp)[0] or "application/octet-stream"
             with open(fp, "rb") as fh:
-                if rng and rng.startswith("bytes="):
-                    a, _, b = rng[6:].partition("-")
-                    a = int(a or 0)
-                    b = min(int(b) if b else size - 1, size - 1)
+                m_ = re.match(r"bytes=(\d*)-(\d*)$", (rng or "").strip())   # anything else is ignored: the whole file
+                if m_ and (m_.group(1) or m_.group(2)) and not (m_.group(1) and m_.group(2) and int(m_.group(2)) < int(m_.group(1))):
+                    if m_.group(1):
+                        a, b = int(m_.group(1)), min(int(m_.group(2)) if m_.group(2) else size - 1, size - 1)
+                    else:                                                     # "-500": the last 500 bytes
+                        a, b = max(0, size - int(m_.group(2))), size - 1
+                    if a >= size or b < a:
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{size}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
                     fh.seek(a)
                     data = fh.read(b - a + 1)
                     self.send_response(206)
@@ -1051,7 +1112,7 @@ class H(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:   # the window stopped listening (he skipped to another beat)
             pass
         except Exception:
             self.send_error(404)
@@ -1065,7 +1126,7 @@ class H(BaseHTTPRequestHandler):
             return self._file(os.path.join(UI_DIR, "index.html"), "text/html; charset=utf-8")
         if u.path.startswith("/ui/"):
             fp = os.path.normpath(os.path.join(UI_DIR, u.path[4:]))
-            if fp.startswith(UI_DIR) and os.path.isfile(fp):
+            if fp.startswith(UI_DIR + os.sep) and os.path.isfile(fp):
                 return self._file(fp)
             return self.send_error(404)
         if u.path == "/api/status":
@@ -1200,13 +1261,39 @@ class H(BaseHTTPRequestHandler):
             return self._json(lyrics_get(os.path.basename((q.get("f") or [""])[0])))
         return self.send_error(404)
 
+    def _settings_in(self, d):
+        if "tag" in d or "tag_file" in d:   # the producer tag lives with the samples (tag.json), not in app settings
+            try:
+                _apply_tag(on=(str(d["tag"]) == "on") if "tag" in d else None,
+                           own_path=d.get("tag_file") if "tag_file" in d else None)
+            except Exception as e:
+                return self._json({"ok": False, "why": f"That tag couldn't be used ({e})"}, 400)
+        if "beats_dir" in d:   # check the folder before saving it
+            try:
+                _apply_beats_dir(str(d["beats_dir"] or ""))
+            except Exception as e:
+                _apply_beats_dir(SETTINGS.get("beats_dir") or "")
+                return self._json({"ok": False, "why": f"That folder couldn't be used ({e})"}, 400)
+            SETTINGS["beats_dir"] = str(d["beats_dir"] or "").strip()
+        if "report_lang" in d and str(d["report_lang"]) not in LANG_CODES:
+            return self._json({"ok": False, "why": "unknown language"}, 400)
+        for k in ("profile", "lang", "accent", "chime", "notify", "libview", "theme", "density", "nickname", "album", "report_lang", "stems"):
+            if k in d:
+                SETTINGS[k] = str(d[k]).strip()[:60] if k in ("nickname", "album") else str(d[k])
+        if SETTINGS["profile"] not in PROFILES:
+            SETTINGS["profile"] = "balanced"
+        save_settings(SETTINGS)
+        _apply_profile()
+        _set_priority(SETTINGS["profile"])
+        return self._json({"ok": True, "settings": _settings_out()})
+
     def do_POST(self):
         if self._outsider():
             return None
         u = urllib.parse.urlparse(self.path)
         if u.path == "/api/mine/upload":   # one raw audio file of an import (?tok=&fn=), body = the file's bytes
             S = STATE["S"]
-            n = int(self.headers.get("Content-Length") or 0)
+            n = self._length()
             if S is None or n <= 0 or n > 60 * 1024 * 1024:
                 self.rfile.read(min(max(n, 0), 64 * 1024 * 1024))
                 return self._json({"ok": False, "why": "too big (60 MB per file)" if n > 0 else "empty"}, 400)
@@ -1244,6 +1331,8 @@ class H(BaseHTTPRequestHandler):
                 with QUEUE_LOCK:
                     QUEUE.append(text)
                     n_q = len(QUEUE)
+                if not STATE["loading"] and STATE["S"] is not None:   # the engine got ready this very moment: nobody else would start it
+                    _next_in_queue()
                 return self._json({"ok": True, "queued": n_q, "waiting": True})
             if STATE["S"] is None:
                 return self._json({"ok": False, "why": STATE["load_error"] or "the studio didn't start"}, 409)
@@ -1302,36 +1391,21 @@ class H(BaseHTTPRequestHandler):
             return self._json({"ok": _open_path(p)})
         if u.path == "/api/rate":
             try:
-                return self._json({"ok": True, **rate(os.path.basename(str(d.get("file"))), float(d.get("score")), str(d.get("note") or ""))})
+                with SAVE_LOCK:
+                    return self._json({"ok": True, **rate(os.path.basename(str(d.get("file"))), float(d.get("score")), str(d.get("note") or ""))})
             except Exception as e:
                 return self._json({"ok": False, "why": str(e)}, 400)
         if u.path == "/api/settings":
-            if "tag" in d or "tag_file" in d:   # the producer tag lives with the samples (tag.json), not in app settings
-                try:
-                    _apply_tag(on=(str(d["tag"]) == "on") if "tag" in d else None,
-                               own_path=d.get("tag_file") if "tag_file" in d else None)
-                except Exception as e:
-                    return self._json({"ok": False, "why": f"That tag couldn't be used ({e})"}, 400)
-            if "beats_dir" in d:   # check the folder before saving it
-                try:
-                    _apply_beats_dir(str(d["beats_dir"] or ""))
-                except Exception as e:
-                    _apply_beats_dir(SETTINGS.get("beats_dir") or "")
-                    return self._json({"ok": False, "why": f"That folder couldn't be used ({e})"}, 400)
-                SETTINGS["beats_dir"] = str(d["beats_dir"] or "").strip()
-            if "report_lang" in d and str(d["report_lang"]) not in LANG_CODES:
-                return self._json({"ok": False, "why": "unknown language"}, 400)
-            for k in ("profile", "lang", "accent", "chime", "notify", "libview", "theme", "density", "nickname", "album", "report_lang", "stems"):
-                if k in d:
-                    SETTINGS[k] = str(d[k]).strip()[:60] if k in ("nickname", "album") else str(d[k])
-            if SETTINGS["profile"] not in PROFILES:
-                SETTINGS["profile"] = "balanced"
-            save_settings(SETTINGS)
-            _apply_profile()
-            _set_priority(SETTINGS["profile"])
-            return self._json({"ok": True, "settings": _settings_out()})
+            SAVE_LOCK.acquire()
+            try:
+                return self._settings_in(d)
+            except Exception as e:
+                return self._json({"ok": False, "why": f"{type(e).__name__}: {e}"}, 400)
+            finally:
+                SAVE_LOCK.release()
         if u.path == "/api/album":
-            return self._json({"ok": True, **set_album(list(d.get("files") or []), str(d.get("album") or ""))})
+            fl_ = d.get("files")
+            return self._json({"ok": True, **set_album(fl_ if isinstance(fl_, list) else [], str(d.get("album") or ""))})
         if u.path == "/api/retag":
             return self._json({"ok": True, **retag_all()})
         if u.path == "/api/tidy":   # move junk to _to_delete, or empty it (only with DELETE typed)
@@ -1404,13 +1478,14 @@ def lyrics_save(name: str, parts) -> dict:
     clean = {str(k)[:8]: str(v)[:20000] for k, v in list(parts.items())[:64] if str(v).strip()}
     fp = _lyrics_file(name)
     try:
-        os.makedirs(os.path.dirname(fp), exist_ok=True)
-        tmp = fp + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"beat": name, "parts": clean, "saved": time.strftime("%Y-%m-%d %H:%M")}, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, fp)
+        with SAVE_LOCK:
+            os.makedirs(os.path.dirname(fp), exist_ok=True)
+            tmp = fp + ".tmp"
+            with open(tmp, "w", encoding="utf-8", errors="replace") as f:
+                json.dump({"beat": name, "parts": clean, "saved": time.strftime("%Y-%m-%d %H:%M")}, f, ensure_ascii=False, indent=1)
+            _swap(tmp, fp)
         return {"ok": True}
-    except OSError as e:
+    except (OSError, ValueError) as e:
         return {"ok": False, "why": str(e)}
 
 
@@ -1502,7 +1577,7 @@ def main():
             port = int(a.split("=", 1)[1])
     threading.Thread(target=_load_studio, daemon=True).start()
     threading.Thread(target=UPDATES.run, daemon=True, name="updates").start()
-    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    srv = Server(("127.0.0.1", port), H)
     print(f"MooNxShaDoOW's Beat Lab on http://127.0.0.1:{port}", flush=True)
     srv.serve_forever()
 

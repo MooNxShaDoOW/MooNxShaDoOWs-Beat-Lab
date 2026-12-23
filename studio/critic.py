@@ -1343,7 +1343,10 @@ def _panel(ev, r, mode, name):
     if kp == "half-time":
         n.append(("+", "half-time bounce - the kick leaves space between hits", 0.5))
     elif kp == "every beat":
-        n.append(("-", "kick on every beat - feels more like dance music than rap", -1.0))
+        if _STATE.get("style") in ("dance pop", "synth-pop", "drift phonk"):   # that IS the style he asked for
+            n.append(("+", "kick on every beat - on purpose: that's what this style is", 0.0))
+        else:
+            n.append(("-", "kick on every beat - feels more like dance music than rap", -1.0))
     if mv is not None and mv > 0.72:
         n.append(own("busy", ("-", f"busy melody under the verses ({mv * 100:.0f}% in the vocal range) competes with the words", -1.0)))
     if h1 and felt:

@@ -35,6 +35,91 @@ def pink(r, n):
     return [max(-2.2, min(2.2, (v - m) / s)) for v in x]
 
 
+def comp(S, seed):
+    """The chord player listens to where he is in the song (variety 23). Measured 23 Dec: a piano played the same 12 notes in every bar of a beat, verse,
+    hook and bridge - the biggest reason beats felt flat. Under a verse he now plays less and lets it ring; the hook has the whole figure."""
+    ns = sorted(S.notes.get("chords") or [], key=lambda n: n[0])
+    if not ns:
+        return []
+    r, bar, s16 = random.Random(f"{seed or 1}:comp"), S.bar_s, S.bar_s / 16
+    art = dict(((getattr(S, "art", None) or {}).get("chords")) or {})
+    short = (getattr(S, "design", None) or {}).get("chords") == "stabs"
+    keep = r.choice(((0,), (0, 6), (0, 10), (0, 8), (0, 7)))                  # where he still plays in a verse bar (16ths; the nearest strikes he has)
+    late = r.random() < .6                                                    # from the second half of a verse he adds one again
+    win = []
+    for name, b0, nb in S.sections:
+        k = name.rstrip("0123456789")
+        if k in ("verse", "bridge"):
+            win += [(b, k, (b - b0) >= nb / 2) for b in range(b0, b0 + nb)]
+    out, n_, done = [], 0, set()
+    bars = {}
+    for x in ns:
+        bars.setdefault(int((x[0] + .04) / bar), []).append(x)
+    where = {b: (k, half) for b, k, half in win}
+    for b, g in bars.items():
+        if b not in where:
+            out += g
+            continue
+        k, half = where[b]
+        hits = []                                                             # the strikes of this bar: notes within 45 ms are one hand
+        for x in g:
+            if hits and x[0] - hits[-1][0][0] < .045:
+                hits[-1].append(x)
+            else:
+                hits.append([x])
+        end = max(b * bar + bar, max(x[0] + x[2] for x in g))
+        if len(hits) >= 3 and max(len(h) for h in hits) == 1 and len({x[1] for x in g}) == len(g):   # a chord broken note by note -> laid down at once
+            if half and late:
+                out += g
+                continue
+            t0 = hits[0][0][0]
+            for i, x in enumerate(sorted(g, key=lambda n: n[1])):
+                t = t0 + i * .011
+                a = dict(art.get(round(x[0], 3)) or {})
+                d = max(.2, end - t - .03)
+                if a:
+                    a.update({"cut": d + .05} if "cut" in a else {})
+                    art[round(t, 3)] = a
+                out.append((t, x[1], d, x[3] * .96) + tuple(x[4:]))
+            n_ += 1
+        elif len(hits) >= 3:
+            want = keep + ((min(14, keep[-1] + 5),) if half and late else ())
+            ks = sorted({min(range(len(hits)), key=lambda i: abs((hits[i][0][0] - b * bar) / s16 - w)) for w in want})
+            if len(ks) >= len(hits):
+                out += g
+                continue
+            for q, i in enumerate(ks):
+                stop = hits[ks[q + 1]][0][0] if q + 1 < len(ks) else end
+                for x in hits[i]:
+                    d = x[2] if short else max(x[2], min(stop - x[0] - .03, x[2] * 4))
+                    a = art.get(round(x[0], 3))
+                    if a and "cut" in a:
+                        art[round(x[0], 3)] = dict(a, cut=max(a["cut"], d + .03))
+                    out.append((x[0], x[1], d, x[3]) + tuple(x[4:]))
+            n_ += 1
+        else:
+            out += g
+    if n_ < 4:
+        return []
+    S.notes["chords"] = sorted(out, key=lambda n: n[0])
+    if art:
+        S.art = dict(S.art, chords=art)
+    return ["the chords play less under the verses and open up in the hook"]
+
+
+def ground(S):
+    """A bass guitar, upright or synth bass belongs under everyone (variety 23): lines written an octave too high left boom bap with half the low end of
+    its records, whatever the mix did. The whole line goes down when it fits the instrument."""
+    ns = S.notes.get("bass") or []
+    if not ns or S.inst.get("bass") in (None, "808"):
+        return False
+    m = sorted(n[1] for n in ns)
+    if m[len(m) // 2] <= 42 or sum(x - 12 >= 28 for x in m) < .75 * len(m):
+        return False
+    S.notes["bass"] = [(n[0], n[1] - 12 if n[1] - 12 >= 28 else n[1]) + tuple(n[2:4]) + tuple((None if q is None else q - 12 if q - 12 >= 28 else q) for q in n[4:5]) + tuple(n[5:]) for n in ns]
+    return True
+
+
 def turns(S, seed):
     """The ends of phrases: the bass and the hat hand don't play the same bar for three minutes. -> what was done, in words"""
     r = random.Random(f"{seed or 1}:turns")

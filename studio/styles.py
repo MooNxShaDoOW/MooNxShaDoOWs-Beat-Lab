@@ -211,14 +211,14 @@ STYLES = {
         kick=[(0, 4, 8, 12, 16, 20, 24, 28), (0, 4, 8, 12, 16, 20, 24, 28, 30), (0, 8, 16, 24), (0, 8, 14, 16, 24, 30)], ways={"eighths": 3, "sixteenths": 2, "offs": 2}, bass=("moog_bass", "fm_bass"),
         dna=dict(bpm=(100, 122), not_inst=["flute", "pan_flute", "ocarina", "clarinet", "alto_sax", "tenor_sax", "harp", "celesta", "music_box", "xylo", "horn"], lead_pref=["synth_lead", "square_lead", "pluck", "bell"], chords_pref=["synth_pad", "analog_pad", "supersaw_pad", "epiano"], double_pref=["synth_pad", "strings", "analog_pad"],
                  arp_pref=["pluck", "square_lead", "synth_lead"]),
-        expert=dict(hats=(4, 13), kicks=(1.8, 4.6)), dens=("medium", "full", "lush"), chords_how=("held", "pulse", "pulse"), tone="open", low=.55, kick_len=.2,
+        expert=dict(hats=(4, 13), kicks=(1.8, 4.6), verse=(1, 2)), dens=("medium", "full"), chords_how=("held", "pulse", "pulse"), tone="open", low=.55, kick_len=.2,
         sources=["https://orphiq.com/resources/types-of-pop-music", "https://beatkey.pages.dev/how-to-make-synthwave-music"]),
     "dance pop": dict(
         parent="pop", words=r"dance\s*-?\s*pop|club\s*pop",
         say="Dance pop: a club kick on every beat, claps on 2 and 4, hats between the kicks, synth chords and a plucked hook",
         kick=[(0, 4, 8, 12, 16, 20, 24, 28), (0, 4, 8, 12, 16, 20, 24, 28, 30), (0, 4, 8, 12, 14, 16, 20, 24, 28)], ways={"offs": 4, "eighths": 2, "sixteenths": 1},
         dna=dict(bpm=(115, 130), not_inst=["flute", "pan_flute", "ocarina", "clarinet", "alto_sax", "tenor_sax", "harp", "celesta", "music_box", "xylo", "horn"], lead_pref=["pluck", "synth_lead", "piano", "bell"], chords_pref=["synth_pad", "piano", "supersaw_pad", "pluck"], double_pref=["synth_pad", "strings", "supersaw_pad"], open_hat=True),
-        expert=dict(hats=(3, 11), kicks=(2.6, 4.6)), dens=("medium", "full", "lush"), chords_how=("pulse", "stabs", "pulse"), tone="open", low=.55, kick_len=.18,
+        expert=dict(hats=(3, 11), kicks=(2.6, 4.6), verse=(1, 2)), dens=("medium", "full"), chords_how=("pulse", "stabs", "pulse"), tone="open", low=.55, kick_len=.18,
         sources=["https://orphiq.com/resources/types-of-pop-music", "https://beatkey.pages.dev/how-to-make-pop-music", "https://musicradar.com/tutorials/music-production-tutorials/how-to-write-a-dance-pop-hit"]),
 }
 # no style of their own yet: said, not hidden -> (its closest genre, what it's called)

@@ -285,7 +285,7 @@ class InstrumentVariety(unittest.TestCase):
     def test_old_beats_replay_exactly(self):
         """A beat saved before this change has no 'variety' in its recipe -> 1: its Mixer re-roll picks the same way."""
         S = C.compose("trap", seed=5, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH)
-        self.assertEqual(S.replay["variety"], 22)
+        self.assertEqual(S.replay["variety"], 23)
         src = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('variety=rp.get("variety", 1)', src)
         a = C.compose("drill", seed=9, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=1)

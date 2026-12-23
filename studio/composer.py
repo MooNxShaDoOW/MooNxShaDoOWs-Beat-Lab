@@ -1752,7 +1752,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 22, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 23, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2730,7 +2730,10 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             _no_rub(S)                                                        # (the part that waits may have carried a note the tune leaned on)
         if variety >= 22 and not (follow or {}).get("like"):                   # touch.py: turned phrase ends, then one band's drift and weight
             import touch as TOUCH
-            S.turned = (TOUCH.turns(S, seed) if F_.get("drums") != "strict" else []) + TOUCH.revoice(S, seed)
+            if variety >= 23:
+                S.grounded = TOUCH.ground(S)
+            comp_ = TOUCH.comp(S, seed) if variety >= 23 else []
+            S.turned = comp_ + (TOUCH.turns(S, seed) if F_.get("drums") != "strict" else []) + TOUCH.revoice(S, seed)
             _no_rub(S)
             TOUCH.play(S, seed)
         same_hooks(S)
@@ -2992,6 +2995,9 @@ def open_verses(S, seed):
     verse now keeps only what its genre needs under a voice (team_room.EXPERT), and which part steps out rotates every 8 bars."""
     import team_room as TR
     most = int((TR.EXPERT.get(S.genre) or TR.EXPERT["hip hop"])["verse"][1])
+    if ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 23 and (S.replay or {}).get("style"):   # the style's own verse
+        import styles as STY
+        most = int((STY.STYLES.get(S.replay["style"]) or {}).get("expert", {}).get("verse", (1, most))[1])
     rv = random.Random(((seed or 0) * 9973 + 3) & 0xFFFFFFFF)
     pf = max(1, int(round(S.bpm / S.felt)))
     order = ["double", "arp", "pad", "counter"]
