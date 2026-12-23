@@ -123,9 +123,13 @@ h3{font-size:14px;font-weight:600;margin-bottom:6px}
 .lib-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .lib-tools input{background:rgba(255,255,255,.05);border:1px solid var(--line2);border-radius:12px;padding:9px 12px;outline:0;width:220px}
 .list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
-.row-item{display:grid;grid-template-columns:44px 300px 168px minmax(120px,1fr) 224px;gap:22px;align-items:center;padding:10px 16px}
-.row-item .acts{justify-self:start;display:grid;grid-template-columns:repeat(5,40px);gap:6px}   /* change, folder, album, report, Word: same slot in every row */
-@media (max-width:1200px){.row-item{grid-template-columns:44px 230px 168px minmax(100px,1fr) 224px;gap:16px}}
+.row-item{display:grid;grid-template-columns:44px 280px 168px minmax(110px,1fr) auto;gap:20px;align-items:center;padding:10px 16px}
+.row-item .acts{justify-self:end;display:flex;gap:6px}
+.row-item .acts .icon-btn{width:36px;height:36px;border-radius:11px;flex:none}   /* change, folder, album, report, Word: same slot in every row */
+/* 24 Dec: seven buttons - in smaller windows they ran out of the card and out of the window. The fix line moves under the title, then the buttons too */
+@media (max-width:1240px){.row-item{grid-template-columns:44px minmax(0,1fr) auto auto;grid-template-areas:"pl nm sc ac" "pl fx fx fx";gap:6px 16px}
+  .row-item>:nth-child(1){grid-area:pl}.row-item>:nth-child(2){grid-area:nm}.row-item .scores{grid-area:sc}.row-item .fx{grid-area:fx}.row-item .fx:empty{display:none}.row-item .acts{grid-area:ac}}
+@media (max-width:920px){.row-item{grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"pl nm sc" "pl fx fx" "pl ac ac"}.row-item .acts{justify-self:start}}
 .row-item .scores{display:flex;flex-direction:row;align-items:stretch;justify-self:start;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:5px 2px}
 .row-item .scores .st{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:46px;padding:0 9px;line-height:1.15}
 .row-item .scores .st+.st{border-left:1px solid rgba(255,255,255,.08)}
@@ -157,7 +161,7 @@ h3{font-size:14px;font-weight:600;margin-bottom:6px}
 .pp{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--a1),var(--a2))}
 .pp svg{fill:#0b0b12;stroke:none}
 .p-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.p-sub{color:var(--mut);font-size:12px}
+.p-sub{color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .p-bar{position:relative;height:30px;cursor:pointer;display:flex;align-items:center}
 .p-bar::before{content:"";position:absolute;left:0;right:0;height:5px;border-radius:4px;background:rgba(255,255,255,.1)}
 .p-fill{position:absolute;left:0;height:5px;border-radius:4px;background:linear-gradient(90deg,var(--a1),var(--a2));width:0}
@@ -238,7 +242,11 @@ select option{background:#14141d}
   background-color:rgba(255,255,255,.12);background-image:linear-gradient(90deg,var(--a1),var(--a2));background-repeat:no-repeat;background-size:var(--v,85%) 100%}
 #vol::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px color-mix(in srgb,var(--a2) 35%,transparent),0 1px 4px rgba(0,0,0,.5);transform:scale(.85);transition:transform .15s}
 .p-vol:hover #vol::-webkit-slider-thumb,#vol:focus-visible::-webkit-slider-thumb{transform:scale(1.1)}
-@media (max-width:1100px){.player{grid-template-columns:48px 180px 1fr 56px 40px 40px}#vol{display:none}.p-vol:hover #vol{display:block;position:absolute;bottom:58px;right:70px}}
+/* 24 Dec: half-size windows - the slider used to jump out above the player and disappear on the way to it; now it stays in its place, only shorter */
+.p-time{white-space:nowrap}
+.player{grid-template-columns:48px 220px minmax(60px,1fr) auto auto 40px}
+@media (max-width:1100px){.player{grid-template-columns:48px 160px minmax(60px,1fr) auto auto 40px;gap:12px}#vol{width:64px}}
+@media (max-width:760px){.player{grid-template-columns:44px minmax(90px,1fr) auto auto 40px}.p-wave{display:none}}
 .p-wave{position:relative;height:40px;cursor:pointer}
 .p-wave canvas{width:100%;height:100%;display:block}
 .p-hooks{position:absolute;inset:0;pointer-events:none}
@@ -324,7 +332,7 @@ body.working .orb{animation-play-state:paused}
 .row-item .rate{display:none}
 .row-item.rating .rate{display:flex;position:absolute;left:400px;top:50%;transform:translateY(-50%);z-index:3;padding:8px 12px;border-radius:12px;
   background:var(--bg);border:1px solid var(--line2);box-shadow:0 10px 30px rgba(0,0,0,.5)}
-@media (max-width:1200px){.row-item.rating .rate{left:330px}}
+@media (max-width:1240px){.row-item.rating .rate{left:auto;right:16px}}
 .row-item .scores .st.you{cursor:pointer;border-radius:8px}
 .row-item .scores .st.you:hover{background:rgba(255,255,255,.06)}
 .spark i{max-width:46px}
@@ -686,7 +694,7 @@ label.sr{cursor:pointer}
 /* the Guide (19 Dec: replaces Rules) */
 #guide{display:flex;flex-direction:column;gap:14px;max-width:980px}
 /* contents: one frosted row that stays on top, the section you're reading lit up */
-.g-toc{position:sticky;top:8px;z-index:5;display:flex;flex-wrap:wrap;gap:6px;overflow-x:auto;scrollbar-width:none;   /* wraps: every chapter visible (19 Dec) */
+.g-toc{position:sticky;top:-28px;z-index:5;display:flex;flex-wrap:wrap;gap:6px;overflow-x:auto;scrollbar-width:none;   /* wraps: every chapter visible (19 Dec) */
   margin:0 0 4px;padding:8px;border-radius:16px;border:1px solid var(--line2);
   background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);
   box-shadow:0 12px 30px -18px rgba(0,0,0,.8)}
@@ -707,6 +715,7 @@ html[dir=rtl] .g-sec h2::after{background:linear-gradient(270deg,color-mix(in sr
   background:linear-gradient(135deg,var(--a1),var(--a2));box-shadow:0 6px 18px -8px color-mix(in srgb,var(--a1) 80%,transparent);font-variant-numeric:tabular-nums}
 .g-sec h4{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:650;margin:18px 0 6px;color:var(--tx)}
 .g-sec h4::before{content:"";width:3px;height:14px;border-radius:2px;background:linear-gradient(var(--a1),var(--a2))}
+.g-sec .b-exp{position:static;display:inline-block;vertical-align:middle;margin-inline-start:4px}   /* (in Create it sits in the card's corner; here it flew into the chapter's header) */
 .g-sec p{margin:6px 0}
 .g-sec ol,.g-sec ul{margin:6px 0;padding-inline-start:22px}
 .g-sec li{margin:4px 0}
@@ -714,6 +723,7 @@ html[dir=rtl] .g-sec h2::after{background:linear-gradient(270deg,color-mix(in sr
 .g-t{border-collapse:collapse;width:100%;margin:6px 0}
 .g-t td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
 .g-t td:first-child{white-space:nowrap;color:var(--tx);width:1%}
+@media (max-width:1000px){.g-t td:first-child{white-space:normal;width:24%}.g-toc .chip{font-size:12px;padding:4px 10px 4px 5px}.g-sec{padding:18px 18px 16px}}
 .g-tip{padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--a2) 9%,transparent);border-inline-start:3px solid var(--a2);font-size:13px}
 
 /* 19 Dec - the instrument picker: feel filter, sounds outside the genre (marked, still one click), the Mixer's + Add panel */

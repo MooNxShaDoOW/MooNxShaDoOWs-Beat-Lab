@@ -436,11 +436,15 @@ function drawGuide() {
   const chips = [...el.querySelectorAll("[data-gto]")];
   const light = id => chips.forEach(c => {
     const on = c.dataset.gto === id;
-    if (on && !c.classList.contains("on")) c.scrollIntoView({block: "nearest", inline: "nearest"});   // keep it visible in the bar
     c.classList.toggle("on", on);
   });
+  // a click goes to the chapter, just under the bar however many rows it has (24 Dec: lighting up a chip stopped the page halfway, and the bar covered the title)
+  const main = document.querySelector("main"), bar = el.querySelector(".g-toc");
+  let going = 0;
   chips.forEach(b => b.onclick = () => {
-    const s = $("#g-" + b.dataset.gto); if (s) s.scrollIntoView({behavior: "smooth", block: "start"});
+    const s = $("#g-" + b.dataset.gto); if (!s) return;
+    going = Date.now() + 900;
+    main.scrollTo({top: main.scrollTop + s.getBoundingClientRect().top - main.getBoundingClientRect().top - bar.offsetHeight - 18, behavior: "smooth"});
     light(b.dataset.gto);
   });
   // the section being read lights up in the bar
@@ -450,8 +454,8 @@ function drawGuide() {
     drawGuide._obs = new IntersectionObserver(es => {
       es.forEach(e => { seen[e.target.id] = e.isIntersecting ? e.intersectionRatio : 0; });
       const best = G.map(([id]) => "g-" + id).find(id => seen[id] > 0);
-      if (best) light(best.slice(2));
-    }, {root: document.querySelector("main"), rootMargin: "-80px 0px -55% 0px", threshold: [0, 0.01]});
+      if (best && Date.now() > going) light(best.slice(2));
+    }, {root: main, rootMargin: `-${bar.offsetHeight + 30}px 0px -50% 0px`, threshold: [0, 0.01]});
     el.querySelectorAll(".g-sec").forEach(s => drawGuide._obs.observe(s));
   }
 }
