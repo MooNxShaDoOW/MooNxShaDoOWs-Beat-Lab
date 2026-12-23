@@ -4757,6 +4757,9 @@ def _settle_stems(tr, bus):
         tr[k_] = (tr[k_] + left * (env[k_] / tot)[:, None]).astype(np.float32)
 
 
+STOP = None   # the studio's stop point (it only answers in the job's own thread): Stop is noticed between the instruments (23 Dec)
+
+
 def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False):
     """-> dict(mix, drums, bass, melody) float32 stereo arrays, plus what was used.
     stems=True (Pro export, 23 Dec): also "parts" - every instrument on its own, taken through the same mix steps, so the
@@ -4784,6 +4787,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
     drum_edit_ = any(U_.get(k_, 1.0) != 1.0 for k_ in ("kick", "snare", "hats", "perc", "crash"))
     v8_ = bool(getattr(S, "v8", False))
     for part, notes in S.notes.items():
+        if STOP:
+            STOP()
         if part == "bass" or not notes or U_.get(part, 1.0) <= 0.0:          # muted by him: not even played
             continue
         name = S.inst.get(part)
@@ -4869,6 +4874,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
     if getattr(S, "v5", False) and not getattr(S, "featured", None):
         _producer_carve(S, mel, prod_)                                       # room for the lead: the others step aside in its band
         S.producer_mix = prod_
+    if STOP:
+        STOP()
     # ---- bass / 808
     if S.inst["bass"] == "808":
         flav = (variant or {}).get("808") or "warm"
@@ -4942,6 +4949,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             rs_ = float(np.sqrt(np.mean(sub_ ** 2))) + 1e-9
             bass += sub_ * (1.0 * rb_ / rs_)
             used["bass"] = (used["bass"] + " + sine sub") if used.get("bass") else "sine sub"
+    if STOP:
+        STOP()
     # ---- drums: the beat's signature kit variant
     hats_bus = np.zeros_like(drums)
     tg_ = {}                                                                  # Pro export: each drum on its own
@@ -5187,6 +5196,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             used["your drums"] = ", ".join(f"{MS_.PART_NAMES.get(p_, p_)}: {nm_.get(i_, i_)}" for p_, i_ in S.own_drums.items())
         except Exception:
             pass
+    if STOP:
+        STOP()
     # ---- space: one shared room for the melodic parts (more on pads/counter, little on the lead)
     ir = _reverb_ir((1.8 if S.genre in ("r&b", "lo-fi", "plugg") else 1.3) * (getattr(S, "design", None) or {}).get("space", 1.0), rng)
     sends = {"chords": 0.22, "lead": 0.15, "counter": 0.35, "pad": 0.4, "double": 0.35, "arp": 0.3}
@@ -5249,6 +5260,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             melody = _onepole(melody, 6500.0, "lp")
             tm_ = {k: _onepole(x_, 6500.0, "lp") for k, x_ in tm_.items()}
     bass = _onepole(bass, 25.0, "hp") if S.inst["bass"] != "808" else bass
+    if STOP:
+        STOP()
     # ---- the producer's mix moves (per instrument, never a bus EQ):
     # 1b) the 808 ducks under the kick (producers sidechain it): kick + 808 no longer stack into one huge peak,
     #     so the beat gets loud without the limiter crushing the low end
@@ -5324,6 +5337,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
         tm_ = {k: x_ * gm[:, None] for k, x_ in tm_.items()}
         td_ = {k: x_ * gd[:, None] for k, x_ in td_.items()}
     mel0_ = melody.copy() if stems else None
+    if STOP:
+        STOP()
     # ---- balance: melody and bass sit under the drums like a release; one gain for the whole mix
     def rms(x):
         return float(np.sqrt(np.mean(x ** 2)) + 1e-9)

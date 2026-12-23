@@ -130,8 +130,9 @@ GPU_LOCK = threading.RLock()  # one GPU job at a time; RE-ENTRANT: a step holdin
 _JOB = {"id": 0}               # the newest request; an older (stopped) job notices and quits at its next step
 
 
-class _Cancelled(RuntimeError):
-    """A newer request arrived (the user stopped this one in the chat) - abandon this job."""
+class _Cancelled(BaseException):
+    """The user pressed Stop (or a newer request arrived) - abandon this job. Not an Exception on purpose (23 Dec): the many
+    'this step failed, go on without it' handlers of a session must not mistake Stop for a failed step."""
 
 
 def _checkpoint(my_id: int) -> None:
@@ -186,6 +187,9 @@ try:
     import critic as _cr          # AI listening critic (CLAP on the CPU)
 except Exception:
     _cr = None
+for _m_ in (_comp, _cr):   # Stop is noticed between the instruments and between the listening steps
+    if _m_ is not None:
+        _m_.STOP = _stop_point
 try:   # the team's weights from MooNxShaDoOW's own ratings (calibrate_team.py)
     with open(os.path.join(_sp.LOG_DIR, "calibration.json"), encoding="utf-8") as _fh_:
         _CAL = __import__("json").load(_fh_)

@@ -6,6 +6,7 @@ numbers in error messages point to this file."""
 def _evaluate(mp3: str, chk: dict, mode: str, genre_hint: str = "", ref: str = "") -> dict:
     """Mode-aware judgement of a finished take: measured numbers + AI listening. Never fails the generation.
     `ref` = the song the beat should sound like (Mode 1 with a link)."""
+    _stop_point()
     if _comp is not None and isinstance(chk, dict) and "dna" not in chk and genre_hint:
         g_dna = _comp.genre_of(str(genre_hint))
         if g_dna:

@@ -9,6 +9,7 @@ _LAST_CHECK = {}
 
 def _check(mp3: str, stems_dir: str = "") -> dict:
     """Run the local self-check on a finished file; never fails the generation."""
+    _stop_point()
     try:
         r = _tc.analyze_track(mp3, stems_dir if stems_dir and os.path.isdir(stems_dir) else None, ffmpeg=FFMPEG, ffprobe=FFPROBE)
     except Exception as e:

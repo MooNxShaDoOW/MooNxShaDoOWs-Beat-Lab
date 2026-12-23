@@ -134,6 +134,7 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
     """Pass 1: mix (EQ/compression) to a float WAV without loudness normalisation.
     Measure it: loudness, clicks/pops, phase. Pass 2: exact gain to the target loudness + only the repairs
     that are needed (de-click, phase-safe width) + limiter -> one MP3 encode."""
+    _stop_point()
     m = re.search(r"loudnorm=I=(-?[\d.]+)", fc)
     target = float(_mix_profile().get("lufs", -11.0))   # per genre: dance -10, hip hop -11, jazz/acoustic -14 (dynamics matter)
     fc_mix = re.sub(r",loudnorm=[^\[]*?\[out\]", "," + (bus_gain + "," if bus_gain else "") + _master_bands()
@@ -143,6 +144,7 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
     for p in inputs:
         cmd += ["-i", p]
     subprocess.run(cmd + ["-filter_complex", fc_mix, "-map", "[out]", "-c:a", "pcm_f32le", mix_wav], check=True, capture_output=True)
+    _stop_point()
     if _ADAPT.get("composed") and _ADAPT.get("punchy_master"):
         try:
             _punchy_master(mix_wav, os.path.join(work_dir, "mix_final.wav"), mp3_out, meta_args)
@@ -394,6 +396,7 @@ DESMEAR_AF = ("asplit=2[l][h];[l]lowpass=f=5500,lowpass=f=5500[lo];"
 
 
 def _pcm(path, sr=22050, seconds=None, ffmpeg=None):
+    _stop_point()
     cmd = [ffmpeg or FFMPEG, "-v", "error", "-i", path] + (["-t", str(seconds)] if seconds else []) + ["-ac", "1", "-ar", str(sr), "-f", "f32le", "-"]
     return np.frombuffer(subprocess.run(cmd, check=True, capture_output=True).stdout, dtype=np.float32).copy(), sr
 

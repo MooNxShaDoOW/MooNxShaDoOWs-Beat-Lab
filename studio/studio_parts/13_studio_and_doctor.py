@@ -70,7 +70,8 @@ def _studio_sync(request: str = "", message: str = "", text: str = "") -> str:
         return _finish("ERROR: pass the user's message as `request`. DO NOT RETRY without it.")
     # the chat model sometimes sends the SAME request twice: join the running job instead of cancelling it
     norm = re.sub(r"\s+", " ", str(msg).strip().lower())
-    if _JOB.get("busy") and _JOB.get("msg") == norm:
+    # (23 Dec: but not a job he just STOPPED - asking again gave its "stopped" answer back and made nothing)
+    if _JOB.get("busy") and _JOB.get("msg") == norm and _JOB.get("mine") == _JOB["id"]:
         _JOB["done"].wait(timeout=3600)
         return "(same request as the one already running - its result:)\n" + str(_JOB.get("result") or "")
     # 23 Dec: the Mixer's and the Export window's own orders are not sentences - "mute the arp" was refused as an instrument we don't have
@@ -79,16 +80,21 @@ def _studio_sync(request: str = "", message: str = "", text: str = "") -> str:
         return _finish(rg_)
     _JOB["id"] += 1   # any older job still running (the user stopped it) quits at its next step
     _CUR_JOB.id = _JOB["id"]
-    _JOB.update(msg=norm, busy=True, result=None, done=threading.Event())
+    done_ = threading.Event()
+    _JOB.update(msg=norm, busy=True, result=None, done=done_, mine=_CUR_JOB.id)
     t0 = time.time()
+    out = ""
     try:
         out = _compact_for_chat(_studio_run(msg))
+    except _Cancelled:
+        out = "STOPPED: the beat was stopped (temp files cleaned up)."
     finally:
-        if _JOB["id"] == _CUR_JOB.id:
+        if _JOB.get("done") is done_:                                        # still the newest job (stopped or not)
             _JOB["busy"] = False
-            _tidy_after_job(t0)
-    _JOB["result"] = out
-    _JOB["done"].set()
+            _JOB["result"] = out
+            if _JOB["id"] == _CUR_JOB.id:
+                _tidy_after_job(t0)
+        done_.set()                                                           # whoever waits for this job never waits for nothing
     return out
 
 

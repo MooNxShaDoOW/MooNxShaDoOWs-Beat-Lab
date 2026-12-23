@@ -267,6 +267,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
     _STAGE.clear()
     if sg_:
         _STAGE["song_genre"] = sg_
+    final_mp3_ = ""
     _STAGE["t_start"] = t_start
     _STAGE["t_marks"] = pre_ + [("composing starts", t_start)] if pre_ else [("start", t_start)]
     _FIXES_PRE.clear()
@@ -476,7 +477,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                       + (f"_Hook1@{h1}s_Hook2@{h2}s" if n_h_ >= 2 else (f"_Hook1@{h1}s" if n_h_ == 1 else "_NoHook")))
         if project:                                                           # an edit: the original's name + _mix
             final_name = re.sub(r"(_mix(_\d{6})?)+$", "", project["name"]) + "_mix"
-        final_mp3 = _unique_path(os.path.join(work if (project or {}).get("master_wav") else BEATS_DIR, f"{final_name}.mp3"))
+        final_mp3 = final_mp3_ = _unique_path(os.path.join(work if (project or {}).get("master_wav") else BEATS_DIR, f"{final_name}.mp3"))
         final_name = os.path.splitext(os.path.basename(final_mp3))[0]
         desc = _comp.describe(S, best["used"])
         meta_args = _beat_tags(stl_n or g, _short_key(key_txt), bpm_t, f"composed by the studio: {desc[:150]}")
@@ -522,6 +523,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         # his rule may leave one hook or none: no hook processing where there is no hook
         stem_and_master(raw, final_mp3, meta_args, hooks=(h1, h2) if n_h_ >= 1 else None, bpm=bpm_t, tone=tone)
         _tmark("mastering")
+        _stop_point()
         if (project or {}).get("master_wav"):                                 # Pro export: only the master was wanted
             return {"master_wav": project["master_wav"], "cut_db": float(_ADAPT.get("master_cut") or 0.0)}
         if KEEP_STEMS:                                                        # the user's setting (off by default)
@@ -566,6 +568,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 _cr._STATE["outside"] = []
                 _warn(f"Mixer choices not passed to the judge ({str(e)[-60:]})")
         ev = _evaluate(final_mp3, chk, "beat", g, "")   # his Mixer choices stay with the judges until the team has listened
+        _stop_point()
         # MooNxShaDoOW 17 Dec: Head of Quality matched his ears best (+0.95) but composed beats never got one - now they do
         for k_ in ("take_body_cl", "beat_body_cl", "control_body_cl", "aes_take", "aes_beat_path"):
             _STAGE.pop(k_, None)   # those belong to AI takes (a stale value would fake a clarity loss)
@@ -582,6 +585,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 _cr._STATE.pop("user_choices", None)
                 _cr._STATE.pop("level_lo", None)
         _tmark("team listen")
+        _stop_point()                                                         # the last one: from here on the beat is finished and stays
         req = {"genre": g, "prompt_tags": words, "bpm": bpm_t, "key": key_txt, "engine": "studio composer", "seed": best["seed"],
                "reference_note": ref_note or None,                       # 22 Dec: which song a 'like' beat followed
                "producer_checks": [("OK  " if ok_ else "FIX ") + r_ for ok_, r_ in getattr(S, "checks", [])],
@@ -676,6 +680,13 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             _warn(f"session report skipped ({str(e)[-60:]})")
         _save_project(final_name, S, var, sp_.get("grade"))
         return {"file": final_mp3, "chk": chk, "ev": ev, "text": "\n".join(lines), "bpm": bpm_t, "key": key_txt}
+    except _Cancelled:                                                        # stopped after its MP3 was written: an unfinished beat isn't kept
+        try:
+            if final_mp3_ and os.path.isfile(final_mp3_):
+                os.remove(final_mp3_)
+        except OSError:
+            pass
+        raise
     finally:
         for p_ in list(_PRE_STEMS):
             if p_.startswith(work):

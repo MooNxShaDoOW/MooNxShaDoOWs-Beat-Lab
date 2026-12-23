@@ -306,6 +306,7 @@ def _aes_wait() -> str:
 
 def _aes_score(paths: list, timeout: int = 0) -> dict:
     """{path: {"avg": {PQ, CE, CU, PC}, "slices": [[t, {...}], ...]}} - 1-10, higher PQ/CE/CU = better."""
+    _stop_point()
     try:
         return _addon_run(AES_PY, "aes_worker.py", ["--score"] + list(paths), timeout or 120 + 60 * len(paths))["files"]
     except subprocess.TimeoutExpired:

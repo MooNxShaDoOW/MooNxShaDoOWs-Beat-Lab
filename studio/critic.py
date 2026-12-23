@@ -770,6 +770,9 @@ def audition_score(path, ref_path=None, ffmpeg="ffmpeg", detail=False, anchors=N
     return (sc, asp["clarity"]) if detail else sc
 
 
+STOP = None   # the studio's stop point: Stop is noticed between the listening steps too (23 Dec)
+
+
 def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", ref_path=None):
     """Listen + measure. Returns {verdict, score, problems:[(tag,text)], works, lines, tips, listened}."""
     mode = mode if mode in MODE_WEIGHTS else "check"
@@ -867,12 +870,16 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             problems.append(("level", f"CLIPPING RISK - true peak {r['true_peak']:.1f} dBTP."))
 
     # --- AI listening (CLAP)
+    if STOP:
+        STOP()
     emb = None
     _STATE["drift"] = ""                                                    # this beat's own drift note only
     try:
         emb = embed_audio(path, ffmpeg)
     except Exception as e:
         _STATE["error"] = _STATE["error"] or f"{type(e).__name__}: {str(e)[:150]}"
+    if STOP:
+        STOP()
     if emb is not None:
         src_entry = _read_json(SOURCES_FILE, {}).get(name)
         src_entry = src_entry if _same_model(src_entry) else None
