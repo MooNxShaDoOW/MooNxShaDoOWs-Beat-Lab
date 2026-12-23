@@ -147,6 +147,24 @@ NOT_MELODY = ("synth_pad", "analog_pad", "glass_pad", "supersaw_pad", "choir", "
               "bass_bowed", "tuba", "pipe_organ", "strings_trem")
 
 
+SYNTH_LINES = ("synth_lead", "square_lead", "supersaw_lead", "dist_lead", "chip_lead", "gfunk_whistle", "talkbox", "cowbell808")   # made in a machine: may be layered with themselves
+
+
+def own_job(x: str) -> str:
+    """24 Dec (MooNxShaDoOW: "make sure every instrument we have plays like it was played by humans ... and used like it was used by a
+    human"): the job an instrument has in a real band when it is asked for. One he named always got the CHORDS - also a trumpet, a flute
+    or an oud, whose player has one note at a time. Now: who can play a chord gets the chords, the others the melody."""
+    import instrument_book as IB
+    e = IB.entry(x)
+    if x in ("tuba", "bass_bowed"):
+        return "counter"                                                       # a slow low line under the band
+    if x == "strings_pizz":
+        return "arp"
+    if x in ("pluck", "banjo", "supersaw_lead") or e and e["voices"] <= 2:
+        return "lead"
+    return "chords"
+
+
 def role_fits(x: str, role: str) -> bool:
     try:
         import genre_instruments as gi_
@@ -1866,7 +1884,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.follow = sorted(k_ for k_ in ("prog", "layout") if FW_.get(k_))
     avail = set(available or INS.SPECS)
     # whole words only: 'cowbell' is not a 'bell', 'vocal fragments' in a genre description is not a choir lead
-    asked = _asked(words, avail)
+    asked = _asked(re.sub(r"\b(bass guitars?|synth(?:esi[sz]er)? bass|guitar bass)\b", "bass", words or "", flags=re.I) if variety >= 27 else words, avail)   # a "bass guitar" is no guitar
     not_ = set(D.get("not_inst") or ()) - set(asked)                          # off-identity sounds (unless he named them)
     if LK_ is not None:                                                       # ... and voice-like sounds, unless they were named
         not_ |= set(VOICE_LIKE) - set(asked)
@@ -1978,10 +1996,18 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
 
     def ok_(role, x):
         return _wnum((W_.get(role) or {}).get(x, 1)) > 0
-    S.inst = {"chords": (asked[0] if asked else None) or pick(D.get("chords_pref") or P["chords"], role="chords") or pick(P["chords"], role="chords")}
+    jobs_ = variety >= 27 and bool(asked) and not (plan and plan.get("prefer_words"))   # (a remix's swap has its own way of giving out the parts)
+    if jobs_:                                                                 # "trumpet and piano" is a trumpet over a piano, whatever he said first
+        asked = sorted(asked, key=lambda a: own_job(a) != "chords")
+    busy_ = set(asked) if jobs_ else set()                                    # the genre's own pick never hands them the chords after all
+    S.inst = {"chords": (asked[0] if asked and (not jobs_ or own_job(asked[0]) == "chords") else None)
+              or pick(D.get("chords_pref") or P["chords"], busy_, role="chords") or pick(P["chords"], busy_, role="chords")}
     NOT_LEAD = ("synth_pad", "supersaw_pad", "choir", "choir_aah", "organ_soft", "strings_pizz", "analog_pad", "glass_pad")   # pads / beds don't carry a melody
     lead_ask = [a for a in asked[1:] if a not in NOT_LEAD]
-    S.inst["lead"] = (((lead_ask[0] if lead_ask else asked[0]) if (plan and plan.get("prefer_words") and asked) else None)   # 2A: the named instruments
+    if jobs_:                                                                 # the first melody player he named; else a second chord player takes the tune
+        lead_ask = [a for a in asked if own_job(a) == "lead"] or [a for a in lead_ask if own_job(a) == "chords"]
+    S.inst["lead"] = (((lead_ask[0] if lead_ask else asked[0]) if (plan and plan.get("prefer_words") and asked) else None)
+                      or (lead_ask[0] if jobs_ and lead_ask and own_job(lead_ask[0]) == "lead" else None)   # 2A: the named instruments
                       or (D.get("lead_force") if (variety < 13 or plan or rng_i.random() < 0.55 * fam_.get(D.get("lead_force"), 1.0) ** 0.3) and D.get("lead_force") in avail and D.get("lead_force") != S.inst["chords"]
                           and ok_("lead", D.get("lead_force")) and not (W_.get("lead") and max(map(_wnum, W_["lead"].values())) >= 100) else None)
                       or (lead_ask[0] if lead_ask else None)
@@ -2012,7 +2038,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         rest_ = [a for a in dict.fromkeys(asked) if a not in (S.inst.get("chords"), S.inst.get("lead"))]   # 3rd and 4th
         taken_ = set()                                                        # get the counter / pad / arp / layer parts
         for a in rest_:
-            for role_ in (("pad", "double") if a in NOT_LEAD else ("counter", "arp", "double")):
+            for role_ in (("arp", "counter") if jobs_ and own_job(a) == "arp" else ("pad", "double") if a in NOT_LEAD else ("counter", "arp", "double")):
                 if role_ not in taken_:
                     S.inst[role_] = a
                     taken_.add(role_)
@@ -2169,7 +2195,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         opts_b = {k_: v_ for k_, v_ in BASS_CHOICE.get(g, {}).items() if (k_ == "808" or k_ in avail) and k_ not in not_}
         said_ = (words or "").lower()
         named_b = next((k_ for t_, k_ in (("808", "808"), ("reese", "reese"), ("moog", "moog_bass"), ("upright bass", "upright_bass"), ("double bass", "upright_bass"),
-                                          ("bass guitar", "bass_guitar"), ("fm bass", "fm_bass"), ("synth bass", "moog_bass")) if t_ in said_ and (k_ == "808" or k_ in avail)), None)
+                                          ("bass guitar", "bass_guitar"), ("fm bass", "fm_bass"), ("synth bass", "moog_bass"))
+                         + ((("picked bass", "bass_pick"), ("bass pick", "bass_pick"), ("slap bass", "fm_bass"), ("contrabass", "upright_bass")) if variety >= 27 else ()) if t_ in said_ and (k_ == "808" or k_ in avail)), None)
         if named_b:
             S.inst["bass"] = named_b
         elif opts_b:
@@ -2716,6 +2743,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.texture = {"off": 0.0, "light": 0.55, "heavy": 1.0}.get(F_.get("vinyl"), S.texture)
     S.feel = F_
     S.extras = XL_
+    if variety >= 27 and not plan and asked:
+        named_play(S, asked)
     if variety >= 12 and not plan:
         if variety >= 14 and not (follow or {}).get("like"):
             open_verses(S, seed)
@@ -2767,6 +2796,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                 S.turned_ends = GV.ends(S, seed) if F_.get("drums") != "strict" else 0
                 S.freed_hands = GV.hands(S)
             TOUCH.play(S, seed)
+        if variety >= 27:
+            S.breaths = one_player(S)
         same_hooks(S)
     S.checks = producer_review(S)
     if getattr(S, "human", False):                                            # the Session Player's notes for the team report
@@ -3340,7 +3371,9 @@ def hook_grows(S, seed):
     top = ((getattr(S, "design", None) or {}).get("oct") or {}).get("lead", 0)
     import instrument_book as IB_
     L1 = at("lead", m, e)
-    if "octave" in how and (not L1 or max(x[1] for x in L1) + 12 + top > min(98, (IB_.entry(S.inst.get("lead")) or {}).get("hi", 98) + 2)):
+    one_ = (IB_.entry(S.inst.get("lead")) or {}).get("voices") == 1 and S.inst.get("lead") not in SYNTH_LINES \
+        and ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 27       # one sax can't play two notes: no doubling with itself
+    if "octave" in how and (one_ or not L1 or max(x[1] for x in L1) + 12 + top > min(98, (IB_.entry(S.inst.get("lead")) or {}).get("hi", 98) + 2)):
         how = [h for h in how if h != "octave"] or (["enters"] if waits and len(here) >= 4 else ["open"] if "open" in can else [])   # it can't play that high
     for b0, nb in hooks:
         a, m, e = b0 * S.bar_s - 0.02, (b0 + nb // 2) * S.bar_s - 0.02, (b0 + nb) * S.bar_s - 0.02
@@ -3509,6 +3542,57 @@ def ghost_notes(S, seed):
     S.bass_ghosts = len(add)
 
 
+def named_play(S, asked):
+    """24 Dec: an instrument he named is HEARD. A beat with few layers leaves some parts empty - a tuba or a third horn given such a
+    part never played a note. It changes places with an unnamed player whose part is there."""
+    count = {p: len(S.notes.get(p) or []) for p in ("lead", "counter", "arp", "double", "pad")}
+    here = {p for p, n in count.items() if n >= 8}
+    for a in asked:
+        mine = [p for p in ("chords", "lead", "counter", "arp", "double", "pad") if S.inst.get(p) == a]
+        if not mine or "chords" in mine or any(p in here for p in mine):
+            continue
+        ways = ("double", "pad", "arp") if own_job(a) == "counter" else ("counter", "arp", "double", "pad")
+        q = next((p for p in ways if p in here and S.inst.get(p) not in asked), None)
+        if q:
+            S.inst[mine[0]], S.inst[q] = S.inst[q], a
+
+
+def one_player(S):
+    """24 Dec: one player has one mouth and one bow. Two notes never sound together (a slur of 40 ms is fine), and a wind player takes
+    air at least every 6 seconds: the note before the breath ends a little early, however fast the line is."""
+    import instrument_book as IB
+    import session_player as SP
+    n_ = 0
+    for p in ("lead", "counter", "arp", "double", "pad"):
+        x, ns = S.inst.get(p), sorted(S.notes.get(p) or [], key=lambda n: n[0])
+        e = IB.entry(x)
+        if not ns or not e or e["voices"] != 1 or x in SYNTH_LINES:
+            continue
+        out, since = [], ns[0][0]
+        for i, n in enumerate(ns):
+            nx = ns[i + 1][0] if i + 1 < len(ns) else None
+            d = n[2]
+            if nx is not None:
+                gap = nx - n[0]
+                if gap > 0.05:
+                    d = min(d, gap + 0.04)
+                if gap - d > 0.1:
+                    since = nx                                                 # a rest: he has breathed
+                elif SP.family(x) == "winds" and nx - since > 4.5 and (gap > 0.3 or nx - since > 6.0) and gap > 0.12:
+                    d = max(0.5 * gap, min(d, gap - 0.13))
+                    since, n_ = nx, n_ + 1
+            out.append((n[0], n[1], d, n[3]) + tuple(n[4:]))
+        S.notes[p] = out
+    if S.inst.get("bass") in ("bass_guitar", "bass_pick", "upright_bass", "moog_bass", "fm_bass"):
+        ns = sorted(S.notes.get("bass") or [], key=lambda n: n[0])
+        for i in range(len(ns) - 1):
+            gap = ns[i + 1][0] - ns[i][0]
+            if gap > 0.05 and ns[i][2] > gap + 0.04:
+                ns[i] = (ns[i][0], ns[i][1], gap + 0.04) + tuple(ns[i][3:])
+        S.notes["bass"] = ns
+    return n_
+
+
 def own_floor(S):
     """23 Dec (variety 12): every player on his own floor, so they blend instead of fighting. Measured on 330 beats: the arp
     sat on the lead's notes in 37%, the counter in 18%. When a part sits within 4 semitones of the lead it moves an octave
@@ -3520,8 +3604,11 @@ def own_floor(S):
     moved, single = [], []
     for p in ("double", "counter", "arp", "chords", "pad"):
         ns = S.notes.get(p)
-        if ns and S.inst.get(p) in SP.ONE_NOTE:
-            tops = [max(g_, key=lambda n: n[1]) for _, g_ in sorted(_chord_groups(ns).items())]
+        x_ = S.inst.get(p)
+        solo_ = x_ in SP.ONE_NOTE or ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 27 and (SP.BOOK_.entry(x_) or {}).get("voices") == 1 and x_ not in SYNTH_LINES
+        if ns and solo_:
+            low_ = x_ in ("tuba", "bass_bowed") and ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 27   # it plays the bottom of the chord
+            tops = [(min if low_ else max)(g_, key=lambda n: n[1]) for _, g_ in sorted(_chord_groups(ns).items())]
             if len(tops) < len(ns):
                 S.notes[p] = tops
                 single.append(p)
