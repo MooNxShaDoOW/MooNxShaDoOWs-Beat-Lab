@@ -5,7 +5,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 for p in (os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "app")):
     if p not in sys.path:
         sys.path.insert(0, p)
-
+sys.path.insert(0, HERE)
+import _setup  # noqa: E402,F401
 
 class Engine:
     def __init__(self):

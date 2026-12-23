@@ -70,13 +70,22 @@ def _fake_mcp():
 _fake_mcp()
 
 
-def _no_internet(*a, **k):
-    raise OSError("tests run offline")
-
-
 import socket  # noqa: E402
-socket.socket.connect = _no_internet          # tests never reach the internet (results must not depend on it)
-socket.create_connection = _no_internet
+_connect, _create = socket.socket.connect, socket.create_connection
+
+
+def _only_here(real, i):   # tests never reach the internet (results must not depend on it); the app's own server on this PC is fine
+    def call(*a, **k):
+        if len(a) > i and isinstance(a[i], tuple) and a[i][0] == "127.0.0.1":
+            return real(*a, **k)
+        raise OSError("tests run offline")
+    return call
+
+
+for _k in [k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "all_proxy")]:
+    os.environ.pop(_k)                        # a proxy on this PC would be a way out
+socket.socket.connect = _only_here(_connect, 1)
+socket.create_connection = _only_here(_create, 0)
 
 
 def studio():
