@@ -8,6 +8,7 @@ tempo, where kick and snare fall, how the hats move, the sounds, how much melody
   dna      changes to the parent's DNA     kick     16th steps of two bars (0-31), each possible line is one choice; None = the parent's grammar
   ways     how the hats move (grooves.WAYS), with weights      none = bars without hats
   expert   the team's ranges for it (team_room.EXPERT)         tone = how its instruments are coloured
+  chords_how   how its chords are played (composer.CHORD_STYLES)
 Facts come from the sources; where only the video said it, the source is the video."""
 import re
 
@@ -21,7 +22,7 @@ STYLES = {
         dna=dict(bpm=(130, 142), snare={"bar1": [12, 36], "bar2": [12, 36]}, hat_rolls=None, crash_every_phrase=False, open_hat=True, motif_notes={"hook": (3, 6), "verse": (2, 3)},
                  bass={"mode": "808_kick", "slides_per_8_bars": 0, "slide_to": [12], "verse_short": 0.6},
                  lead_pref=["pluck", "synth_lead", "bell", "piano", "square_lead"], chords_pref=["synth_pad", "piano", "epiano", "analog_pad"], checks=["style_snares"]),
-        expert=dict(kicks=(3.5, 5.2), hats=(3, 8), bass=(1.5, 5.2)), tone="open",
+        expert=dict(kicks=(3.5, 5.2), hats=(3, 8), bass=(1.5, 5.2)), chords_how=("stabs", "stabs", "pulse"), tone="open",
         sources=["https://beatstorapon.com/blog/how-to-make-a-jersey-club-beat/", "https://www.native-instruments.com/blogs/blog/jersey-club", "https://orphiq.com/resources/what-is-jersey-club"]),
     "jersey drill": dict(
         parent="drill", words=r"jersey\s*drill|nj drill|new jersey drill",
@@ -39,7 +40,7 @@ STYLES = {
         dna=dict(bpm=(176, 200), hat_rolls=None, crash_every_phrase=False, open_hat=False, motif_notes={"hook": (5, 8), "verse": (3, 5)},
                  bass={"mode": "808_kick", "slides_per_8_bars": 2, "slide_to": [12, 7], "verse_short": 0.55}, snare={"bar1": [24], "bar2": [24]},
                  lead_pref=["piano", "piano", "bell", "strings_pizz"], chords_pref=["piano", "piano", "dark_keys", "strings"], checks=["style_snares", "kick_808"]),
-        expert=dict(kicks=(1.8, 3.4), hats=(2, 6), bass=(1.6, 3.4), lead=(4, 9)), tone="dark",
+        expert=dict(kicks=(1.8, 3.4), hats=(2, 6), bass=(1.6, 3.4), lead=(4, 9)), chords_how=("broken", "pulse", "held"), tone="dark",
         sources=["https://tiger-sounds.com/how-to-make-a-detroit-type-beat/", "https://wavgrind.com/blogs/music-production/how-to-make-detroit-beats-ultimate-guide", "https://output.com/blog/detroit-type-beat"]),
     "milwaukee": dict(
         parent="trap", words=r"milwaukee|low\s*-?end (?:rap|beat|type)|lowend",
@@ -48,7 +49,7 @@ STYLES = {
         dna=dict(bpm=(150, 170), snare={"bar1": [0, 12, 24, 36], "bar2": [0, 12, 24, 36]}, hat_rolls=None, crash_every_phrase=False, motif_notes={"hook": (3, 5), "verse": (2, 3)},
                  bass={"mode": "808_kick", "slides_per_8_bars": 1, "slide_to": [12, 7], "verse_short": 0.8},
                  lead_pref=["synth_lead", "piano", "square_lead", "bell"], chords_pref=["synth_pad", "piano", "dark_keys"], checks=["style_snares", "kick_808"]),
-        expert=dict(kicks=(2.6, 4.4), bass=(2, 4.4), hats=(3, 8)), tone="open",
+        expert=dict(kicks=(2.6, 4.4), bass=(2, 4.4), hats=(3, 8)), chords_how=("stabs", "pulse", "held"), tone="open",
         sources=["https://deepcutmagazine.com/milwaukee-lowend-scene-report/", "https://thesoundatlas.org/discover/lowend", "https://www.powmag.net/p/a-guide-to-the-best-of-2020s-milwaukee-rap"]),
     "chicago drill": dict(
         parent="drill", words=r"chicago(?:\s*drill)?|chi(?:raq|town)(?:\s*drill)?|chief keef|young chop",
@@ -90,7 +91,7 @@ STYLES = {
         dna=dict(bpm=(94, 105), snare={"bar1": [12, 36], "bar2": [12, 36]}, swing=0.0, motif_notes={"hook": (3, 5), "verse": (2, 3)}, texture=False,
                  bass={"mode": "808_kick", "slides_per_8_bars": 1, "slide_to": [12, 7], "verse_short": 0.7},
                  lead_pref=["pluck", "piano", "synth_lead", "bell"], chords_pref=["synth_pad", "piano", "strings_pizz", "analog_pad"], checks=["style_snares"]),
-        expert=dict(hats=(2, 5), kicks=(1.8, 3.2), lead=(2, 5), space=(.25, .75)), tone="open", bass808=True,
+        expert=dict(hats=(2, 5), kicks=(1.8, 3.2), lead=(2, 5), space=(.25, .75)), chords_how=("stabs", "stabs", "held"), tone="open", bass808=True,
         sources=["https://www.melodigging.com/genre/ratchet-music", "https://en.wikipedia.org/wiki/Mustard_(music_producer)", VIDEO]),
 }
 # no style of their own yet: said, not hidden -> (its closest genre, what it's called)

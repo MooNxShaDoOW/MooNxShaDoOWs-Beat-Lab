@@ -2153,6 +2153,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         import maker_drums as MD_
         S.design["style"] = style
         S.design["drumkit"] = MD_.design(g, (seed or 0) * 10 + int(alt or 0), tonic, [(r_.get("design") or {}).get("drumkit") for r_ in recent_], style)
+        if style and STY.STYLES[style].get("chords_how"):
+            S.design["chords"] = random.Random(f"{seed or 1}:style-chords").choice(STY.STYLES[style]["chords_how"])
         if style and not F_.get("tone") and random.Random(f"{seed or 1}:style-tone").random() < 0.65:
             S.design["tone"] = dict(S.design.get("tone") or {}, chords=STY.STYLES[style]["tone"], lead=STY.STYLES[style]["tone"])
 

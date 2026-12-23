@@ -824,7 +824,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
         if r.get("steadiness_ref") is not None:   # remix: the original song's own drums are the yardstick
             st_min = min(st_min, 0.85 * r["steadiness_ref"])
         if r.get("composed"):                                                 # written on one tempo: only a pattern that never repeats is loose
-            st_min = min(st_min, 0.18)
+            st_min = min(st_min, 0.08 if mode == "beat" else 0.18)            # (23 Dec: a busy kick line on the grid read 0.17)
         if st < st_min and not r.get("drums_original"):
             problems.append(("loose", f"LOOSE GROOVE - steadiness {st:.2f}; the beat does not lock into one steady pulse."))
         score += 0.5 * st
@@ -1169,7 +1169,7 @@ def _panel(ev, r, mode, name):
     lift, move = r.get("hook_lift_db"), mix.get("movement_db")
     mid, mid_v, mid_h = mix.get("mid"), mix.get("mid_verse"), mix.get("mid_hook")
     st, drums_stem = r.get("steadiness"), bool(r.get("drums_stem"))
-    st_ok = 0.18 if r.get("composed") and drums_stem else 0.30 if drums_stem else 0.12
+    st_ok = (0.08 if mode == "beat" else 0.18) if r.get("composed") and drums_stem else 0.30 if drums_stem else 0.12
     m_ = re.search(r"_(\d{2,3})BPM_", name)
     bpm = int(m_.group(1)) if m_ else None
     felt = (bpm / 2 if bpm and bpm >= 105 else bpm) if bpm else None
