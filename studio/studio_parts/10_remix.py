@@ -691,6 +691,7 @@ def _remix_takes(song, tags, output_name, seed, mode, takes, cover_strength):
             _cr._STATE["dj_fx"] = []
             _cr._STATE["quality_used"] = False
             _cr._STATE["composed"] = bool(_REMIX_STAGE.get("composed"))
+            _cr._STATE["style"] = ""
         ev_ = _evaluate(path, dict(_LAST_CHECK), crit_mode, hint)
         _write_report(path, crit_mode, {"song": str(song), "style": hint, "takes": n, **kw}, dict(_LAST_CHECK), ev_, True)
         ev_["_chk"], ev_["_stage"] = dict(_LAST_CHECK), dict(_REMIX_STAGE)   # this take's own numbers + team notes

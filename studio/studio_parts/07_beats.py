@@ -546,6 +546,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                       "missing": [r_ for o_, r_ in dna_ if not o_], "passed": [r_ for o_, r_ in dna_ if o_]}
         if _cr is not None:
             _cr._STATE["composed"] = True
+            _cr._STATE["style"] = chk["dna"]["style"]
             _cr._STATE["quality_used"] = False
             _cr._STATE["level_lo"] = -15.5 if _ADAPT.get("calm") else _genre_level_lo(g)
             try:   # what the user set on purpose in the Mixer is judged as his choice, not a fault
@@ -1433,6 +1434,8 @@ def generate_Instrumental_Track(
                 _cr._STATE["quality_used"] = bool(_QUALITY["on"])
                 _cr._STATE["dj_fx"] = list(_STAGE.get("dj_fx") or [])
                 _cr._STATE["composed"] = bool(_ADAPT.get("composed"))
+                if not _cr._STATE["composed"]:
+                    _cr._STATE["style"] = ""
             ev_t = _evaluate(final_mp3, chk, "beat", hint_in, ref_in)
             _tmark("team listen")
             try:   # choked notes: did the MIX cut instruments off (more than the raw take had)?

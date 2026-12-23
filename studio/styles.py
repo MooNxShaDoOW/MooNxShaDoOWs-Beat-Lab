@@ -8,6 +8,7 @@ tempo, where kick and snare fall, how the hats move, the sounds, how much melody
   dna      changes to the parent's DNA     kick     16th steps of two bars (0-31), each possible line is one choice; None = the parent's grammar
   ways     how the hats move (grooves.WAYS), with weights      none = bars without hats
   expert   the team's ranges for it (team_room.EXPERT)         tone = how its instruments are coloured
+  dens     how many layers it may have (composer.DENSITY)
   low      the share of the sound under 120 Hz it aims at      kick_len = the longest its kick may ring (s): many kicks need a short one
   bass     the bass sounds it is played on (else the genre's own choice); his words and his Mixer still win
   chords_how   how its chords are played (composer.CHORD_STYLES)
@@ -208,16 +209,16 @@ STYLES = {
         parent="pop", words=r"synth\s*-?\s*(?:pop|wave)|electro\s*-?\s*pop|80s\s*pop",
         say="Synth-pop: a kick on every beat, a big snare on 2 and 4, a pulsing synth bass, arpeggios and wide warm synths",
         kick=[(0, 4, 8, 12, 16, 20, 24, 28), (0, 4, 8, 12, 16, 20, 24, 28, 30), (0, 8, 16, 24), (0, 8, 14, 16, 24, 30)], ways={"eighths": 3, "sixteenths": 2, "offs": 2}, bass=("moog_bass", "fm_bass"),
-        dna=dict(bpm=(100, 122), lead_pref=["synth_lead", "square_lead", "pluck", "bell"], chords_pref=["synth_pad", "analog_pad", "supersaw_pad", "epiano"], double_pref=["synth_pad", "strings", "analog_pad"],
+        dna=dict(bpm=(100, 122), not_inst=["flute", "pan_flute", "ocarina", "clarinet", "alto_sax", "tenor_sax", "harp", "celesta", "music_box", "xylo", "horn"], lead_pref=["synth_lead", "square_lead", "pluck", "bell"], chords_pref=["synth_pad", "analog_pad", "supersaw_pad", "epiano"], double_pref=["synth_pad", "strings", "analog_pad"],
                  arp_pref=["pluck", "square_lead", "synth_lead"]),
-        expert=dict(hats=(4, 13), kicks=(1.8, 4.6)), chords_how=("held", "pulse", "pulse"), tone="open", kick_len=.2,
+        expert=dict(hats=(4, 13), kicks=(1.8, 4.6)), dens=("medium", "full", "lush"), chords_how=("held", "pulse", "pulse"), tone="open", low=.55, kick_len=.2,
         sources=["https://orphiq.com/resources/types-of-pop-music", "https://beatkey.pages.dev/how-to-make-synthwave-music"]),
     "dance pop": dict(
         parent="pop", words=r"dance\s*-?\s*pop|club\s*pop",
-        say="Dance pop: a club kick on every beat, claps on 2 and 4, open hats between the kicks, synth chords and a plucked hook",
+        say="Dance pop: a club kick on every beat, claps on 2 and 4, hats between the kicks, synth chords and a plucked hook",
         kick=[(0, 4, 8, 12, 16, 20, 24, 28), (0, 4, 8, 12, 16, 20, 24, 28, 30), (0, 4, 8, 12, 14, 16, 20, 24, 28)], ways={"offs": 4, "eighths": 2, "sixteenths": 1},
-        dna=dict(bpm=(115, 130), lead_pref=["pluck", "synth_lead", "piano", "bell"], chords_pref=["synth_pad", "piano", "supersaw_pad", "pluck"], double_pref=["synth_pad", "strings", "supersaw_pad"], open_hat=True),
-        expert=dict(hats=(3, 11), kicks=(2.6, 4.6)), chords_how=("pulse", "held", "pulse"), tone="open", kick_len=.18,
+        dna=dict(bpm=(115, 130), not_inst=["flute", "pan_flute", "ocarina", "clarinet", "alto_sax", "tenor_sax", "harp", "celesta", "music_box", "xylo", "horn"], lead_pref=["pluck", "synth_lead", "piano", "bell"], chords_pref=["synth_pad", "piano", "supersaw_pad", "pluck"], double_pref=["synth_pad", "strings", "supersaw_pad"], open_hat=True),
+        expert=dict(hats=(3, 11), kicks=(2.6, 4.6)), dens=("medium", "full", "lush"), chords_how=("pulse", "stabs", "pulse"), tone="open", low=.55, kick_len=.18,
         sources=["https://orphiq.com/resources/types-of-pop-music", "https://beatkey.pages.dev/how-to-make-pop-music", "https://musicradar.com/tutorials/music-production-tutorials/how-to-write-a-dance-pop-hit"]),
 }
 # no style of their own yet: said, not hidden -> (its closest genre, what it's called)

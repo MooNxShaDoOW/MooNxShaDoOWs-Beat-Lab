@@ -1799,6 +1799,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         dens_ = rng_dn.choice(tuple(DENSITY.items()))
         if LK_ and LK_.get("density") in DENSITY:                             # a beat like a song: each take tries another one
             dens_ = (LK_["density"], DENSITY[LK_["density"]])
+        if style and dens_[0] not in (STY.STYLES[style].get("dens") or DENSITY):   # a dance chorus with three layers wasn't one
+            k_ = random.Random(f"{seed or 1}:style-density").choice(STY.STYLES[style]["dens"])
+            dens_ = (k_, DENSITY[k_])
         S.density = dens_[0]
     if FW_.get("prog"):   # the song's chords were read in its plain minor / major: played in the same scale
         scale_name = "minor" if minor else "major"
@@ -4280,9 +4283,10 @@ def aim_at_refs(S, drums, bass, melody):
     T = song_ or ref_targets(S.genre)
     if not T or getattr(S, "remix", False):
         return drums, bass, melody, ""
+    lo_s = 0.0
     if (getattr(S, "design", None) or {}).get("style") and not song_:         # a style with many kicks leaves less low end to the 808 (styles.py)
         import styles as STY
-        lo_s = STY.low(S.design["style"])
+        lo_s = max(0.0, STY.low(S.design["style"]) - 0.08)                    # the master lifts every kick at 40-80 Hz: measured +0.05 to +0.15
         T = dict(T, bass=lo_s) if lo_s and "bass" in T else T
     before = _mix_read(drums, bass, melody)
     F_ = getattr(S, "feel", None) or {}                                       # what he chose himself isn't 'aimed' back
@@ -4315,6 +4319,16 @@ def aim_at_refs(S, drums, bass, melody):
             g_tot *= g_
             lo_b = _onepole(_onepole(bass, 120.0, "lp"), 120.0, "lp").astype(np.float32)   # only the LOW end moves:
             bass = (bass + lo_b * (g_ - 1.0)).astype(np.float32)                           # the bass's tone stays
+        if lo_s:                                                              # a kick on every beat IS the low end: what the bass can't give, its
+            g_k = 1.0                                                         # deep part does (4 dB at most; its knock above 120 Hz stays)
+            for _ in range(4):
+                r_ = _mix_read(drums, bass, melody)["bass"]
+                if r_ - lo_s < 0.02 or g_k <= 0.64 or F_.get("punch"):
+                    break
+                g_ = float(np.clip(np.sqrt((lo_s / (1 - lo_s)) / (r_ / max(1e-3, 1 - r_))), max(0.8, 0.63 / g_k), 1.0))
+                g_k *= g_
+                lo_d = _onepole(_onepole(drums, 120.0, "lp"), 120.0, "lp").astype(np.float32)
+                drums = (drums + lo_d * (g_ - 1.0)).astype(np.float32)
     # 3) width: the melody's side (drums + bass stay centred), between 0.4x and 1.3x
     if "width" in T and not F_.get("width"):
         mid_, side_ = (melody[:, 0] + melody[:, 1]) / 2, (melody[:, 0] - melody[:, 1]) / 2

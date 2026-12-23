@@ -573,6 +573,12 @@ def genre_mix_target(genre):
     # sit at 2.4%, phonk 1.5%, lo-fi 0.4%
     out.update({k: float(v) for k, v in T.items() if k in ("bass", "width", "punch_db", "high")})   # loudness stays the studio's
     out["genre_refs"] = True                                                                  # safe level, not the refs'
+    try:   # 23 Dec: a style that leaves its low end lighter on purpose (styles.low) is measured against that, not its parent's records
+        import styles as _sty
+        if (_sty.STYLES.get(_STATE.get("style") or "") or {}).get("parent") == g and _sty.low(_STATE["style"]):
+            out["bass"] = _sty.low(_STATE["style"])
+    except Exception:
+        pass
     return out
 
 

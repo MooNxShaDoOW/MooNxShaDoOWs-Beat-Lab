@@ -29,7 +29,7 @@ FOR = {   # what keeps time in each genre (weights)
     "jersey club": dict(shaker=3, kit=2, tamb=2, tip=1), "jersey drill": dict(tip=3, kit=3, paper=2), "detroit": dict(paper=3, chick=2, kit=2, tip=1), "milwaukee": dict(kit=3, paper=2, tamb=1, tip=1),
     "chicago drill": dict(kit=3, tip=3, shank=2, loose=1), "jerk": dict(paper=3, tip=2, shaker=2, finger=1), "jerk drill": dict(tip=3, paper=3, chick=1), "memphis rap": dict(loose=3, kit=3, chick=2),
     "modern west coast": dict(shaker=3, finger=2, tamb=2, chick=1),
-    "crunk": dict(kit=3, shank=2, tip=1), "uk drill": dict(tip=3, paper=2, kit=2), "ny drill": dict(tip=2, kit=3, shank=1), "drift phonk": dict(kit=3, shank=2, chick=1), "brazilian phonk": dict(shaker=3, kit=2, tamb=2),
+    "crunk": dict(kit=3, shank=2, tip=1), "uk drill": dict(tip=3, paper=2, kit=2), "ny drill": dict(tip=3, paper=2, finger=1), "drift phonk": dict(kit=3, shank=2, chick=1), "brazilian phonk": dict(shaker=3, kit=2, tamb=2),
     "pluggnb": dict(paper=3, finger=2, shaker=2, tip=1), "dark plugg": dict(paper=3, tip=2, chick=2), "jazz rap": dict(brush=3, loose=2, kit=2, tip=1), "jazzhop": dict(brush=4, loose=2, shaker=1),
     "new orleans bounce": dict(shaker=2, tamb=3, kit=2), "neo soul": dict(brush=2, tip=3, shaker=2, finger=1), "trap soul": dict(paper=3, tip=3, finger=1), "new jack swing": dict(kit=3, tamb=2, shank=2),
     "synth-pop": dict(kit=3, tamb=2, shaker=2), "dance pop": dict(shaker=3, kit=2, tamb=2)}
