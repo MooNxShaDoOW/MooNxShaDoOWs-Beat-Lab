@@ -194,6 +194,16 @@ verses and hooks land where you expect - with a brand-new melody.</li>
 <li>Shortcuts: Ctrl K commands, Space play, ← → seek, / search, Ctrl 1-4 pages.</li>
 </ul>`],
 
+["agents", "Let an AI assistant use it", `
+<p>Claude, LM Studio, Bionic and other apps that support <b>MCP</b> can make beats here for you: you ask in the chat, the beat shows up in this window.</p>
+<ol><li>In the Beat Lab's folder, open <b>studio</b> and double-click <b>connect_agents.bat</b>. It connects Claude and LM Studio by itself, and shows
+what to paste in other apps.</li>
+<li>Close that AI app completely (also from the tray) and open it again.</li>
+<li>Ask it: <i>"Make me a dark trap beat in Beat Lab, then tell me what the team thinks."</i></li></ol>
+<ul><li>It can make beats and remixes, read reports, change a beat (always saved as a new one), export, and wait for the result. It can't delete anything.</li>
+<li>Its requests wait in the same queue as yours, and it doesn't stop your own jobs unless you tell it to.</li>
+<li>Beat Lab stays on this PC. What the assistant reads (file names, reports) goes to the AI app you use, like anything else in that chat.</li></ul>`],
+
 ["help", "If something goes wrong", `
 <ul>
 <li><b>"Warming up"</b>: the engine is loading (first start builds the synth sounds, a minute or two). Anything you make starts by itself.</li>
@@ -386,6 +396,15 @@ ar: [
 <li>جهازك مشغول؟ الإعدادات ← الأداء ← متوازن: الاستوديو ياخذ الباقي وبرامجك الثانية تبقى سلسة.</li>
 <li>اختصارات: Ctrl K للأوامر، Space تشغيل، ← → تقديم وترجيع، / بحث، Ctrl 1-4 الصفحات.</li>
 </ul>`],
+
+["agents", "خل مساعد ذكي يستخدمه", `
+<p>Claude و LM Studio و Bionic وأي تطبيق يدعم <b>MCP</b> يقدر يسوي لك ألحان هنا: تطلب في المحادثة، واللحن يطلع في هذي النافذة.</p>
+<ol><li>في مجلد Beat Lab افتح <b>studio</b> واضغط مرتين على <b>connect_agents.bat</b>. يربط Claude و LM Studio لحاله، ويعرض لك وش تلصق في التطبيقات الثانية.</li>
+<li>سكّر تطبيق الذكاء بالكامل (حتى من جنب الساعة) وافتحه من جديد.</li>
+<li>قل له: <i>"Make me a dark trap beat in Beat Lab, then tell me what the team thinks."</i></li></ol>
+<ul><li>يقدر يسوي ألحان وريمكسات، يقرأ التقارير، يغيّر لحن (دايم ينحفظ كلحن جديد)، يصدّر، وينتظر النتيجة. ما يقدر يحذف شي.</li>
+<li>طلباته تنتظر في نفس الطابور مع طلباتك، وما يوقف شغلك إلا إذا قلت له.</li>
+<li>Beat Lab يبقى على جهازك. اللي يقرأه المساعد (أسماء الملفات، التقارير) يروح لتطبيق الذكاء اللي تستخدمه، مثل أي شي في المحادثة.</li></ul>`],
 
 ["help", "إذا صار شي غلط", `
 <ul>

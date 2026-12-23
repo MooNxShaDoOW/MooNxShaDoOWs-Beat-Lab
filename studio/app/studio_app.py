@@ -991,6 +991,17 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def _outsider(self) -> bool:
+        """23 Dec: a web page open in any browser could send commands to 127.0.0.1 - only this window, and programs on this PC (the agent
+        connector: they send no Origin), may. The Host check stops a web address that was pointed at this PC."""
+        ok = lambda h: (h or "").rsplit(":", 1)[0].lower() in ("127.0.0.1", "localhost")
+        org = self.headers.get("Origin")
+        if ok(self.headers.get("Host")) and (org is None or ok(org.split("://", 1)[-1]) and org.startswith("http://")):
+            return False
+        self.close_connection = True
+        self.send_error(403)
+        return True
+
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
         try:
@@ -1028,6 +1039,8 @@ class H(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_GET(self):
+        if self._outsider():
+            return None
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         if u.path in ("/", "/index.html"):
@@ -1170,6 +1183,8 @@ class H(BaseHTTPRequestHandler):
         return self.send_error(404)
 
     def do_POST(self):
+        if self._outsider():
+            return None
         u = urllib.parse.urlparse(self.path)
         if u.path == "/api/mine/upload":   # one raw audio file of an import (?tok=&fn=), body = the file's bytes
             S = STATE["S"]

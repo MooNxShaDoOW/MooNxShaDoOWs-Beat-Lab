@@ -42,6 +42,9 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   24-bit WAV per instrument, the MIDI notes, the WAV master and the mix before mastering, with the tempo, key and sections.
 - **Beat like a song follows the song more closely**: its genre from more sources, its own instruments and how they are
   played, its mix; the takes are compared with the song and the closest one is kept.
+- **AI assistants can use it**: double-click `studio/connect_agents.bat` once and Claude, LM Studio, Bionic or any app that
+  supports MCP can make beats, read the reports, change and export them - in the window you have open, in the same queue. It
+  can't delete anything. The app now also refuses commands that come from web pages.
 - **The team meets before every beat**: a producer, a session player and a head of quality - each knowing the genre's own
   numbers - write 16 drafts on paper, mark every one, and only the one they agree on is played. Verses leave room for a
   voice, the second hook always brings something new, and hooks lift more. "Best quality" plays three drafts and keeps the
@@ -221,6 +224,7 @@ Everything you make and everything the studio learns about your taste stays on y
 | `composer.py`, `genre_dna.py` | writes the music: song form, chords, drums, bass, melodies - the rules of each genre |
 | `instruments.py`, `studio_synth.py` | plays it: the sample libraries and the studio's own synths |
 | `instrument_book.py` | every instrument: range, how it is played, when to use it, what it blends with, sources (written out as `docs/INSTRUMENTS.md`) |
+| `agent_connector.py`, `connect_agents.py` | the MCP server for AI assistants (it talks to the open Beat Lab), and its one-click setup |
 | `maker_808.py` | builds each beat's own 808 |
 | `session_player.py` | the Session Player's knowledge: how each instrument is played and how each genre places and colours it (with sources) |
 | `critic.py`, `trackcheck.py` | the AI ears: compares every beat with real reference songs |
