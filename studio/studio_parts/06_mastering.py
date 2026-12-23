@@ -1111,7 +1111,7 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
                     fx = []
                     if not _ADAPT.get("no_fx"):
                         try:
-                            _ADAPT["fx_pick"] = _fx_pick(_ADAPT.get("seed")) if _ADAPT.get("calm") else None
+                            _ADAPT["fx_pick"] = _fx_pick(_ADAPT.get("seed")) if _ADAPT.get("calm") and _ADAPT.get("dj") != "on" else None   # (his Mixer: DJ touches On = all of them)
                             fx = list(_dj_touches(bass_w, other_w, secs_a, 240.0 / float(bpm), float(hooks[0])) or [])
                         except Exception as e:
                             _warn(f"DJ touches skipped ({str(e)[-80:]})")

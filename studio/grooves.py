@@ -1,0 +1,205 @@
+"""The groove writer (23 Dec, MooNxShaDoOW: "check common sound ... don't hard code it in a fixed way that ruins variety we aim for").
+
+Measured on 30 beats per genre: the hat rhythm of the hook, the place of the open hat, the crash and the snare roll at the end of every phrase were
+the SAME in 96-100% of a genre's beats, the kick had 2-4 patterns, every intro came in the same way. New sounds on the same rhythm still sound
+like the same beat. Here every beat writes its own: from the genre's grammar (where its kicks may fall, how its hats move), never from a list of
+finished loops, and away from what the last beats did. The backbeat, the genre's hat feel and its number of hits stay - that IS the genre.
+His Mixer decides over all of it: drums strict = plain and steady, wild = more turns; hat rolls off = none; on = in any genre."""
+import random
+
+HALF = ("trap", "drill", "phonk", "rage", "plugg")
+#  how likely a kick falls on each 16th (two bars). The snare's places are left out later.
+K_HALF = {3: .35, 4: .1, 6: .45, 7: .3, 10: .6, 11: .35, 12: .12, 13: .25, 14: .35, 16: .75, 19: .3, 20: .1, 22: .5, 23: .25, 26: .6, 27: .3, 29: .35, 30: .35}
+K_FULL = {2: .2, 3: .25, 6: .35, 7: .55, 9: .3, 10: .7, 11: .3, 13: .25, 14: .35, 15: .25, 16: .9, 18: .2, 19: .25, 22: .4, 23: .5, 25: .3, 26: .65, 27: .3, 29: .25, 30: .35, 31: .2}
+KICKS = {"trap": (3, 5), "drill": (3, 5), "phonk": (3, 6), "rage": (3, 6), "plugg": (2, 4), "g-funk": (4, 6), "boom bap": (4, 6), "hip hop": (4, 6), "lo-fi": (3, 5), "r&b": (3, 5), "pop": (4, 6)}
+#  how the time hand moves (steps of 48 a bar), and which ways each genre knows
+WAYS = {"eighths": tuple(range(0, 48, 6)), "sixteenths": tuple(range(0, 48, 3)), "quarters": (0, 12, 24, 36), "offs": (6, 18, 30, 42),
+        "gallop": (0, 6, 9, 12, 18, 21, 24, 30, 33, 36, 42, 45), "triplets": tuple(range(0, 48, 4)), "tresillo": (0, 9, 18, 24, 33, 42), "lope": (0, 9, 12, 21, 24, 33, 36, 45)}
+HATS = {"trap": dict(eighths=5, gallop=1, sixteenths=1.5, triplets=.7), "phonk": dict(eighths=4, gallop=1, offs=.7, sixteenths=1, tresillo=.7),
+        "rage": dict(sixteenths=4, gallop=2, triplets=1), "plugg": dict(quarters=4, offs=3, lope=.3), "g-funk": dict(sixteenths=4, gallop=1.5, lope=1, eighths=1),
+        "boom bap": dict(eighths=5, lope=1, quarters=1, gallop=.7), "hip hop": dict(eighths=5, lope=1, gallop=1, quarters=.8), "lo-fi": dict(eighths=4, quarters=1.5, lope=1, offs=.8),
+        "r&b": dict(eighths=3, offs=2, quarters=1, lope=.8), "pop": dict(eighths=3, offs=1.5, sixteenths=1, gallop=.5)}
+OPEN = ((42, 1), (42, 3), (30, 1), (18, 1), (6, 0), (18, 0), (42, 0), None, None)          # (step, which bar of four it falls in: 1 = every 2nd bar, 3 = the 4th)
+FILLS = ("snare4", "snare2", "trip", "hole", "kicks", "none", "hats", "drag")
+INTROS = {"both": 3, "chords": 2, "build": 3, "drums": 2, "bass": 2, "melody": 2}
+CRASH = ("hook", "hook", "phrases", "half", "none")
+
+
+def _kick(r, g, snare):
+    """A two-bar kick line: the one, then hits drawn from where the genre puts them; often bar two answers bar one instead of being new."""
+    if g == "pop" and r.random() < 0.3:
+        k = {0, 8, 16, 24} | ({4, 12, 20, 28} if r.random() < 0.4 else set())
+        return tuple(sorted(k | ({r.choice((11, 14, 27, 30))} if r.random() < 0.6 else set())))
+    w = dict(K_HALF if g in HALF else K_FULL)
+    for s in snare:
+        for x in (s - 1, s, s + 1) if g not in HALF else (s,):
+            w.pop(x, None)
+    lo, hi = KICKS.get(g, (4, 6))
+    n, k = r.randint(lo, hi), {0}
+    if 16 in w and r.random() < w.pop(16):
+        k.add(16)
+    if r.random() < 0.4:                                                      # call and answer: bar two is bar one with its end changed
+        one = {0}
+        while len(one) < max(2, n // 2) and any(x < 16 for x in w):
+            x = r.choices([x for x in w if x < 16], [w[x] for x in w if x < 16])[0]
+            one.add(x)
+            w.pop(x)
+        k |= one | {x + 16 for x in one if x + 16 not in snare}
+        tail = [x for x in w if x >= 22]
+        if tail and len(k) < hi:
+            k.add(r.choices(tail, [w[x] for x in tail])[0])
+    while len(k) < n and w:
+        x = r.choices(list(w), list(w.values()))[0]
+        w.pop(x)
+        if x - 1 in k and x - 2 in k or x + 1 in k and x + 2 in k or (x - 1 in k or x + 1 in k) and r.random() < 0.6:
+            continue
+        k.add(x)
+    return tuple(sorted(k))
+
+
+def _simpler(r, k):
+    """The verse's version of the hook's kick: one or two hits less or moved - a drummer keeps his pattern and eases off."""
+    k = list(k)
+    for _ in range(r.choice((1, 1, 2))):
+        inner = [x for x in k if x not in (0, 16)]
+        if len(k) > 3 and inner:
+            k.remove(r.choice(inner))
+    return tuple(k)
+
+
+def _way(r, g, strict, wild):
+    w = HATS.get(g) or HATS["hip hop"]
+    name = r.choices(list(w), list(w.values()))[0]
+    s = list(WAYS[name])
+    n_out = 0 if strict or len(s) < 6 else r.choice((0, 1, 1, 2, 2) if len(s) < 12 else (1, 2, 3, 4))
+    for _ in range(n_out):                                                    # a stroke left out, the same one all the way: that's its hook
+        s.remove(r.choice([x for x in s if x % 24]))
+    if not strict and name in ("eighths", "quarters", "offs", "lope") and g != "plugg":
+        for x in r.sample((3, 9, 15, 21, 27, 33, 39, 45), r.choice((0, 1, 1, 2)) + wild):
+            s.append(x)
+    return name, tuple(sorted(set(s)))
+
+
+def write(genre, seed, snare=(8, 24), feel=None, last=()):
+    """This beat's groove. snare: its places (16ths of two bars). last: the design of the genre's last beats, newest first."""
+    F, r = feel or {}, random.Random(f"{seed or 1}:groove")
+    strict, wild = F.get("drums") == "strict", F.get("drums") == "wild"
+    fam = genre in HALF or genre == "hip hop"
+    rolls_on = {"on": True, "off": False}.get(F.get("hat_rolls"), fam and not strict)
+    best = None
+    for _ in range(8):                                                        # a few ideas; the one least like the last beats is kept
+        name, hats = _way(r, genre, strict, wild)
+        n_r = 0 if not rolls_on else r.choice((2, 2, 3)) + wild if genre == "trap" else r.choice((1, 1, 2)) + wild
+        G = {"kick": _kick(r, genre, snare), "way": name, "hats": hats, "acc": r.choice(("beat", "beat", "beat", "off", "level")), "open": r.choice(OPEN),
+             "rolls": [[r.choice((1, 3, 3)), r.choice((18, 30, 36, 42, 42)), r.choice((2, 2, 1.5, 3, 4) if genre != "plugg" else (4, 3, 2))] for _ in range(n_r)],
+             "fill": "none" if strict else r.choice(FILLS), "fill_every": r.choice((1, 2, 2, 4)) if wild else r.choice((2, 2, 4)),
+             "light": r.choice(((0, 12, 24, 36), (0, 24), (6, 18, 30, 42), (12, 36))), "intro": r.choices(list(INTROS), list(INTROS.values()))[0],
+             "crash": r.choice(CRASH), "stab": r.choice(((0, 6, 12), (0, 6), (0, 3, 6, 12), (0, 10), (2, 10), (0, 6, 10), (4, 12), (0, 7, 14), (6, 14), (0, 3, 8, 11)))}
+        near = 0.0
+        for i, o in enumerate([x for x in (last or ()) if (x or {}).get("groove")][:6]):
+            p, k = o["groove"], 0.75 ** i
+            a, b = set(G["kick"]), set(p.get("kick") or ())
+            near += k * (2.0 * len(a & b) / max(1, len(a | b)) + (set(G["hats"]) == set(p.get("hats") or ())) + 0.4 * (G["way"] == p.get("way")) + 0.6 * (G["fill"] == p.get("fill"))
+                         + 0.6 * (G["intro"] == p.get("intro")) + 0.5 * (list(G["open"] or ()) == list(p.get("open") or ())) + 0.3 * (G["crash"] == p.get("crash")) + 0.3 * (list(G["stab"]) == list(p.get("stab") or ())))
+        if best is None or near < best[0]:
+            best = (near, G)
+    G = best[1]
+    G["kick_verse"] = G["kick"] if strict else _simpler(r, G["kick"])
+    return G
+
+
+def bar(G, section, bar_i, last, rng, density=2, hat16=False, role="normal"):
+    """The time hand's part of one bar: [(part, step, vel)], and whether this phrase ends in a fill."""
+    hook = section.startswith("hook")
+    if density == 1:
+        return [("hat", h, 0.4) for h in G["light"]], False
+    s = list(G["hats"])
+    if hat16 and G["way"] == "eighths":                                       # slow tempo: 8ths would drag
+        s = sorted(set(s) | {x for x in range(3, 48, 6) if (x * 7 + len(G["hats"])) % 5})
+    if not hook and role in ("light", "soft8"):
+        s = [x for x in s if x % (12 if role == "light" else 6) == 0] or s
+    elif not hook and len(s) > 12:                                            # the 16ths are for the hooks
+        s = [x for x in s if x % 6 == 0 or (x * 5 + len(s)) % 7 == 0]
+    H = []
+    for x in s:
+        on, eighth = x % 12 == 0, x % 6 == 0
+        v = {"beat": 0.78 if on else 0.52 if eighth else 0.32, "off": 0.5 if on else 0.72 if eighth else 0.32, "level": 0.6 if eighth else 0.42}[G["acc"]]
+        H.append(("hat", x, v * (1.0 if hook else 0.82)))
+    pos = bar_i % 4
+    for k, at, rate in G["rolls"]:
+        if pos == k and (hook or k == 3) or (last and k == 3):
+            end = min(48, at + (12 if at < 36 else 48))
+            H = [h for h in H if not at <= h[1] < end]
+            x, n = float(at), 0
+            while x < end - 0.4:
+                H.append(("hat", x, min(0.75, 0.34 + 0.4 * (x - at) / max(6, end - at)) * (1.0 if n % 2 == 0 else 0.8)))
+                x, n = x + rate, n + 1
+    if hook and G["open"]:
+        st, when = G["open"]
+        if (when == 0 and bar_i % 2 == 0) or (when == 1 and bar_i % 2 == 1) or (when == 3 and pos == 3):
+            H.append(("ohat", st, 0.45))
+    return H, bool(last and not hook and ((bar_i + 1) // 4) % max(1, G["fill_every"]) == 0)
+
+
+def fill(kind, H):
+    """The end of a phrase, this beat's way."""
+    cut = lambda at, *ps: [h for h in H if h[1] < at or (ps and h[0] not in ps)]
+    if kind == "snare4":
+        return cut(36) + [("snare", s, 0.45 + 0.12 * i) for i, s in enumerate((36, 39, 42, 45))]
+    if kind == "snare2":
+        return cut(39) + [("snare", 39, 0.5), ("snare", 45, 0.72)]
+    if kind == "trip":
+        return cut(36) + [("snare", s, 0.42 + 0.14 * i) for i, s in enumerate((36, 40, 44))]
+    if kind == "drag":
+        return cut(40, "hat", "kick", "ohat") + [("snare", 42, 0.3), ("snare", 43.5, 0.36), ("snare", 45, 0.6)]
+    if kind == "hole":                                                        # everybody stops for a beat
+        return cut(36)
+    if kind == "kicks":
+        return cut(36, "hat", "ohat", "snare", "clap") + [("kick", 36, 0.8), ("kick", 42, 0.7), ("kick", 45, 0.85)]
+    if kind == "hats":
+        return cut(36, "kick", "snare", "clap") + [("hat", 36 + i * 1.5, 0.3 + 0.05 * i) for i in range(8)]
+    return H
+
+
+def intro(S, way):
+    """Who opens the beat. Works on the finished notes: nothing new is made up, parts come in at other moments."""
+    name, b0, nb = S.sections[0]
+    if not name.startswith("intro") or nb < 4:
+        return "both"
+    T, e = S.bar_s, 0.03
+    end = (b0 + nb) * T
+    half = (b0 + nb // 2) * T
+    here = lambda n: n[0] < end - e
+    has = [p for p in ("lead", "counter", "arp", "double", "pad", "chords") if any(here(n) for n in S.notes.get(p) or [])]
+    drop = lambda p, until: S.notes.__setitem__(p, [n for n in S.notes[p] if not n[0] < until - e])
+    bed = [p for p in ("chords", "pad", "double") if p in has]
+    if way == "chords" and bed and "lead" in has:
+        drop("lead", end)
+    elif way == "melody" and "lead" in has and bed:
+        L = sorted(n for n in S.notes["lead"] if here(n))
+        if len(L) >= 4 and L[0][0] < T and max((b[0] - a[0] - a[2] for a, b in zip(L, L[1:]) if a[0] < half), default=9) < 0.9 * T:
+            for p in bed:
+                drop(p, half)
+        else:
+            way = "both"
+    elif way == "build" and len(has) >= 2:
+        order = (["chords"] if "chords" in has else []) + [p for p in ("lead", "pad", "arp", "double", "counter") if p in has]
+        for i, p in enumerate(order[1:], start=1):
+            drop(p, (b0 + (nb * i) // len(order)) * T)
+    elif way == "drums":
+        v = next((b for n, b, m in S.sections if n.startswith("verse") and m >= nb // 2), None)
+        if v is None:
+            return "both"
+        S.drums = [d for d in S.drums if not half - e <= d[0] < end - e] + [(t - (v - b0 - nb // 2) * T, p, q * 0.85) for t, p, q in S.drums
+                                                                           if v * T - e <= t < (v + nb - nb // 2) * T - e and p != "crash" and p != "kick"]
+        S.drums.sort(key=lambda d: d[0])
+    elif way == "bass":
+        h = next((b for n, b, m in S.sections if n.startswith("hook") and m >= nb), None)
+        if h is None or not S.notes.get("bass"):
+            return "both"
+        a = nb // 2
+        S.notes["bass"] = sorted(S.notes["bass"] + [(n[0] - (h - b0) * T, n[1], min(n[2], end - (n[0] - (h - b0) * T)), n[3] * 0.8) + tuple(n[4:]) for n in S.notes["bass"]
+                                                    if (h + a) * T - e <= n[0] < (h + nb) * T - e], key=lambda n: n[0])
+    else:
+        return "both"
+    return way

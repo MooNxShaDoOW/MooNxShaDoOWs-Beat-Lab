@@ -105,6 +105,8 @@ instrument to hear it (the small volume next to it starts at 55%).</li>
 808 slides and drive, tone, space, width, vinyl, DJ touches. Hover the ? for what each does.</li>
 <li><b>Drum variety</b> (in Sound & feel): each beat tunes and colours its kit its own way, and no two hits are exactly alike.
 Same = the kit exactly as it is; Wide = more. Each beat's report names its drum character.</li>
+<li><b>Room for a voice</b>: how much of every phrase the melody leaves to a singer or rapper. Off = an instrumental.
+<b>Timekeeper</b>: what keeps the time - hi-hat, shaker, brush, tambourine or fingers. Default = every beat picks its own.</li>
 <li><b>Extras</b> (in Sound & feel): vocal chops, DJ scratches, cowbell ticks and groove percussion - Off, Less, Normal or More, per genre.
 Vocal chops are Off unless you turn them on. ▶ plays an example. In <b>Edit a beat</b>, a finished beat's chops, scratches and cowbell
 can be made quieter, louder or taken out.</li>
@@ -312,6 +314,8 @@ ar: [
 الدروب قبل الكورس، سلايدات الـ808 وتشويشه، اللون، المساحة، العرض، الفينيل، لمسات الدي جي. مرّر على ؟ عشان تعرف وش يسوي كل واحد.</li>
 <li><b>تنوّع الدرامز</b> (في الصوت والإحساس): كل لحن يضبط طقمه ويلوّنه بطريقته، وما فيه ضربتين متطابقتين.
 «نفسها» = الطقم زي ما هو؛ «عريض» = أكثر. وتقرير كل لحن يذكر شخصية الدرامز حقته.</li>
+<li><b>مساحة للصوت</b>: قد إيش يترك اللحن فاضي في كل جملة للمغني أو الرابر. مطفي = موسيقى بدون غناء.
+<b>ضابط الإيقاع</b>: إيش يضبط الوقت - هاي هات، شيكر، فرشة، دف أو أصابع. الافتراضي = كل لحن يختار حقه.</li>
 <li><b>الإضافات</b> (في الصوت والإحساس): تقطيعات الصوت، سكراتش الدي جي، نقرات الكاوبل، وإيقاع الجروف - مطفأ، أقل، عادي أو أكثر، لكل نوع.
 تقطيعات الصوت مطفأة إلا إذا شغّلتها. ▶ يشغّل مثال. وفي <b>عدّل لحن</b> تقدر تخلي التقطيعات والسكراتش والكاوبل في لحن جاهز أهدى أو أعلى أو تشيلها.</li>
 <li><b>رجّع إعداداتنا</b> يرجّع ذوق الاستوديو الأصلي (موجود داخل البرنامج، ما يضيع).</li></ul>

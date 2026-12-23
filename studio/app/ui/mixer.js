@@ -19,13 +19,15 @@ const MX_FEEL = [
   ["Harmony & melody", [
     ["scale", "Scale (mood)", "The scale the chords and melodies use - minor is dark, major is bright, phrygian is the darkest", [["minor", "Minor"], ["major", "Major"], ["harmonic", "Harmonic minor"], ["phrygian", "Phrygian (dark)"], ["dorian", "Dorian"]]],
     ["chords", "Chords", "Simple three-note chords, or richer 7th / 9th chords (smoother, jazzier)", [["simple", "Simple"], ["7ths", "7ths"], ["9ths", "9ths"]]],
-    ["melody", "Melody", "How many notes the melodies play - sparse leaves room for a voice", [["sparse", "Sparse"], ["normal", "Normal"], ["busy", "Busy"]]]]],
+    ["melody", "Melody", "How many notes the melodies play - sparse leaves room for a voice", [["sparse", "Sparse"], ["normal", "Normal"], ["busy", "Busy"]]],
+    ["voice", "Room for a voice", "How much of every phrase the melody leaves empty for a singer or rapper. Off = an instrumental, the melody plays all the way", MX_LVL]]],
   ["Groove & drums", [
     ["swing", "Swing", "Straight 16ths, or a laid-back shuffle (boom bap / lo-fi feel)", [["none", "None"], ["light", "Light"], ["heavy", "Heavy"]]],
     ["drums", "Drum moments", "The fills and switch-ups the producer adds - strict keeps the loop steady", [["strict", "Strict"], ["normal", "Normal"], ["wild", "Wild"]]],
     ["punch", "Drum punch", "How hard the kick and snare hit", [["soft", "Soft"], ["normal", "Normal"], ["hard", "Hard"]]],
     ["player", "Human feel", "How the Session Player plays every instrument: Natural = each genre's own feel (on the grid in drill and trap, laid back in boom bap and lo-fi); Tight = closer to the grid and more even; Loose = more laid back, more human push and pull", [["tight", "Tight"], ["natural", "Natural"], ["loose", "Loose"]]],
     ["drum_variety", "Drum variety", "How different the drums sound: each beat tunes and colours its kit its own way, and no two hits are exactly alike. Same = the kit exactly as it is", [["same", "Same"], ["normal", "Normal"], ["wide", "Wide"]]],
+    ["keeper", "Timekeeper", "What keeps the time in every beat: the hi-hat, a shaker, a brush, a soft tambourine or fingers on wood. Default = every beat picks its own", [["hat", "Hi-hat"], ["shaker", "Shaker"], ["brush", "Brush"], ["tamb", "Tambourine"], ["finger", "Fingers"]]],
     ["hat_rolls", "Hi-hat rolls", "Fast hi-hat rolls in some bars (trap / drill)", ONOFF],
     ["skips", "Beat skips", "The drums and 808 cut out for half a bar now and then (plugg style)", ONOFF],
     ["hook_drop", "Drop before the hook", "Drums and bass stop for a moment right before each hook, then it hits", ONOFF],

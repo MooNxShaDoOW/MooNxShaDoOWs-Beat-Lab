@@ -36,7 +36,7 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   works, how every review is calculated, tips and tricks
 - 15 languages, its own app window, everything runs on your PC
 
-## Coming in the next version
+## What's new in v1.4 (December 23)
 
 - **Export for your music program** (FL Studio, Ableton, Logic and others): one click on any beat you made gives you one
   24-bit WAV per instrument, the MIDI notes, the WAV master and the mix before mastering, with the tempo, key and sections.
@@ -59,7 +59,13 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   no longer ticks through every beat. The DJ touches change from beat to beat too.
 - **A drummer with two hands**: one keeps steady time, the other answers with a short figure at the end of a phrase and rests;
   the heavy hits sit still, the light ones breathe. The rim and percussion loops that ran under whole beats are gone.
-- **One calm level**: every new beat is finished at -14 LUFS, the level Spotify and YouTube play at.
+- **Every beat writes its own groove**: its own kick, hat, open hat, fills, crashes, chord rhythm and intro, inside the genre's
+  rules and different from your last beats - no fixed loops. Everything is checked before it plays: no double hits, no
+  melody note rubbing against the chord, nothing outside what an instrument can play.
+- **Two new Mixer choices**: Room for a voice (Off = a full instrumental, up to More) and the Timekeeper (hi-hat, shaker,
+  brush, tambourine or fingers). "Strict", "Hi-hat rolls: Off", "808 slides" and your own instruments now count everywhere.
+- **One calm level**: every new beat is finished at -14 LUFS, the level Spotify and YouTube play at. No single moment
+  jumps out: snare rolls are played at the speed and strength of two hands, scratches sit behind the snare.
 - **A new 808 in every beat**: instead of five recordings, each beat builds its own 808 - 16 kinds (round, punchy, knocking,
   booming, tape, fuzzy, growling, hollow, rubbery, glassy...), every setting varied. About a third of trap, phonk, rage and
   plugg beats use another bass altogether. Your own 808s and your Mixer choices still win.
@@ -180,7 +186,7 @@ Honest downsides: it needs an NVIDIA graphics card (6 GB recommended), about 25 
 (about 12 GB of downloads), and it makes instrumentals - it doesn't sing.
 
 ## Install
-1. Download **[MooNxShaDoOWs-Beat-Lab-v1.3.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
+1. Download **[MooNxShaDoOWs-Beat-Lab-v1.4.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
    e.g. `D:\MooNxShaDoOWs-Beat-Lab`. (Extract the zip first - Setup can't run from inside it.)
    Windows may show **"Windows protected your PC"** the first time (Setup isn't signed with a paid certificate):
    click **More info** -> **Run anyway**.

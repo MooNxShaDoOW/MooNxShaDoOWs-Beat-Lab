@@ -464,6 +464,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 _warn(f"next beat's early start skipped ({str(e)[-60:]})")
         F_ = getattr(S, "feel", None) or {}                                   # his 'Sound & feel': the master's part of it
         _ADAPT["no_fx"] = bool(_ADAPT.get("no_fx")) or F_.get("dj") == "off"
+        _ADAPT["dj"] = F_.get("dj")
         _ADAPT["hat_rolls"] = F_.get("hat_rolls")
         bpm_t = int(round(S.bpm))
         key_txt = f"{_comp.NAMES[S.tonic]} {'minor' if S.key.endswith('m') else 'major'}"

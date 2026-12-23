@@ -33,15 +33,26 @@ PLACE_SAYS = {"rests": "rests at the start of every phrase", "late": "comes in h
               "trade": "keeps only the beats in the verses"}
 
 
-def design(genre, seed, last=()) -> dict:
+HIS = {"hat": ("tip", "shank", "loose", "kit", "paper"), "shaker": ("shaker",), "brush": ("brush",), "tamb": ("tamb",), "finger": ("finger",)}   # his Mixer: Timekeeper
+
+
+def design(genre, seed, last=(), his=None, variety=None) -> dict:
     """This beat's timekeeper. last: the kinds the genre's last beats used, newest first (each one makes a repeat less likely)."""
     r = random.Random(f"{seed or 1}:timekeeper")
     w = dict(FOR.get(genre) or FOR["hip hop"])
     for i, k in enumerate(list(last or ())[:5]):
         if k in w:
             w[k] *= (0.05, 0.25, 0.45, 0.65, 0.8)[i]
+    if his in HIS:                                                            # he chose what keeps the time: that, in this beat's own colour
+        w = {k: w.get(k, 1.0) for k in HIS[his]}
+    if variety == "same":                                                     # Drum variety: Same = the kit exactly as it is
+        w = {"kit": 1.0} if his in (None, "hat") else w
     kind = r.choices(list(w), list(w.values()))[0]
     lp, ln, at = SHAPE[kind]
+    if variety == "wide":                                                     # Wide = further apart
+        lp, ln = (lp[0] * 0.8, lp[1] * 1.15), (ln[0] * 0.75, ln[1] * 1.4)
+    elif variety == "same":
+        lp, ln, at = (7000, 7000.1), (0.035, 0.0351), (2.0, 2.01)
     p = PLACES.get(genre) or PLACES["_"]
     return {"kind": kind, "lp": round(r.uniform(*lp)), "len": round(r.uniform(*ln), 4), "att": round(r.uniform(*at), 2), "pitch": round(r.uniform(-2.5, 2.5), 2),
             "center": round(r.uniform(3800, 8200)), "pan": round(r.choice((-1, 1)) * r.uniform(0.05, 0.32), 2), "level_db": round(r.uniform(-2.0, 0.5), 1),
