@@ -400,7 +400,7 @@ def drum_bar(style, rng, plan, bar_in_loop, phrase_pos, phrase_bars, section, de
         for st in main:
             H.append(("snare", st, 1.0))
         pk = D.get("pickups")
-        if pk:
+        if pk and not (plan.get("drummer") and pk["part"] == "rim"):
             for st in pk["steps"][odd]:
                 if all(abs(st - m) > 2 for m in main):
                     H.append((pk["part"], st, pk["vel"]))
@@ -492,7 +492,7 @@ def drum_bar(style, rng, plan, bar_in_loop, phrase_pos, phrase_bars, section, de
     gl_ = XL.get("groove", "off")
     gv_ = (GROOVE.get(g_) or GROOVE["trap"]) if gl_ != "off" else None       # turned on in a genre without one: trap's
     hook_ = section.startswith("hook")
-    if gv_ and density >= 2 and not section.startswith("intro") and (hook_ or gl_ != "less"):   # the groove layer
+    if gv_ and not plan.get("drummer") and density >= 2 and not section.startswith("intro") and (hook_ or gl_ != "less"):   # the groove layer
         pat_ = gv_[plan.get("groove", 0) % len(gv_)]                          # (verses lighter; 'less': hooks only)
         k_ = {"less": 0.75, "normal": 1.0, "more": 1.15}[gl_]
         for part_, steps_, vel_ in pat_:
@@ -1583,7 +1583,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 16):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 17):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2112,6 +2112,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         n_rep = int(name[len(kind):] or 1)
         n_hooks_ = sum(1 for n__, _, _ in S.sections if n__.startswith("hook"))
         dplan = drum_plan(P["drums"], random.Random((seed or 0) * 31 + (1 if kind == "verse" else 2 if kind == "hook" else 3) * 7 + (n_rep > 1 and kind != "hook") + int(alt or 0) * 104729))   # every hook: the SAME drums (18 Dec)
+        dplan["drummer"] = variety >= 17 and not plan and not (follow or {}).get("like")   # drummer.py plays the small drums, not a loop
         dplan["hat16"] = bool(getattr(S, "hat16", False))
         dplan["hat_role"] = (getattr(S, "design", None) or {}).get("hats", "normal") if not plan else "normal"
         for b in range(b0, b0 + nb):
@@ -2423,7 +2424,11 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             import timekeeper as TK
             S.design["timekeeper"] = TK.design(g, (seed or 0) * 10 + int(alt or 0), [(r_.get("design") or {}).get("hat_kind") for r_ in recent_])
             S.design["hat_kind"] = S.design["timekeeper"]["kind"]
-            S.tk_stat = TK.place(S, S.design["timekeeper"])
+            if variety >= 17:
+                import drummer as DR
+                S.tk_stat = DR.play(S, seed, S.design["timekeeper"], F_.get("groove"), F_.get("cowbell"))
+            else:
+                S.tk_stat = TK.place(S, S.design["timekeeper"])
         same_hooks(S)
     S.checks = producer_review(S)
     if getattr(S, "human", False):                                            # the Session Player's notes for the team report
@@ -2543,7 +2548,10 @@ def session_player_note(S) -> str:
         bits.append("every hook is the same hook")
     if (getattr(S, "design", None) or {}).get("timekeeper") and getattr(S, "tk_stat", None):
         import timekeeper as TK
-        bits.append(f"time is kept by {TK.say(S.design['timekeeper'])} (in {S.tk_stat['bars'] * 100:.0f}% of the bars)")
+        if getattr(S, "drummer", None):
+            import drummer as DR
+            bits.append(f"the drummer: {S.drummer}")
+        bits.append(f"time is kept by {TK.say(S.design['timekeeper'], DR.PLACE_SAYS if getattr(S, 'drummer', None) else None)} (in {S.tk_stat['bars'] * 100:.0f}% of the bars)")
     if getattr(S, "hook_news", None):
         bits.append("; ".join(S.hook_news))
     bk_ = getattr(S, "book", None) or {}

@@ -48,8 +48,8 @@ def design(genre, seed, last=()) -> dict:
             "place": r.choices(list(p), list(p.values()))[0]}
 
 
-def say(d) -> str:
-    return f"{SAYS.get(d['kind'], d['kind'])} ({'dark' if d['lp'] < 5200 else 'open' if d['lp'] > 7800 else 'soft'}, {d['len'] * 1000:.0f} ms) that {PLACE_SAYS[d['place']]}"
+def say(d, places=None) -> str:
+    return f"{SAYS.get(d['kind'], d['kind'])} ({'dark' if d['lp'] < 5200 else 'open' if d['lp'] > 7800 else 'soft'}, {d['len'] * 1000:.0f} ms) that {(places or PLACE_SAYS)[d['place']]}"
 
 
 def _lp(x, fc, times=3):

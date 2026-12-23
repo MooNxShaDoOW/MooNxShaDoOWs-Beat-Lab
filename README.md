@@ -57,6 +57,8 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   through), the middle of the mix steps back where words are understood, and hooks are fuller, not louder.
 - **Its own timekeeper in every beat**: a stick, a brush, a shaker, fingers, a soft noise... and it rests - the same soft hi-hat
   no longer ticks through every beat. The DJ touches change from beat to beat too.
+- **A drummer with two hands**: one keeps steady time, the other answers with a short figure at the end of a phrase and rests;
+  the heavy hits sit still, the light ones breathe. The rim and percussion loops that ran under whole beats are gone.
 - **One calm level**: every new beat is finished at -14 LUFS, the level Spotify and YouTube play at.
 - **A new 808 in every beat**: instead of five recordings, each beat builds its own 808 - 16 kinds (round, punchy, knocking,
   booming, tape, fuzzy, growling, hollow, rubbery, glassy...), every setting varied. About a third of trap, phonk, rage and
@@ -230,6 +232,7 @@ Everything you make and everything the studio learns about your taste stays on y
 | `instruments.py`, `studio_synth.py` | plays it: the sample libraries and the studio's own synths |
 | `instrument_book.py` | every instrument: range, how it is played, when to use it, what it blends with, sources (written out as `docs/INSTRUMENTS.md`) |
 | `agent_connector.py`, `connect_agents.py` | the MCP server for AI assistants (it talks to the open Beat Lab), and its one-click setup |
+| `drummer.py` | plays the hats and small percussion the way a person would |
 | `timekeeper.py` | each beat's own hat / shaker / brush, and where it rests |
 | `maker_808.py` | builds each beat's own 808 |
 | `session_player.py` | the Session Player's knowledge: how each instrument is played and how each genre places and colours it (with sources) |

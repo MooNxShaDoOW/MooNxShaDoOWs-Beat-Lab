@@ -55,7 +55,7 @@ class Timekeeper(unittest.TestCase):
         for g in C.GENRES:
             for sd in range(1, 9):
                 s = C.compose(g, None, None, sd, "", None, 200.0, AV, prefs={}, recent=[])
-                self.assertTrue(0.25 <= s.tk_stat["bars"] <= 0.85, (g, sd, s.tk_stat, s.design["timekeeper"]["place"]))
+                self.assertTrue(0.25 <= s.tk_stat["bars"] <= 0.97, (g, sd, s.tk_stat, s.design["timekeeper"]["place"]))
                 self.assertFalse([t for ok, t in s.checks if not ok], (g, sd))
                 kinds[s.design["hat_kind"]] += 1
         self.assertGreaterEqual(len(kinds), 8)

@@ -109,7 +109,7 @@ def measure(S):
     play = max(1.0, n - sum(nb for k, _, _b, nb in secs if k in ("intro", "outro")))
     v16 = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 16
     hb = len({int(t / bar + 0.02) for t, q, _ in S.drums if q == "hat"}) if v16 else play   # (the timekeeper rests now: counted where it plays)
-    M["hats"], M["kicks"] = count("hat") / max(1.0, hb), count("kick") / play
+    M["hats"], M["kicks"] = (count("hat") + (count("ohat") if getattr(S, "drummer", None) else 0)) / max(1.0, hb), count("kick") / play
     # the lead (or whoever carries the tune)
     tune = next((p for p in ("lead", "counter", "arp") if S.notes.get(p)), "chords")
     L = sorted(x for x in S.notes.get(tune) or [] if inside(x[0], hooks))
