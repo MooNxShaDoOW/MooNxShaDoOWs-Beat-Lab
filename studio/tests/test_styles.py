@@ -65,6 +65,9 @@ class Styles(unittest.TestCase):
             if s_.get("kick_len"):
                 self.assertTrue(all(M.design(s_["parent"], i, 5, (), n)["kick"]["len"] <= s_["kick_len"] for i in range(12)), n)
 
+    def test_three_snares_a_bar_are_enough(self):
+        self.assertEqual(beat("hip hop", 6, style="new orleans bounce").design["snares"]["name"], "plain")
+
     def test_the_bass_of_a_style(self):
         self.assertEqual(beat("boom bap", 4, style="jazz rap").inst["bass"], "upright_bass")
         self.assertIn(beat("r&b", 4, style="new jack swing").inst["bass"], ("fm_bass", "moog_bass"))

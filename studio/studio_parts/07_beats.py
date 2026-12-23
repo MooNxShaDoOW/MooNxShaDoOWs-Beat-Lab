@@ -470,7 +470,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         key_txt = f"{_comp.NAMES[S.tonic]} {'minor' if S.key.endswith('m') else 'major'}"
         h1, h2 = int(S.hook1), int(S.hook2)
         stl_n = (getattr(S, "design", None) or {}).get("style") or ""
-        part_ = _genre_file_part(stl_n or g) or "Beat"
+        part_ = {"uk drill": "UKDrill", "ny drill": "NYDrill", "pluggnb": "PluggnB"}.get(stl_n) or _genre_file_part(stl_n or g) or "Beat"
         n_h_ = sum(1 for n_, _b, _n in S.sections if n_.startswith("hook"))
         final_name = (f"{part_}_{bpm_t}BPM_{_short_key(key_txt)}"
                       + (f"_Hook1@{h1}s_Hook2@{h2}s" if n_h_ >= 2 else (f"_Hook1@{h1}s" if n_h_ == 1 else "_NoHook")))

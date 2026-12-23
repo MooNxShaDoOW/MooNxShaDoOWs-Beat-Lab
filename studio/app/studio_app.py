@@ -624,8 +624,12 @@ def list_beats(limit=300) -> list:
 
 GENRE_NAMES = {"gfunk": "g-funk", "boombap": "boom bap", "lofi": "lo-fi", "rb": "r&b", "hiphop": "hip hop", "hardrock": "hard rock",
                "drumandbass": "drum and bass", "saudishaabi": "saudi shaabi",
-               "jerseyclub": "jersey club", "jerseydrill": "jersey drill", "chicagodrill": "chicago drill", "jerkdrill": "jerk drill", "memphisrap": "memphis rap",
-               "modernwestcoast": "modern west coast"}
+               "jerseyclub": "jersey club", "memphisrap": "memphis rap"}
+try:   # every style by its own name (styles.py), so a new one is never shown as "newjackswing"
+    import styles as _sty_
+    GENRE_NAMES.update({n_.replace(" ", "").replace("-", "").lower(): n_ for n_ in _sty_.STYLES})
+except Exception:
+    pass
 
 
 def _list_beats(limit=300) -> list:

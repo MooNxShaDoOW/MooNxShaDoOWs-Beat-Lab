@@ -105,7 +105,7 @@ def snares(genre, seed, main, feel=None, last=()):
     half = max(len(main[0]), len(main[1])) == 1
     pool = SN_HALF if half else SN_FULL
     likes = [k for k in SN_LIKES.get(genre, tuple(pool)) if k in pool] or list(pool)
-    if F.get("drums") == "strict":
+    if F.get("drums") == "strict" or max(len(main[0]), len(main[1])) == 3:    # three snares a bar ARE the pattern (bounce, jerk): more on top was clutter
         return {"name": "plain", "adds": {}}
     used = [((x or {}).get("snares") or {}).get("name") for x in list(last or ())[:max(1, len(likes) - 2)]]
     name = r.choice([k for k in likes if k not in used and not (k == "plain" and F.get("drums") == "wild")] or likes)

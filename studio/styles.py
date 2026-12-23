@@ -200,7 +200,7 @@ STYLES = {
         parent="r&b", words=r"new\s*jack(?:\s*swing)?|swingbeat|teddy riley",
         say="New jack swing: hip hop drums on a triplet swing with a cracking snare on 2 and 4, synth bass, digital piano, organ and string hits",
         kick=[(0, 6, 7, 10, 16, 23, 26), (0, 7, 10, 15, 16, 22, 26), (0, 3, 10, 15, 16, 23, 26, 31), (0, 6, 10, 15, 16, 19, 26)], ways={"sixteenths": 4, "gallop": 2, "lope": 1}, bass=("fm_bass", "moog_bass"),
-        dna=dict(bpm=(98, 112), swing=0.3, chord_ext=7, bass={"mode": "groove", "funky": True}, motif_notes={"hook": (4, 7), "verse": (2, 4)}, checks=["backbeat_2_4", "swing"],
+        dna=dict(bpm=(98, 112), swing=0.32, chord_ext=7, bass={"mode": "groove", "funky": True}, motif_notes={"hook": (4, 7), "verse": (2, 4)}, checks=["backbeat_2_4", "swing"],
                  lead_pref=["synth_lead", "fm_piano", "organ", "epiano_bell"], chords_pref=["fm_piano", "organ", "epiano", "synth_pad"], double_pref=["strings", "synth_pad", "brass_stac"]),
         expert=dict(hats=(6, 14), kicks=(2.2, 4.2), lead=(3, 7), bass=(2, 5), space=(.05, .6), ext=(3.4, 5)), chords_how=("stabs", "stabs", "held"), tone="open",
         sources=["https://www.sweetwater.com/insync/?p=232776", "https://www.kvraudio.com/forum/viewtopic.php?p=5201960"]),
