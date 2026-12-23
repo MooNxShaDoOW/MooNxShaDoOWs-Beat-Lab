@@ -1,0 +1,74 @@
+"""The listening lab (23 Dec) - for the makers of the studio, nobody else needs it. It answers "what does the ear hear differently when ...?" with numbers instead of a guess.
+
+Put <logs>/ear_lab/job.json there: {"files": ["a beat.mp3", ...], "chains": {"as it is": "", "brighter": "treble=g=3:f=6000"}} (chains are ffmpeg audio filters) and
+run a health check. Every file is heard through every chain (nothing is written to the beats folder) and the listening marks go to result.json. The job is renamed
+when it is done, so it runs once. Without a job file this does nothing at all."""
+import json
+import os
+import subprocess
+import time
+
+import numpy as np
+
+
+def _marks(CR, y):
+    import torch
+    wins = CR._windows(y, 6)
+    model, proc = CR._load()
+    with CR._LOCK, torch.no_grad():
+        try:
+            inp = proc(audios=wins, sampling_rate=CR.CLAP_SR, return_tensors="pt")
+        except TypeError:
+            inp = proc(audio=wins, sampling_rate=CR.CLAP_SR, return_tensors="pt")
+        f = model.get_audio_features(**inp)
+    f = getattr(f, "pooler_output", f).cpu().numpy()
+    e = CR._norm(CR._norm(f).mean(axis=0))
+    g = CR.genre_scores(e)
+    return {**{k: round(v, 3) for k, v in CR.aspect_scores(e).items()}, "top": [[k, round(float(v), 2)] for k, v in list(g.items())[:3]]}
+
+
+def run(CR, log_dir, beats_dir, ffmpeg):
+    """-> one line for the health report, or ''"""
+    d = os.path.join(log_dir, "ear_lab")
+    job = os.path.join(d, "job.json")
+    if CR is None or not os.path.isfile(job):
+        return ""
+    with open(job, encoding="utf-8") as f:
+        J = json.load(f)
+    os.replace(job, os.path.join(d, "job_done.json"))
+    out, t0 = {"started": time.strftime("%Y-%m-%d %H:%M"), "marks": {}}, time.time()
+    for n in J.get("files") or []:
+        p = os.path.join(beats_dir, os.path.basename(str(n)))
+        if not os.path.isfile(p):
+            p = os.path.join(d, os.path.basename(str(n)))
+        if not os.path.isfile(p):
+            continue
+        out["marks"][n] = {}
+        for name, af in (J.get("chains") or {"as it is": ""}).items():
+            cmd = [ffmpeg, "-v", "error", "-i", p] + (["-af", af] if af else []) + ["-ac", "1", "-ar", str(CR.CLAP_SR), "-f", "f32le", "-"]
+            r = subprocess.run(cmd, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            y = np.frombuffer(r.stdout, dtype=np.float32).copy()
+            out["marks"][n][name] = _marks(CR, y) if len(y) else {"error": r.stderr.decode("utf-8", "replace")[-200:]}
+        with open(os.path.join(d, "result.json"), "w", encoding="utf-8") as f:
+            json.dump(dict(out, seconds=round(time.time() - t0)), f, indent=1)
+    for name, m in (J.get("mixes") or {}).items():                            # stems put together: {"name": {"dir": an export folder, "parts": {file: dB}, "lufs_gain": dB, "af": chain}}
+        base = os.path.join(beats_dir, str(m.get("dir") or ""))
+        if not os.path.abspath(base).startswith(os.path.abspath(beats_dir)):
+            continue
+        y = None
+        for f_, db in (m.get("parts") or {}).items():
+            r = subprocess.run([ffmpeg, "-v", "error", "-i", os.path.join(base, f_)] + (["-af", m["part_af"][f_]] if (m.get("part_af") or {}).get(f_) else [])
+                               + ["-ac", "1", "-ar", str(CR.CLAP_SR), "-f", "f32le", "-"], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            x = np.frombuffer(r.stdout, dtype=np.float32) * 10 ** (float(db) / 20)
+            y = x.copy() if y is None else (lambda n_: y[:n_] + x[:n_])(min(len(y), len(x)))
+        if y is None or not len(y):
+            out["marks"][name] = {"mix": {"error": "nothing to hear"}}
+            continue
+        if m.get("rms_db") is not None:                                       # everything at the same level: the ear likes loud
+            y = y * 10 ** ((float(m["rms_db"]) - 20 * np.log10(np.sqrt(np.mean(y ** 2)) + 1e-9)) / 20)
+        out["marks"][name] = {"mix": _marks(CR, y.astype(np.float32))}
+    if J.get("genres"):                                                       # and how each genre's records score
+        out["genres"] = {g: CR.genre_base(g) for g in J["genres"]}
+        with open(os.path.join(d, "result.json"), "w", encoding="utf-8") as f:
+            json.dump(dict(out, seconds=round(time.time() - t0)), f, indent=1)
+    return f"listening lab: {len(out['marks'])} files heard in {time.time() - t0:.0f} s"

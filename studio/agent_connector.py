@@ -103,8 +103,9 @@ def _oneline(x, n=200) -> str:
 
 def _send(text) -> dict:
     st = _call("/api/status")
-    if _SEEN["n"] < 0:
-        _SEEN["n"] = int((st.get("last") or {}).get("n") or 0)
+    n_ = int((st.get("last") or {}).get("n") or 0)
+    if _SEEN["n"] < 0 or n_ < _SEEN["n"]:                                     # the first request - or Beat Lab was opened again meanwhile: it counts from one
+        _SEEN["n"] = n_
     r = _call("/api/run", {"text": text, "queue": True})
     if not r.get("ok"):
         raise BeatLabError(f"Beat Lab didn't take it: {r.get('why') or 'no reason given'}")

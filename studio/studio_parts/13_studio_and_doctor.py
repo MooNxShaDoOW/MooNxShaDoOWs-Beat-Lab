@@ -548,6 +548,14 @@ def studio_doctor() -> str:
     out = []
     def ok(t): out.append("OK   " + t)
     def warn(t, fix): out.append(f"WARN {t} -> {fix}")
+    try:   # the makers' listening lab: only when a job file was put in <logs>/ear_lab
+        if os.path.isfile(os.path.join(LOG_DIR, "ear_lab", "job.json")):
+            import importlib
+            import ear_lab as _el
+            importlib.reload(_el)
+            ok(_el.run(_cr, LOG_DIR, BEATS_DIR, FFMPEG))
+    except Exception as e:
+        warn(f"listening lab: {str(e)[-150:]}", "nothing to do - it's only a measuring tool")
     # the composer: it makes every beat, remix and swap (the old AI engine is retired)
     if _comp is None or _rc is None:
         warn("composer not loaded", "open Setup -> Repair (it re-checks every step and puts back what's missing)")

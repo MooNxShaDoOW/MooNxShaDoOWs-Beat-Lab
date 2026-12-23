@@ -381,6 +381,28 @@ def remember_release(name, aspects):
         pass
 
 
+GENRE_BASE = {}   # genre -> (medians, how many songs, spread)
+
+
+def genre_base(genre):
+    """How the genre's own records score on the same marks - with their vocals taken out, like a beat. 23 Dec: "typical releases" were four songs, two of them
+    counted twice and one of those hard rock (Welcome To The Jungle, energy 0.8): every calm beat was "flat and repetitive" next to it.
+    -> (medians, number of songs, 20th percentiles) or (None, 0, None) with fewer than five measured songs."""
+    g = str(genre or "").strip().lower()
+    refs = [x for x in ((_read_json(os.path.join(LOG_DIR, "genre_library.json"), {}).get(g) or {}).get("refs") or [])
+            if x.get("emb_beat") and not x.get("outlier") and x.get("emb_model") in MODEL_IDS]
+    if len(refs) < 5:
+        return None, 0, None
+    key = (g, len(refs), str(refs[0].get("title")), str(refs[-1].get("title")))
+    if key not in GENRE_BASE:
+        rows = []
+        for x in refs:
+            e = np.asarray(x["emb_beat"], dtype=np.float32)
+            rows.append(aspect_scores(e / (np.linalg.norm(e) + 1e-9)))
+        GENRE_BASE[key] = ({k: float(np.median([q[k] for q in rows])) for k in rows[0]}, len(rows), {k: float(np.percentile([q[k] for q in rows], 20)) for k in rows[0]})
+    return GENRE_BASE[key]
+
+
 def release_base():
     """Median aspect scores of the real releases measured so far (seeded until there are 3)."""
     data = _read_json(RELEASES_FILE, {})
@@ -992,6 +1014,12 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
 
         asp = aspect_scores(emb)
         tv = _taste_view(emb, name)
+        gb_ = (None, 0, None)
+        if mode == "beat" and _STATE.get("composed") and not ref_path:          # a beat of a genre: that genre's records, without their singers
+            try:
+                gb_ = genre_base(genre_hint)
+            except Exception:
+                gb_ = (None, 0, None)
         base, n_rel = release_base()   # yardstick = real releases (not 'tracks you liked' - those were synthwave remixes)
         ref_asp = {}
         if ref_path and os.path.exists(str(ref_path)):
@@ -1002,6 +1030,8 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
         for nm, _good, _bad, meaning, tip in ASPECTS:
             v = asp[nm]
             ref = base.get(nm)
+            if gb_[0]:
+                ref = gb_[0][nm]
             if nm in INFO_ONLY.get(mode, ()):
                 lines.append(f"{nm} (listening model): {v:.2f} - info only; sampled instruments always score low here, "
                              "so it isn't counted for composed beats")
@@ -1019,13 +1049,18 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             if (v < ref - 0.15) if ref is not None else (v < 0.35):
                 above_up = nm in QUALITY_ASPECTS and nm in ref_asp and ref == ref_asp[nm]
                 cmp_txt = ((f" (score {v:.2f} vs {ref:.2f} - the upload itself; the goal is to beat it)" if above_up else
-                            f" (score {v:.2f} vs {ref:.2f} for typical releases" + (f", {n_rel} measured)" if n_rel >= 3 else ", provisional)"))
+                            f" (score {v:.2f} vs {ref:.2f} " + (f"for real {genre_hint} songs without their vocals, {gb_[1]} measured)" if gb_[0] else
+                                                                                 "for typical releases" + (f", {n_rel} measured)" if n_rel >= 3 else ", provisional)")))
                            if ref is not None else f" (score {v:.2f})")
                 problems.append((nm, f"{nm.upper()} - {meaning}{cmp_txt}."))
                 tips.append(tip)
             elif v >= 0.65:
                 works.append(f"{nm}: sounds good ({v:.2f})")
 
+        if gb_[0]:                                                            # the marks themselves, always in the report
+            lines.append("listening marks (this beat / real " + str(genre_hint) + " songs, middle and weak ones): "
+                         + ", ".join(f"{k_} {asp[k_]:.2f} / {gb_[0][k_]:.2f}, {gb_[2][k_]:.2f}" for k_ in ("energy", "groove", "mix", "drums", "clarity")))
+        _STATE["genre_energy"] = gb_[0]["energy"] if gb_[0] else None
         src = src_entry["emb"] if src_entry else None
         hm, hb = r.get("harmony_match"), r.get("harmony_base")
         if hm is not None and hb is not None and mode in ("swap", "restyle"):
@@ -1264,8 +1299,9 @@ def _panel(ev, r, mode, name):
         n.append(own("flat_hooks", ("+", "the hook clearly hits when it comes in", 1.5) if lift >= 3 else
                  ("-", "I didn't notice when the hook started", -1.5) if lift < 1.5 else ("+", "the hook lifts a little", 0.3)))
     if asp.get("energy") is not None:
-        n.append(("+", "it has energy - head-nod material", 1.0) if asp["energy"] >= 0.6 else
-                 ("-", "feels low-energy", -1.0) if asp["energy"] < 0.35 else ("+", "steady energy", 0.0))
+        ge_ = _STATE.get("genre_energy") if ev.get("mode") == "beat" else None   # (measured against the genre's own records when they're there)
+        n.append(("+", "it has energy - head-nod material", 1.0) if asp["energy"] >= (0.6 if ge_ is None else ge_) else
+                 ("-", "feels low-energy", -1.0) if asp["energy"] < (0.35 if ge_ is None else max(0.05, ge_ - 0.15)) else ("+", "steady energy", 0.0))
     if move is not None:
         n.append(own("energy" if "energy" in uc else "flat_hooks",
                      ("-", f"it stays the same all the way through (only {move:.1f} dB of movement)", -1.0) if move < 2.0 else
