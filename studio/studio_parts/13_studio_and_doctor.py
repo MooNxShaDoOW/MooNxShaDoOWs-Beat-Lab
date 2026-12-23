@@ -540,6 +540,24 @@ def _research_link(url: str) -> str:
     return "\n".join(L)
 
 
+def _lab_play(name, swap=None):
+    """For the listening lab: a saved beat's parts, played in memory (nothing is saved). swap = {part: instrument}"""
+    import copy as _copy
+    pj = _load_project(name)
+    if not pj:
+        return None, ""
+    S, var = _copy.deepcopy(pj["S"]), dict(pj.get("var") or {})
+    for k in [x for x in (swap or {}) if x.startswith("_")]:                # "_v25": true = with a newer mix step switched on
+        setattr(S, k[1:], swap[k])
+    S.inst.update({k: v for k, v in (swap or {}).items() if S.inst.get(k)})
+    lib = _slib()
+    if lib is not None:
+        lib.ensure_built()
+    _mine_words()
+    out = _comp.render(S, os.path.join(STUDIO_DIR, "samples"), lib, var, FFMPEG, stems=True)
+    return out["parts"], {"genre": S.genre, "style": (S.design or {}).get("style"), "bpm": round(S.bpm), "inst": dict(S.inst), "dens": (S.design or {}).get("density"), "chords": (S.design or {}).get("chords")}
+
+
 @mcp.tool()
 def studio_doctor() -> str:
     """Health check of the whole studio: music server, models, YouTube downloader age, critic, GPU, disk space,
@@ -553,7 +571,7 @@ def studio_doctor() -> str:
             import importlib
             import ear_lab as _el
             importlib.reload(_el)
-            ok(_el.run(_cr, LOG_DIR, BEATS_DIR, FFMPEG))
+            ok(_el.run(_cr, LOG_DIR, BEATS_DIR, FFMPEG, _lab_play))
     except Exception as e:
         warn(f"listening lab: {str(e)[-150:]}", "nothing to do - it's only a measuring tool")
     # the composer: it makes every beat, remix and swap (the old AI engine is retired)

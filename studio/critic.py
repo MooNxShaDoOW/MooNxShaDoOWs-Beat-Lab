@@ -209,10 +209,13 @@ def embed_audio(path, ffmpeg="ffmpeg", n=6):
     return emb
 
 
-def _embed_audio_uncached(path, ffmpeg, n):
+def _embed_audio_uncached(path, ffmpeg, n, gain_db=0.0):
     model, proc = _STATE["model"], _STATE["proc"]
     import torch
-    wins = _windows(_decode(path, ffmpeg), n)
+    y = _decode(path, ffmpeg)
+    if gain_db:                                                               # (float: nothing clips)
+        y = y * np.float32(10 ** (gain_db / 20))
+    wins = _windows(y, n)
     with _LOCK, torch.no_grad():
         try:
             inp = proc(audios=wins, sampling_rate=CLAP_SR, return_tensors="pt")
@@ -401,6 +404,16 @@ def genre_base(genre):
             rows.append(aspect_scores(e / (np.linalg.norm(e) + 1e-9)))
         GENRE_BASE[key] = ({k: float(np.median([q[k] for q in rows])) for k in rows[0]}, len(rows), {k: float(np.percentile([q[k] for q in rows], 20)) for k in rows[0]})
     return GENRE_BASE[key]
+
+
+def level_gap(genre, lufs):
+    """How much quieter this beat is than the genre's own records without vocals (0-4 dB). The listening model likes loud - 6 dB more moved "energy" from 0.38 to
+    0.53 on six beats - so a beat kept at -14 LUFS on purpose is heard at THEIR level before the two are compared."""
+    refs = (_read_json(os.path.join(LOG_DIR, "genre_library.json"), {}).get(str(genre or "").strip().lower()) or {}).get("refs") or []
+    ls = [x["profile_beat"]["lufs"] for x in refs if (x.get("profile_beat") or {}).get("lufs") is not None and not x.get("outlier")]
+    if lufs is None or len(ls) < 5:
+        return 0.0
+    return float(np.clip(np.median(ls) - float(lufs), 0.0, 4.0))
 
 
 def release_base():
@@ -1020,6 +1033,13 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
                 gb_ = genre_base(genre_hint)
             except Exception:
                 gb_ = (None, 0, None)
+        if gb_[0]:
+            try:
+                gap_ = level_gap(genre_hint, r.get("lufs"))
+                if gap_ >= 0.3:
+                    asp = aspect_scores(_embed_audio_uncached(path, ffmpeg, 6, gap_))
+            except Exception:
+                pass
         base, n_rel = release_base()   # yardstick = real releases (not 'tracks you liked' - those were synthwave remixes)
         ref_asp = {}
         if ref_path and os.path.exists(str(ref_path)):

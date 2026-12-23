@@ -1755,7 +1755,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 24, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 25, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -3627,6 +3627,7 @@ def humanize(S, seed):
     S.v12 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 12   # the bass breathes (render: mix + release)
     S.v14 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 14   # verses you can hear, hooks that lift
     S.v16 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 16   # its own timekeeper, level sections, room for a voice
+    S.v25 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 25   # beds and melody a step back, no box
     S.v13 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 13   # played by the instrument book
     S.v8 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 8   # the instruments keep their air (render)
     if S.v6:                                                                  # the mood he asked for shapes how it's played
@@ -4620,6 +4621,31 @@ def _active_loudness(x) -> float:
     return float(20 * np.log10(np.sqrt(np.mean(act ** 2)) + 1e-12)) if len(act) else -120.0
 
 
+def _unbox(x):
+    """Variety 25 (23 Dec): ten beats taken apart and heard piece by piece (ear_lab.py): drums and bass alone sounded as clean as records, the melodic parts on top
+    blurred them - too much 200-420 Hz (3-8 dB over the genre's records) and beds too loud. Only a part that IS boxy is cut, by as much as it needs, 5 dB at most."""
+    try:
+        from scipy.signal import lfilter
+        m = x.mean(axis=1)
+        w = 32768
+        if len(m) < w * 2:
+            return x, 0.0
+        k = len(m) // w
+        P = (np.abs(np.fft.rfft(m[:k * w].reshape(k, w) * np.hanning(w), axis=1)) ** 2).sum(0)
+        f = np.fft.rfftfreq(w, 1 / SR)
+        share = P[(f >= 200) & (f < 420)].sum() / (P[(f >= 200) & (f < 4000)].sum() + 1e-20)
+        cut = float(np.clip(10 * np.log10(share / 0.4 + 1e-9), 0.0, 1.0) * 5.0) if share > 0.4 else 0.0
+        if cut < 0.8:
+            return x, 0.0
+        A, Q, w0 = 10 ** (-cut / 40), 0.8, 2 * np.pi * 290.0 / SR
+        al = np.sin(w0) / (2 * Q)
+        b = np.array([1 + al * A, -2 * np.cos(w0), 1 - al * A])
+        a = np.array([1 + al / A, -2 * np.cos(w0), 1 - al / A])
+        return lfilter(b / a[0], a / a[0], x, axis=0).astype(np.float32), round(cut, 1)
+    except Exception:
+        return x, 0.0
+
+
 def _producer_part(S, part, name, x, prod_):
     import session_player as SP_
     P_ = SP_.producer6(S.genre, S.inst.get("bass") == "808") if getattr(S, "v6", False) else SP_.producer(S.genre)
@@ -4632,10 +4658,15 @@ def _producer_part(S, part, name, x, prod_):
     if lc_:
         x = _hp2(x, lc_)                                                     # the 808 / bass owns the low end
         prod_["lowcut"][part] = int(lc_)
+    if getattr(S, "v25", False):
+        x, cut_ = _unbox(x)
+        if cut_:
+            prod_.setdefault("unbox", {})[part] = cut_
+    bed_ = -3.0 if getattr(S, "v25", False) and part in ("pad", "double") else 0.0
     lo_ = _active_loudness(x)
-    want_ = P_["levels"].get(part, -8.0) - 20.0                               # (the whole melody is set against the drums later)
+    want_ = P_["levels"].get(part, -8.0) + bed_ - 20.0                               # (the whole melody is set against the drums later)
     g_ = 10 ** (max(-24.0, min(24.0, want_ - lo_)) / 20.0)
-    prod_["levels"][part] = P_["levels"].get(part, -8.0)
+    prod_["levels"][part] = P_["levels"].get(part, -8.0) + bed_
     return (x * g_).astype(np.float32)
 
 
@@ -4677,6 +4708,8 @@ def producer_note(S) -> str:
     out = f"Producer: placed every part by how loud it sounds while it plays ({lv})"
     if lc:
         out += f"; melodies low-cut at {lc[0]}{'' if lc[0] == lc[-1] else '-' + str(lc[-1])} Hz so the {'808' if S.inst.get('bass') == '808' else 'bass'} owns the low end"
+    if pm.get("unbox"):
+        out += "; less box (290 Hz) in " + ", ".join(f"{p_} -{v_:g} dB" for p_, v_ in pm["unbox"].items())
     if pm.get("carve"):
         out += f"; chords / pad / counter step aside 2.5 dB at {pm['carve']} Hz where the lead sings"
     return out
@@ -5367,7 +5400,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
         return float(np.sqrt(np.mean(x ** 2)) + 1e-9)
     if rms(drums) > 1e-6:
         gm_ = GENRE_MIX.get(S.genre, {})
-        melody *= (rms(drums) * gm_.get("melody", 0.9)) / rms(melody) if rms(melody) > 1e-6 else 1
+        melody *= (rms(drums) * gm_.get("melody", 0.9) * (0.8 if getattr(S, "v25", False) and not getattr(S, "remix", False) else 1.0)) / rms(melody) if rms(melody) > 1e-6 else 1
         bass *= (rms(drums) * gm_.get("bass", KNOBS["bass_hh"] if S.genre in HH else KNOBS["bass_other"])) / rms(bass) if rms(bass) > 1e-6 else 1
     try:
         drums, bass, melody, S.aim_note = aim_at_refs(S, drums, bass, melody)

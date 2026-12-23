@@ -27,7 +27,7 @@ def _marks(CR, y):
     return {**{k: round(v, 3) for k, v in CR.aspect_scores(e).items()}, "top": [[k, round(float(v), 2)] for k, v in list(g.items())[:3]]}
 
 
-def run(CR, log_dir, beats_dir, ffmpeg):
+def run(CR, log_dir, beats_dir, ffmpeg, play=None):
     """-> one line for the health report, or ''"""
     d = os.path.join(log_dir, "ear_lab")
     job = os.path.join(d, "job.json")
@@ -67,8 +67,28 @@ def run(CR, log_dir, beats_dir, ffmpeg):
         if m.get("rms_db") is not None:                                       # everything at the same level: the ear likes loud
             y = y * 10 ** ((float(m["rms_db"]) - 20 * np.log10(np.sqrt(np.mean(y ** 2)) + 1e-9)) / 20)
         out["marks"][name] = {"mix": _marks(CR, y.astype(np.float32))}
+    todo = [(n_, w_, sw_) for n_ in J.get("beats") or [] for w_, sw_ in (J.get("ways") or {"": J.get("swap")}).items()]   # ways: {"old": {}, "new": {"_v25": true}}
+    for name, way, swap in todo if play else []:
+        parts, info = play(name, swap)
+        name += f" [{way}]" if way else ""
+        if not parts:
+            continue
+        import scipy.signal as sg
+        P = {k: sg.resample_poly(np.asarray(x, dtype=np.float32).mean(1), 160, 147).astype(np.float32) for k, x in parts.items()}
+        out["marks"][name] = {"_info": info, "_rms": {k: round(float(20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-9)), 1) for k, x in P.items()}}
+        for v_, m in J["variants"].items():
+            keep = [k for k in P if k not in (m.get("drop") or []) and (not m.get("only") or k in m["only"])]
+            if not keep:
+                continue
+            y = sum(P[k] * 10 ** (float((m.get("db") or {}).get(k, 0)) / 20) for k in keep)
+            y = y * 10 ** ((float(m.get("rms_db", -16)) - 20 * np.log10(np.sqrt(np.mean(y ** 2)) + 1e-9)) / 20)
+            out["marks"][name][v_] = _marks(CR, y.astype(np.float32))
+        with open(os.path.join(d, "result.json"), "w", encoding="utf-8") as f:
+            json.dump(dict(out, seconds=round(time.time() - t0)), f, indent=1)
     if J.get("genres"):                                                       # and how each genre's records score
         out["genres"] = {g: CR.genre_base(g) for g in J["genres"]}
         with open(os.path.join(d, "result.json"), "w", encoding="utf-8") as f:
             json.dump(dict(out, seconds=round(time.time() - t0)), f, indent=1)
+    with open(os.path.join(d, "result.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(out, seconds=round(time.time() - t0)), f, indent=1)
     return f"listening lab: {len(out['marks'])} files heard in {time.time() - t0:.0f} s"
