@@ -645,7 +645,7 @@ def _plays(S, core) -> dict:
 
 
 def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: str = "", genre: str = "",
-                 backing_segs=None, plays=None) -> dict:
+                 backing_segs=None, plays=None, lineup=None) -> dict:
     """The four specialists, for every mode, after the team's review. Each listens to the finished track SECTION BY
     SECTION (10 s) and reports one clear finding; the Head of Quality turns everything into ONE grade + ONE fix.
       Arranger (Mode 2): does the remix follow the song's arrangement (its quiet and loud parts) - Mode 1 moves the
@@ -655,6 +655,7 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
                the weakest sections named.
     Never fails the delivery: a specialist that can't listen stays quiet."""
     out = {"lines": [], "flags": []}
+    lineup_ = [v for v in (lineup or []) if v]
     if _cr is None:
         return out
     try:
@@ -703,6 +704,11 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
                                         "(not judged: too little to go by)")
                     continue
                 how_ = ""
+                import genre_instruments as gi_
+                real_ = [str(gi_.NAMES.get(v, v)).lower() for v in lineup_ if _in_lineup([c], [v])]
+                if real_ and c.lower() not in real_:                       # 23 Dec: a soft electric piano was "the piano is missing"
+                    out["lines"].append(f"OK     Instrument Specialist: {real_[0]} plays here, not a {c} - not judged as one")
+                    continue
             if _is_bass_part(c) and low_by_t:
                 miss = [t for t, _ in heard if low_by_t.get(t, 0.0) < BASS_PRESENT_SHARE]
                 how_ = " (measured in the low end)"

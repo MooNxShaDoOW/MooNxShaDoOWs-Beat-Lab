@@ -1326,7 +1326,7 @@ def _two_hook_form(secs, fb):
     return fixed
 
 
-def _rules_form(secs, R, fb, duration, verse_bars=None):
+def _rules_form(secs, R, fb, duration, verse_bars=None, even=False):
     """20 Dec pm (MooNxShaDoOW: "3 hooks in a 2:30 window needs shorter hooks too ... make sure everything respects mixer
     settings"): the form built FROM his song rules - exactly his number of hooks (all the same length), every verse
     exactly his length, intro / outro / bridge as he set them - fitted to the song length: too long, the hooks get shorter
@@ -1371,6 +1371,51 @@ def _rules_form(secs, R, fb, duration, verse_bars=None):
     if H < H0:
         note.append(f"hooks shortened to {H} bars to fit {int(duration) // 60}:{int(duration) % 60:02d}")
     left = total - used()
+    if N == 0 and even:                                                   # 23 Dec (variety 19): no hooks = the verses carry the song, with a
+        v_ = V or max(4, min(8 * u, vmax))
+        b_ = min(bmax, 4 * u) if br_ok else 0                             # and a four-minute bridge
+        want_br = R.get("bridge") is True
+        room = max(v_ + (2 * u if want_br else 0), total - I - O)
+        out, k = [], 0
+        while room >= v_ or not out:
+            if want_br and not any(nm == "bridge" for nm, _ in out) and out and room < v_ + 2 * u:
+                break
+            out.append(("verse", v_))
+            room -= v_
+            k += 1
+            if b_ and k % 2 == 0 and room >= b_ + v_:
+                out.append(("bridge", b_))
+                room -= b_
+        if want_br and not any(nm == "bridge" for nm, _ in out):          # he asked for one: always one, before the last verse
+            b1 = max(2, min(bmax, 2 * u))
+            out.insert(len(out) - 1 if len(out) > 1 else 1, ("bridge", b1))
+            room -= b1
+        room = max(0, room)
+        if room and not V:                                                # a few bars left over: the last verse takes them ...
+            t_ = max(i for i, x in enumerate(out) if x[0] == "verse")
+            if room >= 4 and out[t_][1] + room > vmax:
+                out.insert(t_ + 1, ("verse", room))
+            else:
+                out[t_] = ("verse", out[t_][1] + room)
+            room = 0
+        if room and O:                                                    # ... or, when he set the verses' length, the ending and the start
+            k_ = min(room, max(0, ocap - O))
+            O, room = O + k_, room - k_
+        if room and I:
+            k_ = min(room, max(0, icap - I))
+            I, room = I + k_, room - k_
+        for q, x in enumerate(out):
+            if room and x[0] == "bridge" and x[1] < bmax:
+                k_ = min(room, bmax - x[1])
+                out[q], room = ("bridge", x[1] + k_), room - k_
+        out = ([("intro", I)] if I else []) + [x for x in out if x[1] > 0] + ([("outro", O)] if O else [])
+        nv, res = 0, []
+        for nm, n in out:
+            nv += nm == "verse"
+            res.append((f"verse{nv}" if nm == "verse" else nm, int(n)))
+        got = sum(n for _, n in res) * fb
+        return res, "no hooks: steady verses" + (" with short breakdowns" if any(nm == "bridge" for nm, _ in res) else "") \
+            + (f"; {int(got) // 60}:{int(got) % 60:02d} long, so every verse keeps your length" if abs(got - float(duration)) > 8 else "")
     if left > 0 and V is None:                                            # the studio's verses: a phrase at a time
         for i in range(len(vs) - 1, -1, -1):
             while left >= 4 and vs[i] + 4 <= vmax:
@@ -1636,7 +1681,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 18):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 19):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2085,7 +2130,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             S.two_hooks = True
         S.rules_note = ""
         if not fsecs_ and any(k_ in R_ for k_ in ("hooks", "verse_bars")):   # his hooks / verse length (the Mixer): the form
-            secs, S.rules_note = _rules_form(secs, R_, fb, duration, verse_bars)   # is built from his rules, fitted to the length
+            secs, S.rules_note = _rules_form(secs, R_, fb, duration, verse_bars, even=variety >= 19)   # is built from his rules, fitted to the length
             S.rules = R_
         elif not fsecs_ and any(k_ in R_ for k_ in ("length", "intro", "outro", "bridge")):   # his other song rules: the
             u_ = 2 if fb < 2.3 else 1                                         # studio's own form when it keeps them all,
@@ -2094,7 +2139,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             if _rules_ok(s2_, R_, fb, duration):
                 secs = s2_
             else:
-                secs, S.rules_note = _rules_form(secs, R_, fb, duration)
+                secs, S.rules_note = _rules_form(secs, R_, fb, duration, even=variety >= 19)
             S.rules = R_
         S.sections, t = [], 0
         for name, n in secs:
@@ -2225,6 +2270,10 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                 on_.append("lead")   # 19 Dec: a remix's SIGNATURE lead (the g-funk whistle) IS the genre - it was missing in 16 of 30 sections
             if kind == "verse" and "lead" in on_ and phrase % 2 == 0 and not sig_on_:
                 on_.remove("lead")                                            # the lead answers the rapper: odd phrases only
+            if variety >= 19 and not plan and n_hooks_ == 0 and kind == "verse" and S.inst.get("lead") and (phrase % 2 == 1 or n_phr == 1) and "lead" not in on_:
+                if len(on_) > max(2, want_ - 1):                              # 23 Dec: without a hook the tune lives in the verses - it never
+                    on_.pop()                                                 # played at all, not even the instrument he named
+                on_.append("lead")
             for x in ("lead", "counter", "pad", "double", "arp"):
                 L[x] = x in on_
             under_vox_ = False

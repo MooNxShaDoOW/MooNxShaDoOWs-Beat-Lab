@@ -41,6 +41,8 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
 - **Swapping an instrument in the Mixer** moves the whole part to where that instrument plays, so the melody keeps its shape.
 - **Fairer reviews**: normal drums over dark instruments (choir, organ, pads) are no longer called "clicky", and a new beat no
   longer gets a false "the hook starts late" warning. A very extreme mix is now pointed out - still your choice, not counted.
+- **Music without hooks** (Mixer: No hook) works at any length: steady verses with short breakdowns, and the melody plays in
+  them. Five minutes used to be one verse and a long bridge, and the lead could stay silent. Good for video backgrounds.
 - Reports of a Mixer edit no longer show a line from the beat before; the Researcher knows every instrument by name.
 
 ## What's new in v1.4 (December 23)

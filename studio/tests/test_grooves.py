@@ -155,5 +155,35 @@ class HisMixerCounts(unittest.TestCase):
         self.assertIn("snare can hardly", t)
 
 
+class NoHooks(unittest.TestCase):
+    """23 Dec: "a youtuber dont want hooks and maybe max duration" - 5 minutes without a hook were one verse and a 4-minute bridge."""
+    def test_long_music_without_hooks_keeps_going(self):
+        for g in ("lo-fi", "trap", "pop"):
+            for rules in ({}, {"bridge": False}, {"intro": False, "outro": False, "bridge": False, "verse_bars": 16}):
+                for L in (120, 300):
+                    S = make(g, 5, prefs={"rules": dict(rules, hooks=0, length=L)}) if L == 120 else \
+                        C.compose(g, None, None, 5, "", None, float(L), AV, prefs={"rules": dict(rules, hooks=0, length=L)}, recent=[])
+                    names = [n.rstrip("0123456789") for n, _, _ in S.sections]
+                    self.assertNotIn("hook", names)
+                    self.assertAlmostEqual(S.n_bars * S.bar_s, L, delta=60 if "verse_bars" in rules else 12)   # (his verse length stays exact)
+                    for n, _, k in S.sections:
+                        if not n.startswith("verse"):
+                            self.assertLessEqual(k * S.bar_s, 25, (g, rules, L, S.sections))
+                    self.assertGreaterEqual(names.count("verse"), 2)
+                    if "bridge" in rules:
+                        self.assertNotIn("bridge", names)
+
+    def test_the_named_instrument_plays_without_a_hook(self):
+        for g in ("lo-fi", "trap", "r&b"):
+            for sd in range(5):
+                S = C.compose(g, None, None, sd + 1, "electric piano, nylon guitar, chill", None, 210.0, AV, prefs={"rules": {"hooks": 0}}, recent=[])
+                for w in ("epiano", "nylon_guitar"):
+                    self.assertTrue(any(S.notes.get(p) for p, i in S.inst.items() if i == w), (g, sd, w, S.inst))
+
+    def test_an_older_beat_keeps_its_form(self):
+        old = C.compose("lo-fi", None, None, 5, "", None, 300.0, AV, prefs={"rules": {"hooks": 0, "length": 300}}, recent=[], variety=18)
+        self.assertEqual([n.rstrip("0123456789") for n, _, _ in old.sections], ["intro", "verse", "bridge", "outro"])
+
+
 if __name__ == "__main__":
     unittest.main()

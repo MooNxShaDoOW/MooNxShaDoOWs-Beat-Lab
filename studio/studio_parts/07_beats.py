@@ -568,7 +568,8 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         try:
             core_ = [d["name"] for d in (_genre_instruments(g) or [])][:6]
             core_ = _in_lineup(core_, list((getattr(S, "inst", None) or {}).values()))[:4]   # only what this beat plays
-            sp_ = _specialists(final_mp3, "beat", ev, core=core_, genre=g, plays=_plays(S, core_))
+            sp_ = _specialists(final_mp3, "beat", ev, core=core_, genre=g, plays=_plays(S, core_),
+                              lineup=[i_ for p_, i_ in (getattr(S, "inst", None) or {}).items() if i_ and S.notes.get(p_)])
         except Exception as e:
             sp_ = {}
             _warn(f"specialists skipped ({str(e)[-60:]})")
