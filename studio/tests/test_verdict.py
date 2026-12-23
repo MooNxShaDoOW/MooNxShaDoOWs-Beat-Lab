@@ -75,6 +75,7 @@ class OurOwnChoicesAreNotFaults(unittest.TestCase):
     def test_ticks_nobody_hears(self):
         self.assertFalse(C._clicky({"rate": 4.4, "spike_db": 44.4, "out_db": -29.7}))   # soft hats over a dark bridge (g-funk, 98 BPM)
         self.assertFalse(C._clicky({"rate": 5.2, "spike_db": 35.7, "out_db": -22.1}))   # plain drums over a choir (phonk, 132 BPM)
+        self.assertFalse(C._clicky({"rate": 5.0, "spike_db": 30.4, "out_db": -19.5}))   # plain drums over dark keys (drill, 138 BPM)
         self.assertTrue(C._clicky({"rate": 4.4, "spike_db": 30.0, "out_db": -14.0}))
         self.assertTrue(C._clicky({"rate": 1.0, "spike_db": 5.0, "out_db": -6.0}))
 

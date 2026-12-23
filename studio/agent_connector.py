@@ -116,7 +116,8 @@ def _send(text) -> dict:
 def _result(last) -> dict:
     """A finished job, short: what was made, the scores, the one fix, warnings."""
     card = (last or {}).get("card") or {}
-    out = {"job": (last or {}).get("n"), "ok": bool(card.get("ok"))}
+    out = {"job": (last or {}).get("n"), "ok": bool(card.get("ok")) or bool(re.match(   # (a health check or a report makes no beat - it isn't a failure)
+        r"\s*studio understood: (doctor|check|analyze|genres|instrcheck|rate|learn)\b", str(card.get("text") or "")))}
     beats = []
     for t in card.get("takes") or []:
         b = {k: t.get(k) for k in ("file", "length", "verdict", "team", "similarity") if t.get(k)}
@@ -332,7 +333,8 @@ def remix_song(link: str, genre: str, instruments: list[str] | None = None) -> d
 
 @_tool
 def ask_studio(request: str) -> dict:
-    """Anything else in plain English, as typed in Beat Lab: "another take", "make it darker", "check it" (these mean the LAST beat), "health check".
+    """Anything else in plain English, as typed in Beat Lab: "another take", "make it darker", "check it" (these mean the LAST beat), "health check",
+    "make a chill lo-fi beat, no hooks, no drums, no tag, 3 minutes".
     Prefer the other tools when one fits. Then call wait_for_beats for the answer."""
     r = _oneline(request, 600)
     if not r:

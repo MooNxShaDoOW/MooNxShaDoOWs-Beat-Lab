@@ -593,7 +593,7 @@ CLICKY = {"rate": 4.0, "spike_db": 27.0, "loud_out_db": -7.0}   # from MooNxShaD
 
 def _is_clicky(t: dict) -> bool:
     return bool(t) and ((t.get("rate", 0) >= CLICKY["rate"] and t.get("spike_db", 0) >= CLICKY["spike_db"]
-                         and t.get("out_db", 0) >= -20.0)   # (23 Dec: heard at all: his clicky beats had them at -12; plain drums over a dark choir or organ read "35 dB" at -22)
+                         and t.get("out_db", 0) >= -16.0)   # (23 Dec: heard at all: his clicky beats had them at -12; plain drums over dark keys, choir or organ read "30-35 dB" at -19 / -22)
                         or t.get("out_db", -99) >= CLICKY["loud_out_db"])
 
 
@@ -852,6 +852,13 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
     for tag_, txt_ in out["flags"]:
         grade -= 0.5
         why.append((tag_, txt_))
+    # 23 Dec: the grade had drifted away from his ears. In the 31 tracks he rated he never gave more than 8.5 and our 8 was his 7.5; since then
+    # half of all beats read 10/10 on the critic's side. So: what is still wrong costs something, and the top is hard to reach.
+    cost_ = min(1.0, 0.5 * sum(1 for p_ in (ev.get("problems") or []) if p_[0] not in ("clarity", "clicky", "drums")))
+    if cost_:
+        grade -= cost_
+    if grade > 7.5:
+        grade = 7.5 + 0.6 * (grade - 7.5)
     if ev.get("verdict") == "BAD":
         grade = min(grade, 5.0)
     grade = float(np.clip(round(grade * 2) / 2, 1, 10))

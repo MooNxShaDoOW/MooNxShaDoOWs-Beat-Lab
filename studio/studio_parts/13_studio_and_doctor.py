@@ -73,7 +73,8 @@ def _studio_sync(request: str = "", message: str = "", text: str = "") -> str:
     if _JOB.get("busy") and _JOB.get("msg") == norm:
         _JOB["done"].wait(timeout=3600)
         return "(same request as the one already running - its result:)\n" + str(_JOB.get("result") or "")
-    rg_ = _removed_genre_asked(msg) or _removed_instrument_asked(msg)
+    # 23 Dec: the Mixer's and the Export window's own orders are not sentences - "mute the arp" was refused as an instrument we don't have
+    rg_ = "" if str(msg).startswith(("mixer edit {", "pro export {")) else _removed_genre_asked(msg) or _removed_instrument_asked(_wishes_in(msg)["text"])
     if rg_:
         return _finish(rg_)
     _JOB["id"] += 1   # any older job still running (the user stopped it) quits at its next step
@@ -140,7 +141,19 @@ def _swap_genre(req: str, genre: str) -> str:
     return f"{out} {genre}"
 
 
+def _wishes_in(msg) -> dict:
+    """What the sentence leaves out or fixes: "no drums", "without hooks", "no piano", "2 minutes" (wishes.py)."""
+    try:
+        import wishes as _w
+        return _w.read(msg, getattr(_comp, "WORDS", {}))
+    except Exception as e:
+        _warn(f"the words 'no ...' weren't read ({str(e)[-60:]})")
+        return {"prefs": {}, "text": str(msg or ""), "said": []}
+
+
 def _studio_run(msg: str) -> str:
+    if _comp is not None:
+        _comp.WISHES = {}                                                     # each request starts clean
     if str(msg).startswith("mixer edit {"):   # the app's Mixer: {"beat": name, "changes": {...}}
         try:
             pl_ = _json.loads(str(msg)[len("mixer edit "):])
@@ -153,6 +166,9 @@ def _studio_run(msg: str) -> str:
         except ValueError:
             return _finish("ERROR: the export request was broken.")
         return pro_export(pl_.get("beat", ""), pl_.get("what"))
+    if re.match(r"(?i)\s*(?:please\s+)?(?:delete|erase|trash|throw away|get rid of)\b", str(msg)) and not re.search(r"https?://|\b(make|create)\b", str(msg), re.I):
+        return ("studio understood: help | nothing was deleted and nothing was made. The studio never deletes beats by request - "   # 23 Dec: it made a NEW beat
+                "use the bin button next to the beat in your library.")
     r = _route(msg)
     if r["mode"] == "again":   # "another take" / "again" / "one more" -> the last beat/swap/restyle request, new seed
         try:
@@ -180,6 +196,16 @@ def _studio_run(msg: str) -> str:
                 f_.write(str(msg).strip())
         except Exception:
             pass
+    if r["mode"] == "beat" and _comp is not None:                             # 23 Dec: "no drums" was ignored and "no piano" added a piano
+        w_ = _wishes_in(msg)
+        if w_["said"]:
+            r2_ = _route(w_["text"])
+            if r2_["mode"] == "beat":
+                r2_["notes"] = list(r2_["notes"]) + ["understood: " + ", ".join(w_["said"])]
+                r, msg = r2_, w_["text"]
+                _comp.WISHES = w_["prefs"]
+                if r["args"].get("reference_audio_path") and set(w_["prefs"]) - {"mute", "no_tag"}:
+                    _warn("a beat like a song keeps the song's own form and sounds - only 'no drums / no <part>' and 'no tag' were applied")
     a = r["args"]
     _RESEARCH["notes"] = []
     _RESEARCH["song"] = {}

@@ -1471,7 +1471,7 @@ def _panel(ev, r, mode, name):
 
 def _clicky(t):
     """Sharp ticks that annoy (MooNxShaDoOW's ratings, 17 Dec): 4+ per second sticking out 27 dB+ of the high end, or loud ones."""
-    return bool(t) and ((t.get("rate", 0) >= 4.0 and t.get("spike_db", 0) >= 27.0 and t.get("out_db", 0) >= -20.0) or t.get("out_db", -99) >= -7.0)
+    return bool(t) and ((t.get("rate", 0) >= 4.0 and t.get("spike_db", 0) >= 27.0 and t.get("out_db", 0) >= -16.0) or t.get("out_db", -99) >= -7.0)
 
 
 def _ticky(t):

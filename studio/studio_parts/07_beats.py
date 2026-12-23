@@ -201,7 +201,7 @@ def _prefetch_beat(g, words, bpm_val, key_val, vb, dur, follow=None, like=False)
     lib = _slib()
     samples = os.path.join(STUDIO_DIR, "samples")
     gg = _comp.genre_of(g) or "trap"
-    pf_ = {} if like else _comp.user_prefs(gg)
+    pf_ = _comp.like_prefs() if like else _comp.user_prefs(gg)
     var = dict(lib.next_variant(gg, pf_), genre=gg) if lib is not None else {}
     hooks_pick = random.choice((2, 3))
     seed_ = random.randint(1, 2147483647)
@@ -209,7 +209,7 @@ def _prefetch_beat(g, words, bpm_val, key_val, vb, dur, follow=None, like=False)
 
     def _job():
         S, seed_b = _team_draft(gg, lambda sd_: _comp.compose(gg, bpm_val, key_val, sd_, words, vb, float(dur), avail, follow=follow,
-                                                              hooks_pick=hooks_pick, **({"prefs": {}} if like else {})), 1, like, seed_)[0]
+                                                              hooks_pick=hooks_pick, **({"prefs": _comp.like_prefs()} if like else {})), 1, like, seed_)[0]
         return {"S": S, "seed": seed_b, "var": var, "hooks_pick": hooks_pick,
                 "out": _comp.render(S, samples, lib, var, FFMPEG)}
     ex_ = ThreadPoolExecutor(max_workers=1)
@@ -285,7 +285,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
     _CUR_GENRE["name"] = g
     # 22 Dec (MooNxShaDoOW: "beat like a song should ignore the Mixer and try its best to match the requested song"):
     # a beat that follows a link is made with the genre's own defaults - his Mixer settings shape his own beats only
-    pf_ = {} if like else _comp.user_prefs(g)
+    pf_ = _comp.like_prefs() if like else _comp.user_prefs(g)
     # 22 Dec (speed): this beat may already have been composed and played while the previous one was mastered
     early_ = None if project else _PREFETCH.pop(_prefetch_key(g, words, bpm_val, key_val, vb, dur, like), None)
     if early_ is not None:
@@ -352,7 +352,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             else:
                 seed_ = random.randint(1, 2147483647)
                 S = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=fol_i, hooks_pick=hooks_pick,
-                                  **({"prefs": {}} if like else {}))
+                                  **({"prefs": _comp.like_prefs()} if like else {}))
             # MooNxShaDoOW 16 Dec: 'let the team pick which fits the work' - every audition plays a DIFFERENT kit + 808
             # from the genre's pool, and the critic keeps the combination that sounds best for THIS beat
             var_i = var if i == 0 or lib is None else dict(lib.next_variant(g, pf_), genre=g)
@@ -423,7 +423,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                         lk_["pins"] = pins_
                     seed_ = random.randint(1, 2147483647)
                     S_ = _comp.compose(g, bpm_val, key_val, seed_, words, vb, float(dur), avail, follow=dict(follow, like=lk_),
-                                       hooks_pick=hooks_pick, prefs={})
+                                       hooks_pick=hooks_pick, prefs=_comp.like_prefs())
                     var_i = dict(lib.next_variant(g, pf_), genre=g) if how_ == "drums" and lib is not None else top_["var"]
                     next_.append([S_, seed_, var_i, None])
                 _play_takes(next_)
@@ -497,7 +497,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         except Exception:
             tone = None
         tag_note = ""
-        if _rp is not None:   # MooNxShaDoOW's producer tag ("shadow", dry): ends right as verse 1 drops in, the melody ducks under it
+        if _rp is not None and not (getattr(S, "prefs", None) or {}).get("no_tag"):   # MooNxShaDoOW's producer tag ("shadow", dry): ends right as verse 1 drops in, the melody ducks under it
             try:
                 tg_, tgn_ = _rp.load_tag(samples)
                 if tg_ is not None:

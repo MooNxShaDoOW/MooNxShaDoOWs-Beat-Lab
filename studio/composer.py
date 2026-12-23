@@ -1116,7 +1116,24 @@ def clean_settings(d) -> dict:
     return out
 
 
+WISHES = {}   # what THIS request leaves out or fixes in words ("no drums", "2 minutes") - set by the studio for one request (wishes.py)
+
+
+def like_prefs() -> dict:
+    """A beat like a song ignores the Mixer - but not what the same sentence says ("a beat like <link>, no drums")."""
+    return {k: WISHES[k] for k in ("mute", "no_tag") if WISHES.get(k)}
+
+
 def user_prefs(genre=None) -> dict:
+    """The settings for this beat: the saved Mixer, with this request's own words on top."""
+    pf = _saved_prefs(genre)
+    if WISHES:
+        import wishes as _w
+        pf = _w.onto(pf, WISHES)
+    return pf
+
+
+def _saved_prefs(genre=None) -> dict:
     """The user's own settings for this genre ('all' first, the genre's own on top). {} = the studio's defaults."""
     try:
         with open(prefs_file(), encoding="utf-8") as fh:
@@ -1206,6 +1223,9 @@ def user_choices(S) -> dict:
     if F.get("melody") == "sparse" or F.get("drums") == "strict" or any(p in muted for p in melodic + ["kick", "snare", "hats"]) \
             or any(db[p] <= -3 for p in melodic):
         add("energy", "sparser / quieter parts")
+    calm_ = [m_ for m_ in getattr(S, "moods", None) or [] if m_ in ("chill", "smooth", "dreamy", "ambient", "sad", "emotional")]
+    if calm_:                                                                 # 23 Dec: a chill beat was marked down for not being exciting
+        add("energy", f"a {calm_[0]} beat")
     if F.get("swing") in ("light", "heavy") or F.get("drums") == "wild" or F.get("skips") == "on" or any(p in muted for p in ("kick", "snare", "hats")):
         add("groove", "swing / drum feel")
         add("loose", "swing / drum feel")
@@ -1681,7 +1701,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 19):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 20):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2192,6 +2212,24 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         S.hook_motif = make_motif(rng, steps, dens, 0.6 if g == "drill" else 0.4, dense=True, n_notes=rng.randint(*mn["hook"]) if mn else None)
         S.verse_motif = make_motif(rng, steps, dens * 0.55, 0.3, n_notes=rng.randint(*mn["verse"]) if mn else None)
         S.counter_motif = make_motif(rng, steps, 0.25, 0.2)
+    tune_ = None
+    if variety >= 20 and not plan:                                            # 23 Dec: a TUNE (melodist.py): four lines that belong together,
+        import melodist as ML                                                 # the same tune over the chords - was one random bar, copied
+        vw_, va_, vb_ = _voice_window(F_, seed)
+        va16_ = 0 if vw_ == "off" else int(math.ceil(va_ * 32 - 0.01))        # felt sixteenths in a phrase of two felt bars
+        span_ = 16 if vw_ == "off" else max(6, int(vb_ * 32 + 0.01) - va16_)
+        nn_ = mn["hook"] if mn else (max(2, int(4 * dens + 2)), max(3, int(7 * dens + 2)))
+        if span_ < 12:
+            nn_ = (max(2, nn_[0] - 1), max(2, nn_[1] - 2))
+        tune_ = ML.write(g, (seed or 0) * 10 + int(alt or 0), nn_, span_, minor,
+                         [(r_.get("design") or {}).get("tune") for r_ in recent_])
+        S.tune, S.design["tune"] = tune_, ML.signature(tune_)
+        S.hook_motif = [(o_ * pf, d_ * pf, n_) for o_, d_, n_ in tune_["parts"][0]]
+        lines_ = {"hook": tune_["parts"], "verse": ML.verse(tune_)}
+        S.verse_motif = [(o_ * pf, d_ * pf, n_) for o_, d_, n_ in lines_["verse"][0]]
+        raw_ = [tonic + scale[n_[2] % 7] + 12 * (n_[2] // 7) for p_ in tune_["parts"] for n_ in p_]
+        lo_t, hi_t = P["lead_reg"]                                            # the whole tune in one place: its shape is the tune
+        up_ = min(range(-4, 12), key=lambda k_: (sum(not lo_t <= x_ + 12 * k_ <= hi_t for x_ in raw_), abs(sum(raw_) / len(raw_) + 12 * k_ - (lo_t + hi_t) / 2 + 2))) * 12
     S.notes = {k: [] for k in ("chords", "lead", "counter", "pad", "double", "arp", "bass")}
     S.drums = []
     S.checks = []
@@ -2363,8 +2401,47 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                             m_ = min((pc_ + 12 * o_ for o_ in range(3, 9)), key=lambda z: abs(z - mid_))
                             S.notes["lead"].append((t0 + (st_ - pos_) * step_s + swing(st_ - pos_), m_,
                                                     max(step_s, du_ * step_s * 0.92), v_ * rng.uniform(0.9, 1.05)))
+            # ---- the tune (variety 20): one line per phrase, where the voice leaves room
+            if tune_ and in_sec % pf == 0:
+                fb_ = in_sec // pf
+                own_ = kind in ("intro", "outro", "bridge") and span_ <= 16   # nobody sings here: the lines follow each other
+                each_ = 1 if own_ and kind != "bridge" or vw_ == "off" else 2
+                if fb_ % each_ == 0:
+                    ln_ = (fb_ // each_) % 4
+                    if kind == "outro" and in_sec + 2 * pf * each_ > nb:
+                        ln_ = 3                                               # the last words: home
+                    src_ = lines_["verse" if kind == "verse" and n_hooks_ else "hook"][ln_]
+                    if kind == "bridge":
+                        src_ = lines_["verse"][(ln_ + 2) % 4]
+                    vel = {"hook": 0.64, "intro": 0.56, "outro": 0.54, "bridge": 0.5, "verse": 0.55}[kind]
+                    off_ = 0 if own_ else va16_
+                    for i_, (o_, d_, n__) in enumerate(src_):
+                        st = (off_ + o_) * pf
+                        if st >= (nb - in_sec) * 16:
+                            break
+                        cd, csc = S.chords[min(b + st // 16, S.n_bars - 1)]
+                        cp_, _ = chord_notes(csc, tonic, cd, ext_)
+                        n_ = tonic + csc[n__ % 7] + 12 * (n__ // 7) + up_
+                        long_ = d_ >= 3 or o_ % 4 == 0
+                        rub_ = any((n_ - q) % 12 in (1, 11) for q in cp_) and n_ % 12 not in cp_
+                        if long_ and (rub_ or (d_ >= 6 and n_ % 12 not in cp_)):   # only what would rub, or a long goodbye off the chord
+                            n_ = min((n_ + x_ for x_ in (1, -1, 2, -2, 3, -3) if (n_ + x_) % 12 in cp_), key=lambda z: abs(z - n_), default=n_)
+                        t_n, len_n = t0 + st * step_s + swing(st % 16), max(step_s, d_ * pf * step_s * 0.96)
+                        if L["lead"]:
+                            ac_ = 1.06 if i_ == 0 or n__ == max(x_[2] for x_ in src_) else 0.96   # the first word and the high point are said, the rest follows
+                            S.notes["lead"].append((t_n, n_, len_n, vel * ac_ * rng.uniform(0.95, 1.03)))
+                        if L["counter"] and S.inst["counter"] and (d_ >= 2 or not L["lead"]):   # the second voice: a third under it
+                            lo_c, hi_c = P["chord_reg"][0] + 7, P["chord_reg"][1] + 7
+                            h_ = tonic + csc[(n__ - 2) % 7] + 12 * ((n__ - 2) // 7) + up_
+                            if h_ % 12 not in cp_:
+                                h_ = min((h_ + x_ for x_ in (-1, 1, -2, 2) if (h_ + x_) % 12 in cp_), key=lambda z: abs(z - h_), default=h_)
+                            while h_ > hi_c:
+                                h_ -= 12
+                            while h_ < lo_c:
+                                h_ += 12
+                            S.notes["counter"].append((t_n, h_, len_n, 0.42))
             # ---- melody (one motif per felt bar)
-            if b % pf == 0 and not song_mel_:
+            if b % pf == 0 and not song_mel_ and not tune_:
                 motif, vel = None, 0.7
                 if kind == "hook" or kind == "intro" or (kind == "outro" and in_sec < nb - pf):
                     motif, vel = S.hook_motif, (0.64 if kind == "hook" else 0.56)
@@ -2553,6 +2630,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             S.intro_way = GV.intro(S, S.design["groove"]["intro"])
         if variety >= 18:
             tidy_notes(S)
+        if tune_:
+            S.tune_moved = _no_rub(S)
         same_hooks(S)
     S.checks = producer_review(S)
     if getattr(S, "human", False):                                            # the Session Player's notes for the team report
@@ -2666,6 +2745,9 @@ def session_player_note(S) -> str:
         if bd_["phrases"]:
             bits.append(f"{bd_['phrases']} phrases shaped, each return played differently")
         bits.append(f"held chords breathed {bd_['breaths']} times" if bd_["breaths"] else "")
+    if getattr(S, "tune", None):
+        import melodist as ML
+        bits.append(ML.say(S.tune))
     if getattr(S, "voice", None):
         bits.append(f"room for a voice: {VOICE_WINDOWS.get(S.voice['way'], 'the melody stays out')}")
     if getattr(S, "hooks_same", 0) and getattr(S, "voice", None):
@@ -2894,24 +2976,50 @@ VOICE_WINDOWS = {"off": "none, as you set it - the melody plays all the way",
                  "last": "the melody only plays the end of every phrase"}
 
 
+def _no_rub(S):
+    """The tune against the chord that really sounds (its voicing, not its name): a held melody note a semitone from a chord note moves to
+    the nearest one. Quick passing notes stay - they are what makes a line a line."""
+    ch = [x for k in ("chords", "pad") for x in S.notes.get(k) or []]
+    n = 0
+    for p in ("lead", "counter"):
+        out = []
+        for x in S.notes.get(p) or []:
+            pcs = {y[1] % 12 for y in ch if y[0] <= x[0] + 0.03 < y[0] + y[2]}
+            if pcs and x[2] > 0.3 * S.bar_s / 4 and x[1] % 12 not in pcs and any((x[1] - q) % 12 in (1, 11) for q in pcs):
+                m = min((x[1] + k for k in (-1, 1, -2, 2, -3, 3) if (x[1] + k) % 12 in pcs), key=lambda z: abs(z - x[1]), default=x[1])
+                n += m != x[1]
+                x = (x[0], m) + tuple(x[2:])
+            out.append(x)
+        if S.notes.get(p):
+            S.notes[p] = out
+    return n
+
+
+def _voice_window(F, seed):
+    """Where in every phrase (two felt bars) the melody plays; the rest belongs to the singer. -> (way, from, to)"""
+    F = F or {}
+    want = F.get("voice") or {"busy": "less", "sparse": "more"}.get(F.get("melody"), "normal")   # his Mixer: Room for a voice (or how busy the melody is)
+    r = random.Random(f"{seed or 1}:voice")
+    way = r.choice(("answer", "answer", "call", "last"))
+    if want == "off":
+        return "off", 0.0, 1.0
+    if want == "less":
+        return (way,) + {"answer": (0.3, 1.0), "call": (0.0, 0.7), "last": (0.4, 1.0)}[way]
+    if want == "more":
+        return (way,) + {"answer": (0.66, 1.0), "call": (0.0, 0.34), "last": (0.75, 1.0)}[way]
+    return (way,) + {"answer": (0.5, 1.0), "call": (0.0, 0.5), "last": (0.62, 1.0)}[way]
+
+
 def voice_room(S, seed):
     """23 Dec (variety 16, MooNxShaDoOW: "leave space for a person's voice that's the point of them"): measured on his 11 new beats the lead
     played through 67-100% of every hook, right where a voice sits. A hook is now carried by the chords, the bass and the drums; its melody
     leaves at least half of every phrase to the singer - the same half all the way through the beat, so there is a place to write to. The
     counter-melody never fills that place either; in the verses the second voice steps out of it too."""
-    F = getattr(S, "feel", None) or {}
-    want = F.get("voice") or {"busy": "less", "sparse": "more"}.get(F.get("melody"), "normal")   # his Mixer: Room for a voice (or how busy the melody is)
-    r = random.Random(f"{seed or 1}:voice")
     pf = max(1, int(round(S.bpm / S.felt)))
-    way = r.choice(("answer", "answer", "call", "last"))
-    a, b = {"answer": (0.5, 1.0), "call": (0.0, 0.5), "last": (0.62, 1.0)}[way]
-    if want == "off":                                                         # an instrumental: the melody plays all the way
+    way, a, b = _voice_window(getattr(S, "feel", None), seed)
+    if way == "off":                                                          # an instrumental: the melody plays all the way
         S.voice = {"way": "off", "out": 0}
         return
-    if want == "less":
-        a, b = {"answer": (0.3, 1.0), "call": (0.0, 0.7), "last": (0.4, 1.0)}[way]
-    elif want == "more":
-        a, b = {"answer": (0.66, 1.0), "call": (0.0, 0.34), "last": (0.75, 1.0)}[way]
     ph = 2 * pf * S.bar_s                                                     # a phrase = the two bars a rapper counts
     out = 0
     for name, b0, nb in S.sections:

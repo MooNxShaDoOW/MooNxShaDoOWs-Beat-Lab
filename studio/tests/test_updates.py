@@ -120,8 +120,10 @@ class LikeASongIgnoresMixer(unittest.TestCase):
     """22 Dec: a beat like a song is made with the genre's defaults - the song decides, not his Mixer."""
     def test_like_passes_empty_prefs(self):
         src = open(os.path.join(os.path.dirname(HERE), "studio_parts", "07_beats.py"), encoding="utf-8").read()
-        self.assertIn('pf_ = {} if like else _comp.user_prefs(g)', src)
-        self.assertIn('**({"prefs": {}} if like else {})', src)
+        self.assertIn('pf_ = _comp.like_prefs() if like else _comp.user_prefs(g)', src)
+        import composer as C_
+        self.assertEqual(C_.like_prefs(), {})                                 # nothing of the Mixer - only what the sentence itself leaves out
+        self.assertIn('**({"prefs": _comp.like_prefs()} if like else {})', src)
         self.assertIn("like=like_", src)
 
 

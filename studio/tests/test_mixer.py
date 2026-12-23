@@ -208,6 +208,19 @@ class Settings(unittest.TestCase):
             S.edit_beat = real
         self.assertEqual(seen, {"b": "X.mp3", "c": {"volume": {"lead": 2}}})
 
+    def test_no_part_name_stops_a_mixer_change(self):   # 23 Dec: "mute arp" came back as "'arp' is not in your studio's instruments"
+        S = _setup.studio()
+        real, real_x = S.edit_beat, S.pro_export
+        S.edit_beat = lambda b, c: "SUCCESS edited"
+        S.pro_export = lambda b, w=None: "SUCCESS exported"
+        try:
+            for p in ("chords", "lead", "counter", "pad", "double", "arp", "bass", "kick", "snare", "hats", "perc", "crash", "oud", "sitar"):
+                self.assertIn("SUCCESS", S._studio_sync("mixer edit " + json.dumps(
+                    {"beat": "Techno_Oud.mp3", "changes": {"mute": [p]}, "label": f"Techno_Oud - mute {p}"})), p)
+            self.assertIn("SUCCESS", S._studio_sync("pro export " + json.dumps({"beat": "Oud_Arp.mp3", "what": ["midi"]})))
+        finally:
+            S.edit_beat, S.pro_export = real, real_x
+
 
 if __name__ == "__main__":
     unittest.main()

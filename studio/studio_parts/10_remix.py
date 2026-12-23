@@ -958,9 +958,12 @@ def revise_track(file: str = "latest", request: str = "", track: str = "", chang
     pocket, bigger, punch = A.get("pocket", 0), A.get("hooks", 0), A.get("punch", 0)
     if punch:
         done.append(f"{how(punch)}punchier drums (slow-attack compression lets every hit through + {1.5 * punch:.1f} dB snap at 4 kHz)")
-    target = (-11.0 + {0.5: 0.5, 1.0: 1.0, 2.0: 2.0}[A["louder"]] if "louder" in A else
-              -11.0 - {0.5: 0.75, 1.0: 1.5, 2.0: 3.0}[A["quieter"]] if "quieter" in A else -11.0)
-    if target != -11.0:
+    # 23 Dec: the level stays the beat's own. It was a fixed -11 LUFS from the older masters, so "darker" made a -14 beat 3 dB louder
+    base_ = _tc.measure_master(src, FFMPEG).get("lufs")
+    base_ = -14.0 if base_ is None or not -30 < base_ < -5 else float(base_)
+    target = (min(-9.0, base_ + {0.5: 0.5, 1.0: 1.0, 2.0: 2.0}[A["louder"]]) if "louder" in A else
+              base_ - {0.5: 0.75, 1.0: 1.5, 2.0: 3.0}[A["quieter"]] if "quieter" in A else base_)
+    if target != base_:
         done.append(f"level {target:.1f} LUFS")
     wide = A.get("wide", 0)
     if wide:
@@ -1003,7 +1006,7 @@ def revise_track(file: str = "latest", request: str = "", track: str = "", chang
         lu = _tc.measure_master(mid_wav, FFMPEG).get("lufs")
         gain = max(-10.0, min(10.0, target - lu)) if lu is not None else 0.0
         subprocess.run([FFMPEG, "-y", "-v", "error", "-i", mid_wav, "-af",
-                        f"volume={gain:.2f}dB,alimiter=limit=0.89:level=false:attack=3:release=60", *MP3_ARGS, out],
+                        f"volume={gain:.2f}dB,alimiter=limit=0.79:level=false:attack=3:release=60", *MP3_ARGS, out],
                        check=True, capture_output=True)
         _safe_level(out)
     finally:
