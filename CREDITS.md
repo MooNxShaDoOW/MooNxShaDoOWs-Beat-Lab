@@ -11,7 +11,7 @@ under its own licence.
   solo double bass, brass incl. the harmon-muted trumpet, muted horn and tuba, woodwinds, the VS Upright No. 1 piano,
   orchestral percussion). CC0 1.0. versilian-studios.com, github.com/sgossner
 - **Karoryfer Samples**: Meatbass, Black And Green Guitars, Shinyguitar, Emilyguitar, Fashionbass,
-  Black And Blue Basses, Weresax, Bear Sax. CC0 1.0. karoryfer.com, sfzinstruments.github.io
+  Black And Blue Basses, Weresax, Bear Sax, Swirly Drums and Big Rusty Drums (crash cymbals and hats). CC0 1.0. karoryfer.com, sfzinstruments.github.io
 
 The synths, 808s and drum sounds marked "studio built" are the Beat Lab's own - including the instruments it models in
 code (nylon guitar, banjo, clavinet, koto, sitar, oud, qanun, balalaika, music box, celesta, toy piano, steel drum,

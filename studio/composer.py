@@ -1755,7 +1755,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 26, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 27, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2356,6 +2356,11 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                                            [(r_.get("design") or {}) for r_ in recent_])
         if D.get("crash_every_phrase") and G18["crash"] in ("hook", "none"):
             G18["crash"] = "half"
+        if variety >= 27:                                                      # 24 Dec ("what was that sound?"): one made-up crash on every section of every beat
+            rc_ = random.Random(f"{(seed or 0) * 10 + int(alt or 0)}:crash")    # -> recorded cymbals, a different one than last time, and only where a drummer would
+            G18["crash"] = rc_.choice(("starts", "starts", "half") if D.get("crash_every_phrase") else ("hook", "hook", "hook", "starts", "none", "none"))
+            last_ = [((r_.get("design") or {}).get("groove") or {}).get("crash_sound") for r_ in recent_[-2:]]
+            G18["crash_sound"] = rc_.choice([c_ for c_ in CRASHES if c_ not in last_])
         S.design["groove"] = {k_: (list(v_) if isinstance(v_, tuple) else v_) for k_, v_ in G18.items()}
 
     for si, (name, b0, nb) in enumerate(S.sections):
@@ -2603,8 +2608,11 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                 if G18:
                     cr_ = G18["crash"]
                     if cr_ != "none" and phrase_pos == 0 and L["drums"] == 2 and (in_sec == 0 and kind == "hook" or kind in ("hook", "verse") and
-                                                                                  (cr_ == "phrases" or cr_ == "half" and phrase % 2 == 0)):
-                        S.drums.append((t0, "crash", (0.4 if g in SMOOTH_GENRES else 0.7) if in_sec == 0 and kind == "hook" else 0.45))
+                                                                                  (cr_ == "phrases" or cr_ == "half" and phrase % 2 == 0 or cr_ == "starts" and in_sec == 0)):
+                        if G18.get("crash_sound"):                              # variety 27: soft under the melody, softer still at a verse
+                            S.drums.append((t0, "crash", (0.38 if g in SMOOTH_GENRES else 0.55) if in_sec == 0 and kind == "hook" else 0.32))
+                        else:
+                            S.drums.append((t0, "crash", (0.4 if g in SMOOTH_GENRES else 0.7) if in_sec == 0 and kind == "hook" else 0.45))
                 elif in_sec == 0 and kind == "hook":
                     S.drums.append((t0, "crash", 0.45 if g in SMOOTH_GENRES else 0.8))   # smooth genres: a soft crash
                 elif D.get("crash_every_phrase") and phrase_pos == 0 and kind in ("hook", "verse") and L["drums"] == 2:
@@ -3861,7 +3869,11 @@ def drum_moves(S, rng, freedom):
             S.drums = [d for d in S.drums if not (last <= d[0] < e)]
             S.notes["bass"] = [(t, mi, (last - t) if t < last < t + d else d, v, None if t < last < t + d else sl)
                                for t, mi, d, v, sl in S.notes["bass"] if not (last <= t < e)]
-            S.drums.append((e, "crash", 0.7))
+            cg_ = (getattr(S, "design", None) or {}).get("groove") or {}
+            if cg_.get("crash_sound") is None:
+                S.drums.append((e, "crash", 0.7))
+            elif cg_.get("crash") != "none":                                   # variety 27
+                S.drums.append((e, "crash", 0.4))
             moves.append(f"beat-stop at {last:.0f}s")
         elif m == "stutter":                                                   # snare stutter rolling into the next phrase
             S.drums = [d for d in S.drums if not (last + beat / 2 <= d[0] < e and d[1] in ("snare", "clap"))]
@@ -4117,6 +4129,7 @@ def HAT_BOOST(S):
     return 1.0   # MooNxShaDoOW 17 Dec: the +3/+5 dB hat boost (made for the listening model) was the clicking he hated
 
 
+CRASHES = ("real_a", "real_b", "real_c", "real_d")   # recorded crash cymbals (Karoryfer Swirly Drums, CC0), one cymbal from soft and dark to big and deep
 GENRE_HAT = {"trap": 0.6, "r&b": 0.55, "plugg": 0.6, "drill": 0.7, "rage": 0.8, "phonk": 0.75, "g-funk": 0.7,
              "boom bap": 0.55, "lo-fi": 0.55, "hip hop": 0.65}   # MooNxShaDoOW 17 Dec: 'hats carry the whole beat' - they sit UNDER it   # (no boosts: MooNxShaDoOW 17 Dec - the hats were the clicking he heard in every genre)
 # each genre's OWN hat: (share of a recorded hat, which recorded hat, low-pass Hz, attack ms, closed-hat decay s).
@@ -5021,6 +5034,9 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             if p == "crash":
                 import os
                 cp = os.path.join(lib.built, "cymbals", f"crash_{kit}.wav")
+                cs_ = ((getattr(S, "design", None) or {}).get("groove") or {}).get("crash_sound")
+                if cs_ and os.path.exists(os.path.join(lib.built, "cymbals", f"crash_{cs_}.wav")):
+                    cp = os.path.join(lib.built, "cymbals", f"crash_{cs_}.wav")
                 parts[p] = lib._load(cp, SR) if os.path.exists(cp) else None
             else:
                 parts[p] = lib.drum(folder, kit, SR, suffix)
