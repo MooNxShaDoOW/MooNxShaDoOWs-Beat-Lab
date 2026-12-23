@@ -17,7 +17,7 @@ A beat that should follow a song is never swapped for a generic genre beat - if 
 ["make", "What it can make", `
 <table class="g-t">
 <tr><td><b>New beat</b></td><td>Up to 3 genres at once (one beat each), or up to 3 beats of one genre. Add a mood, up to 3 instruments,
-a tempo and key, "Hook early", "Best quality". 11 genres: drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop. Pick one genre and its styles appear under it: Jersey club, Detroit and Milwaukee (trap), Chicago, Jersey and jerk drill (drill), jerk (plugg), Memphis rap (phonk), modern West Coast (hip hop).</td></tr>
+a tempo and key, "Hook early", "Best quality". 11 genres: drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop. Pick one genre and its styles appear under it: Jersey club, Detroit, Milwaukee, crunk (trap) - UK, New York, Chicago, Jersey, jerk drill (drill) - drift, Brazilian, Memphis (phonk) - pluggnB, dark plugg, jerk (plugg) - jazz rap (boom bap) - jazzhop (lo-fi) - modern West Coast, New Orleans bounce (hip hop) - neo soul, trap soul, new jack swing (r&b) - synth-pop, dance pop (pop).</td></tr>
 <tr><td><b>Beat like a song</b></td><td>Paste a YouTube link: a NEW beat with the song's tempo, key and feel. Turn on <b>Follow it closely</b> and it also plays the song's chords and follows its layout (where the verses and hooks fall). Its melody is never copied. Your Mixer settings are left out - the song decides. If the link can't be used, nothing is made and the app asks for the song another way.</td></tr>
 <tr><td><b>Remix a song</b> <em class="b-exp">Experimental</em></td><td>The singer's vocal stays; the studio plays a new genre on the song's own tempo, chords and structure.
 Up to 3 genres in one go.</td></tr>

@@ -8,6 +8,8 @@ tempo, where kick and snare fall, how the hats move, the sounds, how much melody
   dna      changes to the parent's DNA     kick     16th steps of two bars (0-31), each possible line is one choice; None = the parent's grammar
   ways     how the hats move (grooves.WAYS), with weights      none = bars without hats
   expert   the team's ranges for it (team_room.EXPERT)         tone = how its instruments are coloured
+  low      the share of the sound under 120 Hz it aims at      kick_len = the longest its kick may ring (s): many kicks need a short one
+  bass     the bass sounds it is played on (else the genre's own choice); his words and his Mixer still win
   chords_how   how its chords are played (composer.CHORD_STYLES)
 Facts come from the sources; where only the video said it, the source is the video."""
 import re
@@ -22,7 +24,7 @@ STYLES = {
         dna=dict(bpm=(130, 142), snare={"bar1": [12, 36], "bar2": [12, 36]}, hat_rolls=None, crash_every_phrase=False, open_hat=True, motif_notes={"hook": (3, 6), "verse": (2, 3)},
                  bass={"mode": "808_kick", "slides_per_8_bars": 0, "slide_to": [12], "verse_short": 0.6},
                  lead_pref=["pluck", "synth_lead", "bell", "piano", "square_lead"], chords_pref=["synth_pad", "piano", "epiano", "analog_pad"], checks=["style_snares"]),
-        expert=dict(kicks=(3.5, 5.2), hats=(3, 8), bass=(1.5, 5.2)), chords_how=("stabs", "stabs", "pulse"), tone="open",
+        expert=dict(kicks=(3.5, 5.2), hats=(3, 8), bass=(1.5, 5.2)), chords_how=("stabs", "stabs", "pulse"), tone="open", low=.62, kick_len=.2,
         sources=["https://beatstorapon.com/blog/how-to-make-a-jersey-club-beat/", "https://www.native-instruments.com/blogs/blog/jersey-club", "https://orphiq.com/resources/what-is-jersey-club"]),
     "jersey drill": dict(
         parent="drill", words=r"jersey\s*drill|nj drill|new jersey drill",
@@ -30,7 +32,7 @@ STYLES = {
         kick=[JERSEY, tuple(x for x in JERSEY if x != 24)], ways=None,
         dna=dict(bpm=(140, 155), snare={"bar1": [12, 36], "bar2": [12, 36]}, pickups=None, checks=["style_snares", "slides_per_8"],
                  bass={"mode": "808_kick", "slides_per_8_bars": 2, "slide_to": [0, 7, 12], "verse_short": 0.7}),
-        expert=dict(kicks=(3.5, 5.2), bass=(1.5, 5.2)), tone="dark",
+        expert=dict(kicks=(3.5, 5.2), bass=(1.5, 5.2)), tone="dark", low=.62, kick_len=.2,
         sources=["https://blog.soundtrap.com/?p=1233", "https://beatstorapon.com/blog/how-to-make-a-jersey-club-beat/", VIDEO]),
     "detroit": dict(
         parent="trap", words=r"detroit|flint(?:\s*michigan)?",
@@ -49,7 +51,7 @@ STYLES = {
         dna=dict(bpm=(150, 170), snare={"bar1": [0, 12, 24, 36], "bar2": [0, 12, 24, 36]}, hat_rolls=None, crash_every_phrase=False, motif_notes={"hook": (3, 5), "verse": (2, 3)},
                  bass={"mode": "808_kick", "slides_per_8_bars": 1, "slide_to": [12, 7], "verse_short": 0.8},
                  lead_pref=["synth_lead", "piano", "square_lead", "bell"], chords_pref=["synth_pad", "piano", "dark_keys"], checks=["style_snares", "kick_808"]),
-        expert=dict(kicks=(2.6, 4.4), bass=(2, 4.4), hats=(3, 8)), chords_how=("stabs", "pulse", "held"), tone="open",
+        expert=dict(kicks=(2.6, 4.4), bass=(2, 4.4), hats=(3, 8)), chords_how=("stabs", "pulse", "held"), tone="open", low=.68, kick_len=.24,
         sources=["https://deepcutmagazine.com/milwaukee-lowend-scene-report/", "https://thesoundatlas.org/discover/lowend", "https://www.powmag.net/p/a-guide-to-the-best-of-2020s-milwaukee-rap"]),
     "chicago drill": dict(
         parent="drill", words=r"chicago(?:\s*drill)?|chi(?:raq|town)(?:\s*drill)?|chief keef|young chop",
@@ -93,11 +95,135 @@ STYLES = {
                  lead_pref=["pluck", "piano", "synth_lead", "bell"], chords_pref=["synth_pad", "piano", "strings_pizz", "analog_pad"], checks=["style_snares"]),
         expert=dict(hats=(2, 5), kicks=(1.8, 3.2), lead=(2, 5), space=(.25, .75)), chords_how=("stabs", "stabs", "held"), tone="open", bass808=True,
         sources=["https://www.melodigging.com/genre/ratchet-music", "https://en.wikipedia.org/wiki/Mustard_(music_producer)", VIDEO]),
+    # ---- 23 Dec pm, MooNxShaDoOW: "try to enrich genres with well known subgenres"
+    "crunk": dict(
+        parent="trap", words=r"crunk|lil jon",
+        say="Crunk: big short 808 claps, a stomping kick, a heavy bass and one short synth figure that keeps coming back - made for a crowd",
+        kick=[(0, 6, 10, 16, 22), (0, 6, 16, 20, 26), (0, 3, 10, 16, 26), (0, 10, 16, 19, 22)], ways={"eighths": 3, "quarters": 2, "offs": 1},
+        dna=dict(bpm=(140, 158), hat_rolls=None, crash_every_phrase=True, motif_notes={"hook": (4, 7), "verse": (2, 4)},
+                 bass={"mode": "808_kick", "slides_per_8_bars": 0, "slide_to": [12], "verse_short": 0.9},
+                 lead_pref=["synth_lead", "square_lead", "brass_stac", "bell"], chords_pref=["synth_pad", "strings", "dark_keys", "piano"], checks=["halftime_snare", "kick_808"]),
+        expert=dict(hats=(3, 8), kicks=(1.6, 3)), chords_how=("stabs", "held"), tone="open", low=.7, kick_len=.3,
+        sources=["https://www.melodigging.com/genre/crunk", "https://en.wikipedia.org/wiki/Crunk"]),
+    "uk drill": dict(
+        parent="drill", words=r"uk\s*drill|london\s*drill",
+        say="UK drill: 3+3+2 hats, the snare that lands late in bar two, sliding 808s, and a film-score mood - strings, choir and dark pads",
+        kick=None, ways=None,
+        dna=dict(bpm=(138, 145), bass={"mode": "808_line", "slides_per_8_bars": 3, "slide_to": [0, 7, 12], "verse_short": 0.6},
+                 lead_pref=["strings", "strings_pizz", "piano", "choir", "celesta"], chords_pref=["strings", "choir", "synth_pad", "dark_keys"], double_pref=["strings", "choir", "horn"]),
+        expert=dict(slides=(1, 4)), tone="dark",
+        sources=["https://orphiq.com/resources/drill-chords", "https://en.wikipedia.org/wiki/UK_drill", "https://audio.com/blog/how-to-make-a-drill-beat"]),
+    "ny drill": dict(
+        parent="drill", words=r"(?:ny|nyc|new york|brooklyn|bronx)\s*drill|pop smoke",
+        say="New York drill: faster and barer - a piano, bell or simple synth figure over few chords, while a hard sliding 808 carries the harmony",
+        kick=None, ways=None,
+        dna=dict(bpm=(141, 150), bass={"mode": "808_line", "slides_per_8_bars": 3, "slide_to": [0, 7, 12, -5], "verse_short": 0.8},
+                 lead_pref=["piano", "bell", "pluck", "synth_lead"], chords_pref=["piano", "dark_keys", "synth_pad", "strings"]),
+        expert=dict(slides=(1, 4), bass=(1.5, 3.4)), chords_how=("held", "stabs", "broken"), tone="soft",
+        sources=["https://orphiq.com/resources/drill-chords", "https://beatstorapon.com/blog/how-to-make-a-drill-beat-bpm-808s-drums/", "https://ampedstudio.com/what-is-drill-music/"]),
+    "drift phonk": dict(
+        parent="phonk", words=r"drift(?:\s*phonk)?",
+        say="Drift phonk: a hard kick on every beat, claps on 2 and 4, a pitched cowbell riff and a clipped 808 that never let go",
+        kick=[(0, 4, 8, 12, 16, 20, 24, 28), (0, 4, 8, 12, 16, 20, 24, 28, 30), (0, 4, 8, 12, 14, 16, 20, 24, 28), (0, 4, 8, 11, 16, 20, 24, 27)], ways={"offs": 4, "eighths": 2, "sixteenths": 1},
+        dna=dict(bpm=(140, 160), snare={"bar1": [12, 36], "bar2": [12, 36]}, checks=["style_snares", "cowbell_lead"],
+                 bass={"mode": "808_kick", "slides_per_8_bars": 1, "slide_to": [12, -5], "verse_short": 0.6, "distort": True}),
+        expert=dict(kicks=(2.6, 4.6), hats=(3, 9), bass=(1.6, 4.6)), chords_how=("held", "pulse"), tone="soft", low=.66, kick_len=.17,
+        sources=["https://melodics.com/blog/producers-guide-to-phonk-music", "https://www.melodigging.com/genre/drift-phonk", "https://beatstorapon.com/blog/how-to-make-a-phonk-beat/"]),
+    "brazilian phonk": dict(
+        parent="phonk", words=r"brazil(?:ian)?\s*(?:phonk|funk)|automotivo|phonk brasil\w*|funk brasil\w*|mandel[aã]o",
+        say="Brazilian phonk: the funk beat sets the pace - kicks on 1 and 3 with one just after and a pickup, claps on 2 and 4, a blown-out bass and a high synth stab",
+        kick=[(0, 8, 11, 14, 16, 24, 27, 30), (0, 8, 11, 16, 24, 27, 30), (0, 8, 11, 14, 16, 24, 27), (0, 8, 10, 14, 16, 24, 26, 30)], ways={"eighths": 4, "sixteenths": 1.5, "gallop": 1},
+        dna=dict(bpm=(130, 150), snare={"bar1": [12, 36], "bar2": [12, 36]}, hat_rolls=None, lead_force=None, lead_sig=None, motif_notes={"hook": (3, 6), "verse": (2, 3)},
+                 bass={"mode": "808_kick", "slides_per_8_bars": 0, "slide_to": [12], "verse_short": 0.7, "distort": True},
+                 lead_pref=["square_lead", "synth_lead", "cowbell808", "dist_lead", "pluck"], chords_pref=["synth_pad", "dark_keys", "choir"], checks=["style_snares", "kick_808"]),
+        expert=dict(kicks=(2.6, 4.2), lead=(2, 6), bass=(1.8, 4.2)), chords_how=("stabs", "stabs", "held"), tone="open", low=.66, kick_len=.18,
+        sources=["https://musicproductionwiki.com/articles/how-to-make-brazilian-funk", "https://splice.com/blog/brazilian-funk-vs-phonk/", "https://orphiq.com/resources/what-is-phonk-music"]),
+    "pluggnb": dict(
+        parent="plugg", words=r"plugg?\s*-?\s*n\s*-?\s*b|plugg?\s*(?:and|&)\s*b",
+        say="PluggnB: plugg's drums and 808 under smooth, jazzy R&B chords on a glassy electric piano",
+        kick=None, ways={"quarters": 3, "offs": 3, "eighths": 1.5},
+        dna=dict(bpm=(130, 150), chord_ext=9, motif_notes={"hook": (3, 6), "verse": (2, 4)},
+                 lead_pref=["epiano_bell", "bell", "pluck", "synth_lead"], chords_pref=["epiano", "epiano_soft", "fm_piano", "epiano_trem"], double_pref=["synth_pad", "analog_pad", "strings"]),
+        expert=dict(ext=(4, 5.5), hats=(2, 6)), chords_how=("held", "held", "broken"), tone="soft",
+        sources=["https://splice.com/blog/what-is-pluggnb/", "https://www.native-instruments.com/blogs/blog/pluggnb-music", "https://en.wikipedia.org/wiki/Plugg"]),
+    "dark plugg": dict(
+        parent="plugg", words=r"(?:dark|evil|dmv)\s*plugg?",
+        say="Dark plugg: plugg's bounce turned ominous - a low minor figure, hard 808s, few drums and a lot of empty space",
+        kick=None, ways={"quarters": 2, "offs": 3, "eighths": 1},
+        dna=dict(bpm=(132, 150), chord_ext=0, motif_notes={"hook": (3, 5), "verse": (2, 3)},
+                 lead_pref=["bell", "dark_keys", "square_lead", "music_box", "celesta"], chords_pref=["dark_keys", "synth_pad", "analog_pad", "choir"], double_pref=["strings", "choir", "analog_pad"]),
+        expert=dict(ext=(3, 4), hats=(2, 5.5)), chords_how=("held", "broken"), tone="dark",
+        sources=["https://en.wikipedia.org/wiki/Plugg", "https://www.reasonstudios.com/news/post/how-to-make-plugg-beats"]),
+    "jazz rap": dict(
+        parent="boom bap", words=r"jazz(?:y)?\s*(?:rap|hip\s*-?hop|boom\s*bap)",
+        say="Jazz rap: swung boom bap drums under an upright bass, Rhodes or piano with 7ths and 9ths, and short horn or vibraphone lines",
+        kick=None, ways={"eighths": 4, "lope": 2, "quarters": 1}, bass=("upright_bass",),
+        dna=dict(bpm=(80, 95), swing=0.2, chord_ext=9, lead_pref=["tenor_sax", "trumpet_muted", "vibraphone", "alto_sax", "guitar_hollow", "epiano"], chords_pref=["epiano", "piano", "wurli", "guitar_hollow"],
+                 double_pref=["horn", "strings", "vibraphone"]),
+        expert=dict(ext=(3.8, 5.4)), chords_how=("held", "broken", "stabs"), tone="warm",
+        sources=["https://www.melodigging.com/genre/jazz-boom-bap", "https://blog.native-instruments.com/how-to-make-a-jazz-rap-beat/"]),
+    "jazzhop": dict(
+        parent="lo-fi", words=r"jazz\s*-?\s*hop|jazzy?\s*lo\s*-?\s*fi|lo\s*-?\s*fi\s*jazz",
+        say="Jazzhop: loose drums that don't sound programmed, an upright bass, jazz piano or Rhodes, and small sax, trumpet or guitar answers",
+        kick=None, ways={"eighths": 3, "lope": 3, "quarters": 1}, bass=("upright_bass",),
+        dna=dict(bpm=(74, 92), swing=0.24, lead_pref=["tenor_sax", "trumpet_muted", "guitar_hollow", "vibraphone", "piano"], chords_pref=["epiano", "piano", "wurli", "epiano_trem"],
+                 double_pref=["strings", "analog_pad", "vibraphone"]),
+        expert=dict(), chords_how=("held", "broken"), tone="warm",
+        sources=["https://splice.com/blog/jazz-hop-history-ingredients-techniques", "https://www.melodigging.com/genre/jazz-beats"]),
+    "new orleans bounce": dict(
+        parent="hip hop", words=r"new\s*orleans(?:\s*bounce)?|nola(?:\s*bounce)?|bounce\s*(?:music|beat|rap)|twerk",
+        say="New Orleans bounce: a busy dancing kick, snappy claps around the beat, short bass notes and brass or synth stabs instead of a long melody",
+        kick=[(0, 3, 6, 10, 16, 19, 26), (0, 6, 7, 10, 16, 22, 26), (0, 3, 10, 14, 16, 19, 22, 26), (0, 6, 10, 11, 16, 22, 27)], ways={"eighths": 3, "sixteenths": 2, "offs": 1},
+        snares=[([12, 21, 36], [12, 27, 36]), ([12, 36, 42], [12, 27, 36]), ([12, 30, 36], [12, 21, 36, 42])],
+        dna=dict(bpm=(92, 105), snare={"bar1": [12, 21, 36], "bar2": [12, 27, 36]}, swing=0.0, chord_ext=0, motif_notes={"hook": (3, 6), "verse": (2, 3)},
+                 bass={"mode": "808_kick", "slides_per_8_bars": 0, "slide_to": [12], "verse_short": 0.55},
+                 lead_pref=["brass_stac", "synth_lead", "trumpet", "square_lead", "bell"], chords_pref=["synth_pad", "piano", "brass_stac", "organ"], checks=["style_snares"]),
+        expert=dict(kicks=(2.6, 4.4), hats=(3, 10), bass=(1.8, 4.4), lead=(2, 6)), chords_how=("stabs", "stabs", "pulse"), tone="open", bass808=True, low=.62, kick_len=.2,
+        sources=["https://www.melodigging.com/genre/bounce", "https://en.wikipedia.org/wiki/Bounce_music"]),
+    "neo soul": dict(
+        parent="r&b", words=r"neo\s*-?\s*soul",
+        say="Neo soul: a laid-back groove that sounds played, snare on 2 and 4, a melodic electric bass, Rhodes with 9ths and a clean guitar",
+        kick=None, ways={"eighths": 4, "lope": 1.5}, bass=("bass_guitar",),
+        dna=dict(bpm=(76, 95), swing=0.16, bass={"mode": "groove"}, lead_pref=["guitar_hollow", "epiano", "wurli", "tenor_sax"], chords_pref=["epiano", "wurli", "epiano_trem", "guitar_hollow"],
+                 double_pref=["strings", "organ_soft", "guitar_hollow"]),
+        expert=dict(hats=(4, 8), bass=(1.6, 4.5)), chords_how=("held", "broken"), tone="warm",
+        sources=["https://www.ujam.com/tutorials/how-to-make-neo-soul-drums/", "https://www.ujam.com/tutorials/the-ultimate-guide-to-neo-soul/", "https://www.reasonstudios.com/news/post/how-to-create-a-neo-soul-beat-in-reason-10"]),
+    "trap soul": dict(
+        parent="r&b", words=r"trap\s*-?\s*soul|trap\s*r\s*&\s*b|trap\s*rnb",
+        say="Trap soul: slow moody R&B over trap drums - quick soft hats with small rolls, a deep 808, filtered keys and pads",
+        kick=None, ways={"sixteenths": 3, "gallop": 2, "eighths": 1}, bass808=True,
+        dna=dict(bpm=(65, 75), swing=0.0, hat_rolls="phrase_end", bass={"mode": "808_kick", "slides_per_8_bars": 1, "slide_to": [12, 7], "verse_short": 1.0},
+                 lead_pref=["epiano", "piano", "guitar_hollow", "pluck", "bell"], chords_pref=["epiano", "synth_pad", "fm_piano", "analog_pad"], double_pref=["synth_pad", "strings", "analog_pad"]),
+        expert=dict(hats=(6, 14)), chords_how=("held",), tone="soft",
+        sources=["https://output.com/blog/rnb-type-beat"]),
+    "new jack swing": dict(
+        parent="r&b", words=r"new\s*jack(?:\s*swing)?|swingbeat|teddy riley",
+        say="New jack swing: hip hop drums on a triplet swing with a cracking snare on 2 and 4, synth bass, digital piano, organ and string hits",
+        kick=[(0, 6, 7, 10, 16, 23, 26), (0, 7, 10, 15, 16, 22, 26), (0, 3, 10, 15, 16, 23, 26, 31), (0, 6, 10, 15, 16, 19, 26)], ways={"sixteenths": 4, "gallop": 2, "lope": 1}, bass=("fm_bass", "moog_bass"),
+        dna=dict(bpm=(98, 112), swing=0.3, chord_ext=7, bass={"mode": "groove", "funky": True}, motif_notes={"hook": (4, 7), "verse": (2, 4)}, checks=["backbeat_2_4", "swing"],
+                 lead_pref=["synth_lead", "fm_piano", "organ", "epiano_bell"], chords_pref=["fm_piano", "organ", "epiano", "synth_pad"], double_pref=["strings", "synth_pad", "brass_stac"]),
+        expert=dict(hats=(6, 14), kicks=(2.2, 4.2), lead=(3, 7), bass=(2, 5), space=(.05, .6), ext=(3.4, 5)), chords_how=("stabs", "stabs", "held"), tone="open",
+        sources=["https://www.sweetwater.com/insync/?p=232776", "https://www.kvraudio.com/forum/viewtopic.php?p=5201960"]),
+    "synth-pop": dict(
+        parent="pop", words=r"synth\s*-?\s*(?:pop|wave)|electro\s*-?\s*pop|80s\s*pop",
+        say="Synth-pop: a kick on every beat, a big snare on 2 and 4, a pulsing synth bass, arpeggios and wide warm synths",
+        kick=[(0, 4, 8, 12, 16, 20, 24, 28), (0, 4, 8, 12, 16, 20, 24, 28, 30), (0, 8, 16, 24), (0, 8, 14, 16, 24, 30)], ways={"eighths": 3, "sixteenths": 2, "offs": 2}, bass=("moog_bass", "fm_bass"),
+        dna=dict(bpm=(100, 122), lead_pref=["synth_lead", "square_lead", "pluck", "bell"], chords_pref=["synth_pad", "analog_pad", "supersaw_pad", "epiano"], double_pref=["synth_pad", "strings", "analog_pad"],
+                 arp_pref=["pluck", "square_lead", "synth_lead"]),
+        expert=dict(hats=(4, 13), kicks=(1.8, 4.6)), chords_how=("held", "pulse", "pulse"), tone="open", kick_len=.2,
+        sources=["https://orphiq.com/resources/types-of-pop-music", "https://beatkey.pages.dev/how-to-make-synthwave-music"]),
+    "dance pop": dict(
+        parent="pop", words=r"dance\s*-?\s*pop|club\s*pop",
+        say="Dance pop: a club kick on every beat, claps on 2 and 4, open hats between the kicks, synth chords and a plucked hook",
+        kick=[(0, 4, 8, 12, 16, 20, 24, 28), (0, 4, 8, 12, 16, 20, 24, 28, 30), (0, 4, 8, 12, 14, 16, 20, 24, 28)], ways={"offs": 4, "eighths": 2, "sixteenths": 1},
+        dna=dict(bpm=(115, 130), lead_pref=["pluck", "synth_lead", "piano", "bell"], chords_pref=["synth_pad", "piano", "supersaw_pad", "pluck"], double_pref=["synth_pad", "strings", "supersaw_pad"], open_hat=True),
+        expert=dict(hats=(3, 11), kicks=(2.6, 4.6)), chords_how=("pulse", "held", "pulse"), tone="open", kick_len=.18,
+        sources=["https://orphiq.com/resources/types-of-pop-music", "https://beatkey.pages.dev/how-to-make-pop-music", "https://musicradar.com/tutorials/music-production-tutorials/how-to-write-a-dance-pop-hit"]),
 }
 # no style of their own yet: said, not hidden -> (its closest genre, what it's called)
 NEAREST = {r"griselda": ("boom bap", "Griselda"), r"grime": ("drill", "grime"), r"baton rouge": ("trap", "Baton Rouge"), r"florida": ("trap", "Florida"), r"\bglo\b|glo-?fi": ("trap", "glo"),
-           r"dmv|crank": ("trap", "DMV crank"), r"new orleans|bounce music|nola": ("trap", "New Orleans bounce"), r"sigilkore": ("rage", "sigilkore"), r"super\s*trap": ("trap", "supertrap"),
-           r"dallas": ("trap", "Dallas"), r"crunk": ("trap", "crunk"), r"neptunes": ("pop", "Neptunes"), r"50 cent|2000s": ("hip hop", "2000s hip hop"), r"new jazz": ("plugg", "new jazz"),
+           r"dmv|crank": ("trap", "DMV crank"), r"sigilkore": ("rage", "sigilkore"), r"super\s*trap": ("trap", "supertrap"),
+           r"dallas": ("trap", "Dallas"), r"neptunes": ("pop", "Neptunes"), r"50 cent|2000s": ("hip hop", "2000s hip hop"), r"new jazz": ("plugg", "new jazz"),
            r"latin trap": ("trap", "Latin trap"), r"cloud rap": ("plugg", "cloud rap"), r"philly": ("drill", "Philly drill"), r"sexy drill": ("drill", "sexy drill")}
 
 
@@ -156,3 +282,9 @@ def groove(G, style, seed, simpler=None):
         if not st["dna"].get("hat_rolls"):
             G["rolls"] = []
     return G
+
+
+def low(style) -> float:
+    """How much of the sound may sit under 120 Hz when the style has its own answer (0 = the genre's references decide). Five kicks in a bar are low end
+    themselves: aimed at trap's 74%, Jersey club ended at 76-85% and one beat drowned (23 Dec)."""
+    return float((STYLES.get(style or "") or {}).get("low") or 0)

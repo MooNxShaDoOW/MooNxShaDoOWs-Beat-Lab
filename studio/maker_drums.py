@@ -66,8 +66,8 @@ FOR = {
     "r&b":       (("round", "soft", "deep", "eight"), ("soft", "dry", "tight"), ("snap", "wide", "eight")),
     "pop":       (("clean", "punch", "tight", "round"), ("bright", "crack", "fat"), ("wide", "crowd", "tight")),
     # the styles (styles.py)
-    "jersey club":  (("eight", "clip", "boom", "punch"), ("tight", "high"), ("tight", "snap", "eight")),
-    "jersey drill": (("clip", "boom", "knock"), ("tight", "crack"), ("tight", "eight")),
+    "jersey club":  (("eight", "clip", "clean", "punch"), ("tight", "high"), ("tight", "snap", "eight")),
+    "jersey drill": (("clip", "punch", "knock"), ("tight", "crack"), ("tight", "eight")),
     "detroit":      (("tight", "knock", "clean"), ("high", "tight", "dry"), ("snap", "tight")),
     "milwaukee":    (("boom", "eight", "clip"), ("tight", "high"), ("crowd", "tight", "eight")),
     "chicago drill": (("punch", "boom", "deep"), ("crack", "noise", "fat"), ("wide", "eight")),
@@ -75,6 +75,21 @@ FOR = {
     "jerk drill":   (("tight", "knock", "clip"), ("high", "tight", "dry"), ("snap", "tight")),
     "memphis rap":  (("eight", "box", "boom"), ("noise", "fat", "tight"), ("eight", "dusty")),
     "modern west coast": (("eight", "deep", "punch"), ("tight", "dry"), ("crowd", "snap", "eight")),
+    "crunk":        (("eight", "boom", "punch"), ("tight", "fat", "noise"), ("eight", "crowd", "snap")),
+    "uk drill":     (("tight", "knock", "deep", "punch"), ("dry", "crack", "tight"), ("snap", "tight")),
+    "ny drill":     (("punch", "clip", "tight", "knock"), ("tight", "crack", "high"), ("tight", "eight")),
+    "drift phonk":  (("clip", "punch", "box"), ("noise", "crack", "tight"), ("eight", "crowd", "tight")),
+    "brazilian phonk": (("clip", "knock", "box"), ("tight", "high", "noise"), ("snap", "tight", "crowd")),
+    "pluggnb":      (("round", "eight", "deep"), ("tight", "dry", "soft"), ("snap", "eight")),
+    "dark plugg":   (("deep", "tight", "clip", "eight"), ("tight", "high", "noise"), ("snap", "tight")),
+    "jazz rap":     (("dusty", "thump", "soft"), ("dusty", "dry", "soft"), ("dusty", "snap")),
+    "jazzhop":      (("soft", "dusty", "thump"), ("soft", "dry", "dusty"), ("dusty", "snap")),
+    "new orleans bounce": (("punch", "eight", "knock", "clip"), ("tight", "crack", "high"), ("snap", "crowd", "eight")),
+    "neo soul":     (("round", "soft", "thump"), ("dry", "soft", "dusty"), ("snap", "dusty")),
+    "trap soul":    (("deep", "round", "tight"), ("tight", "dry", "soft"), ("snap", "wide", "eight")),
+    "new jack swing": (("punch", "knock", "clean"), ("crack", "fat", "bright"), ("wide", "crowd", "tight")),
+    "synth-pop":    (("punch", "clean", "tight"), ("fat", "bright", "noise"), ("wide", "crowd")),
+    "dance pop":    (("clean", "punch", "tight"), ("bright", "crack"), ("wide", "tight", "crowd")),
 }
 #  the open hat: how long it rings (s) and how bright it is (Hz) - always soft on top
 OPEN = {"trap": ((.07, .20), (5200, 8500)), "drill": ((.06, .16), (4800, 7500)), "phonk": ((.12, .30), (4500, 7500)), "rage": ((.08, .20), (5500, 9000)), "plugg": ((.06, .18), (5000, 8000)),
@@ -102,6 +117,9 @@ def design(genre, seed, tonic=0, last=(), style="") -> dict:
         d["rec"] = min(.85, d["rec"])
         d["name"], d["seed"] = name, r.randint(1, 10 ** 6)
         out[part] = d
+    if style:                                                                 # a line of many kicks needs a short one: a half-second boom five times a bar was mud (23 Dec)
+        import styles
+        out["kick"]["len"] = min(out["kick"]["len"], (styles.STYLES.get(style) or {}).get("kick_len") or 9)
     ln, lp = OPEN.get(style) or OPEN.get(genre) or OPEN["hip hop"]
     out["ohat"] = {"len": round(r.uniform(*ln), 3), "lp": round(r.uniform(*lp)), "pitch": round(r.uniform(-3, 2), 2), "att": round(r.uniform(.5, 3), 2)}
     return out

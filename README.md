@@ -38,8 +38,13 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
 
 ## Coming in the next version
 
-- **Styles inside the genres**: Jersey club, Jersey drill, Detroit, Chicago drill, jerk, jerk drill, Memphis rap, Milwaukee and modern
-  West Coast, each with its own tempo, drum patterns and sounds. Pick a genre in Create and its styles appear under it.
+- **24 styles inside the genres**, each with its own tempo, drum patterns, bass and sounds. Pick a genre in Create and its styles appear under it:
+  - trap: Jersey club, Detroit, Milwaukee, crunk
+  - drill: UK, New York, Chicago, Jersey, jerk
+  - phonk: drift, Brazilian, Memphis rap
+  - plugg: pluggnB, dark plugg, jerk
+  - boom bap: jazz rap; lo-fi: jazzhop; hip hop: modern West Coast, New Orleans bounce
+  - r&b: neo soul, trap soul, new jack swing; pop: synth-pop, dance pop
 - **Drums built for every beat**: the kick, snare, clap and open hat are made for the genre or style (the kick tuned to the beat's key),
   with the kit's own recordings inside them. The kick, snare and hi-hat patterns are new in every beat; the backbeat stays.
 - **A real tune**: four lines that belong together - an idea, its answer, one high point, an ending that comes home - instead of one

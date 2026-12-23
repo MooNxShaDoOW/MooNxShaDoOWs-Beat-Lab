@@ -2135,6 +2135,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     wb_ = W_.get("bass") or {}
     if style and STY.STYLES[style].get("bass808") and not named_b:
         S.inst["bass"] = "808"
+    elif style and STY.STYLES[style].get("bass") and not named_b:             # jazz rap stands on an upright, neo soul on a bass guitar ...
+        b_ = [x for x in STY.STYLES[style]["bass"] if x in avail]
+        S.inst["bass"] = random.Random(f"{seed or 1}:style-bass").choice(b_) if b_ else S.inst["bass"]
     if wb_:                                                                   # his bass: 808 / bass guitar / upright / ...
         ob_ = [x for x in dict.fromkeys([S.inst["bass"]] + list(BASS_SOUNDS) + list(wb_))
                if (x == "808" or x in avail) and _wnum(wb_.get(x, 1 if x == S.inst["bass"] else 0)) > 0]
@@ -4277,6 +4280,10 @@ def aim_at_refs(S, drums, bass, melody):
     T = song_ or ref_targets(S.genre)
     if not T or getattr(S, "remix", False):
         return drums, bass, melody, ""
+    if (getattr(S, "design", None) or {}).get("style") and not song_:         # a style with many kicks leaves less low end to the 808 (styles.py)
+        import styles as STY
+        lo_s = STY.low(S.design["style"])
+        T = dict(T, bass=lo_s) if lo_s and "bass" in T else T
     before = _mix_read(drums, bass, melody)
     F_ = getattr(S, "feel", None) or {}                                       # what he chose himself isn't 'aimed' back
     # 1) punch: denser drums where the references are denser (a softer clip of the kit's peaks, never below 4.5 dB)

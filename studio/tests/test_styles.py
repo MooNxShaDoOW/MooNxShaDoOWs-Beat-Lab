@@ -40,7 +40,8 @@ class Styles(unittest.TestCase):
 
     def test_names(self):
         for t, want in (("jerk drill beat", "jerk drill"), ("jersey drill", "jersey drill"), ("detroit trap beat", "detroit"), ("a hoodtrap beat", "jerk"), ("make a mustard type beat", "modern west coast"),
-                        ("west coast beat", ""), ("uk drill beat", ""), ("a beat like https://youtu.be/detroit1234", ""), ("a jerky rhythm", ""), ("make a trap beat", "")):
+                        ("west coast beat", ""), ("uk drill beat", "uk drill"), ("a brooklyn drill beat", "ny drill"), ("plugg n b", "pluggnb"), ("dark plugg", "dark plugg"), ("automotivo", "brazilian phonk"),
+                        ("jazzy lofi beat", "jazzhop"), ("jazzy hip hop beat", "jazz rap"), ("nola bounce", "new orleans bounce"), ("synthwave beat", "synth-pop"), ("a bouncy trap beat", ""), ("a dark drill beat", ""), ("a beat like https://youtu.be/detroit1234", ""), ("a jerky rhythm", ""), ("make a trap beat", "")):
             self.assertEqual(ST.find(t), want, t)
 
     def test_a_style_plays_its_own_way(self):
@@ -54,6 +55,20 @@ class Styles(unittest.TestCase):
             self.assertTrue(122 <= S.bpm <= 140)
             self.assertEqual(S.dna["snare"], {"bar1": [24], "bar2": [24]})
             self.assertTrue(176 <= beat("trap", i, style="detroit").bpm <= 200)
+
+    def test_many_kicks_stay_clean(self):
+        """23 Dec: a half-second kick five times a bar, over an 808 aimed at trap's 74%, drowned a Jersey club beat."""
+        for n, s_ in ST.STYLES.items():
+            busy = s_.get("kick") and min(map(len, s_["kick"])) >= 7
+            if busy and s_["parent"] in ("trap", "drill", "phonk"):
+                self.assertTrue(0 < ST.low(n) <= .7 and s_["kick_len"] <= .25, n)
+            if s_.get("kick_len"):
+                self.assertTrue(all(M.design(s_["parent"], i, 5, (), n)["kick"]["len"] <= s_["kick_len"] for i in range(12)), n)
+
+    def test_the_bass_of_a_style(self):
+        self.assertEqual(beat("boom bap", 4, style="jazz rap").inst["bass"], "upright_bass")
+        self.assertIn(beat("r&b", 4, style="new jack swing").inst["bass"], ("fm_bass", "moog_bass"))
+        self.assertEqual(beat("r&b", 4, style="trap soul").inst["bass"], "808")
 
     def test_another_genre_or_an_old_beat_is_not_touched(self):
         self.assertEqual(beat("lo-fi", 3, style="detroit").design.get("style"), "")
