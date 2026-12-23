@@ -52,6 +52,8 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
 - **Played like people play**: the band drifts together instead of every part slipping at random, the kick has weight, soft hits are duller
   hits, the bass and the hat hand turn the ends of phrases around, chords change their voicing, the sound opens toward the hook. Trap, drill
   and dance music stay tight; lo-fi, boom bap and neo soul lean back. Mixer -> Human feel (tight / natural / loose) sets how much.
+- **Drums that make sense**: the kick plays a line of four bars (said, answered, said, turned) with as many hits as the genre needs - verses used to be
+  down to one lonely kick a bar. Bass and kick land together, no drummer needs a third hand, and every section ends with a turn.
 - **Long songs keep moving**: five minutes no longer end in one endless verse or outro.
 - **"No drums", "no hooks", "no piano", "no tag", "2 minutes long"** are followed when an AI assistant or you write them in a request.
 - **Fairer scores**: closer to how people rated the beats; a calm genre is no longer marked down for being calm.

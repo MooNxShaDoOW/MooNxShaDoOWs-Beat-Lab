@@ -57,6 +57,197 @@ def _kick(r, g, snare):
     return tuple(sorted(k))
 
 
+# ---- variety 24 (23 Dec, MooNxShaDoOW: "drums must be played logically like humans would ... a well structured rhythm according to genre and subgenre").
+# Measured on all 35 genres and styles: in 35-50% of the verse bars of trap, drill, boom bap, lo-fi and r&b the kick played ONCE or not at all (1.6-1.7 hits a bar).
+# Producers' guides give 2-4 kicks a bar for boom bap (steps 1, 8, 11 is the textbook bar) and three for a half-time trap bar (1, 7, 11) - audio.com/blog/drum-patterns,
+# native-instruments.com what-is-boom-bap, beatstorapon.com how-to-make-a-boom-bap-beat. So: a line is a sentence of four bars - say it, answer it, say it, turn it -
+# with enough hits to carry the genre; the verse plays the same sentence with its smallest words left out, never bare.
+#  how much each 16th of ONE bar wants a kick (0 is the one, always there)
+BEAT = {"full": {2: .25, 3: .3, 6: .45, 7: .85, 8: .5, 9: .3, 10: 1.0, 11: .25, 14: .45, 15: .35},          # snare on 2 and 4
+        "half": {2: .15, 3: .5, 4: .12, 6: .95, 7: .35, 10: 1.0, 11: .5, 12: .2, 13: .3, 14: .6},             # snare on 3
+        "drill": {3: .55, 4: .1, 6: .7, 7: .35, 10: .75, 11: .5, 13: .4, 14: .6}, "soft": {3: .25, 6: .4, 7: .75, 8: .35, 10: 1.0, 14: .35, 15: .25}}
+#  genre: (its grid, hits in two bars of the hook, of the verse)
+LINE = {"trap": ("half", (5, 7), (4, 5)), "rage": ("half", (5, 8), (4, 6)), "phonk": ("half", (5, 7), (4, 6)), "drill": ("drill", (4, 6), (4, 5)), "plugg": ("half", (4, 5), (3, 4)),
+        "boom bap": ("full", (5, 7), (4, 6)), "hip hop": ("full", (5, 7), (4, 6)), "g-funk": ("full", (5, 7), (4, 6)), "lo-fi": ("soft", (4, 6), (4, 5)),
+        "r&b": ("soft", (4, 6), (4, 5)), "pop": ("full", (5, 7), (4, 6))}
+SAYS = {"answer": 5, "echo": 2, "own": 2}                                     # bar two: the same start with another end / the same bar, a word more or less / new
+
+
+def _bar_line(r, w, n, start=(0,)):
+    """n kicks in one bar: the genre's strong places first, no three in a row, two next to each other only now and then (a foot can, but it is a statement)."""
+    k, w = set(start), {x: v for x, v in w.items() if x not in start}
+    if len(k) < n and r.random() < .75:                                       # the push every head nods to: one of the two strongest places
+        top = sorted(w, key=w.get)[-2:]
+        k.add(r.choices(top, [w[x] for x in top])[0])
+    for _ in range(40):
+        left = [x for x in w if x not in k]
+        if len(k) >= n or not left:
+            break
+        x = r.choices(left, [w[y] for y in left])[0]
+        side = [y for y in (x - 1, x + 1) if y in k]
+        if side and (len(side) == 2 or any(y + d in k for y in side for d in (-1, 1) if y + d != x) or any((y, y + 1) in zip(sorted(k), sorted(k)[1:]) for y in k) or r.random() > .3):
+            continue
+        k.add(x)
+    return k
+
+
+def sentence(genre, seed, snare=(8, 24), last=()):
+    """The kick line of this beat, away from the ones the last beats of the genre had."""
+    old = [set(((x or {}).get("groove") or {}).get("kick") or ()) for x in list(last or ())[:8]]
+    best = None
+    for i in range(6 if old else 1):
+        G = _sentence(genre, random.Random(f"{seed or 1}:{genre}:sentence{i}"), snare)
+        k = set(G["kick"])
+        near = max([len(k & o) / max(1, len(k | o)) * .93 ** j for j, o in enumerate(old) if o] or [0.0])
+        if best is None or near < best[0] - 1e-9:
+            best = (near, G)
+    return best[1]
+
+
+def _sentence(genre, r, snare):
+    """-> {"kick", "kick_turn"}: two bars, and the same two bars with the end turned (every fourth bar)."""
+    if genre == "pop" and r.random() < .3:
+        k = tuple(sorted({0, 8, 16, 24} | ({4, 12, 20, 28} if r.random() < .5 else set())))
+        t = r.choice((14, 15, 11)) + 16
+        return {"kick": k, "kick_turn": tuple(sorted(set(k) | {t}))}
+    grid, (lo, hi), _v = LINE.get(genre) or LINE["hip hop"]
+    of = lambda b: {x: v for x, v in BEAT[grid].items() if x + 16 * b not in snare}
+    n = r.randint(lo, hi)
+    a = _bar_line(r, of(0), (n + r.randint(0, 1)) // 2)
+    how = r.choices(list(SAYS), list(SAYS.values()))[0]
+    nb = max(2, n - len(a))
+    if how == "answer":
+        b = _bar_line(r, {x: v for x, v in of(1).items() if x > 8 or x in a}, nb, tuple(x for x in a if x < 8 and (x + 16) not in snare))
+        if b == a:
+            b = _bar_line(r, {x: v for x, v in of(1).items() if x > 8 and x not in a}, len(b), tuple(x for x in a if x < 8))
+    elif how == "echo":
+        b = {x for x in a if x + 16 not in snare}
+        tail = [x for x in of(1) if x > 8 and x not in b and x - 1 not in b and x + 1 not in b]
+        if tail:
+            b.add(r.choice(tail))
+    else:
+        b = _bar_line(r, of(1), nb)
+        if grid in ("drill", "soft") and len(b) >= 3 and r.random() < .3:     # the one left out in the second bar: the bass has it
+            b.discard(0)
+    turn = set(b)
+    pick = [x for x in (14, 15, 13, 11) if x not in turn and x + 16 not in snare and x - 1 not in turn and x + 1 not in turn]
+    late = [x for x in turn if x > 8]
+    if pick and (not late or r.random() < .7):
+        turn.add(pick[0] if r.random() < .6 else r.choice(pick))              # a pickup into the next line
+    elif late:
+        turn.discard(r.choice(late))
+    def two(x):
+        k = a | {y + 16 for y in x}
+        for y in sorted(k):                                                   # never three in a row, over the bar line either (the line loops)
+            if y in k and (y + 1) % 32 in k and (y + 2) % 32 in k:
+                k.discard((y + 1) % 32 if (y + 1) % 16 else y)
+        return tuple(sorted(k))
+    return {"kick": two(b), "kick_turn": two(turn)}
+
+
+def ease(genre, r, G):
+    """The verse's version of G's line: its least important hits left out until it is the verse's size, both bars keep a beat of their own (plugg may have one with a single hit)."""
+    grid, _h, (lo, hi) = LINE.get(genre) or LINE["hip hop"]
+    k, w = set(G["kick"]), BEAT[grid]
+    least = 1 if genre == "plugg" else 2
+    goal = r.randint(lo, hi) if len(k) <= 8 else len(k) - 2                    # a style with a full line of its own only eases off
+    while len(k) > max(goal, len(G["kick"]) - 2):
+        can = [x for x in k if x % 16 and sum(y // 16 == x // 16 for y in k) > least]
+        if not can:
+            break
+        k.discard(min(can, key=lambda x: w.get(x % 16, .2) * r.uniform(.6, 1.4)))
+    out = set(G["kick"]) - k
+    turn = set(G.get("kick_turn") or G["kick"])
+    t = {x for x in turn if x not in out}
+    return tuple(sorted(k)), tuple(sorted(t if sum(x >= 16 for x in t) >= least else turn))
+
+
+def lock(S):
+    """A bass player and a kick are one hand and one foot of the same idea. Measured 23 Dec: in r&b, neo soul, g-funk and synth-pop the bass hit a 16th BESIDE
+    15-30% of the kicks - together they stumbled ("parts sound like they don't belong together"). A bass note that close to a kick now lands on it; notes on
+    the one, notes of its own places and little runs (another bass note is already on that kick) stay. -> how many moved"""
+    if S.inst.get("bass") == "808" or not S.notes.get("bass"):
+        return 0
+    K, s16, bar, n_ = sorted(t for t, p, _ in S.drums if p == "kick"), S.bar_s / 16, S.bar_s, 0
+    B = sorted(S.notes["bass"], key=lambda n: n[0])
+    on = [n[0] for n in B]
+    art = dict((getattr(S, "art", None) or {}).get("bass") or {})
+    for i, n in enumerate(B):
+        t = n[0]
+        near = min(K, key=lambda k: abs(k - t), default=None)
+        if near is None or not .012 < abs(near - t) < 1.35 * s16 or (t + .02) % bar < .05:
+            continue
+        if any(j != i and abs(x - near) < .6 * s16 for j, x in enumerate(on)):
+            continue
+        if near > t and i + 1 < len(B) and on[i + 1] - near < .9 * s16 or near < t and i and near - on[i - 1] < .9 * s16:
+            continue
+        if int((t + .01) / bar) != int((near + .01) / bar):                   # its chord belongs to its own bar
+            continue
+        end = t + n[2]
+        B[i] = (near, n[1], max(.08, end - near)) + tuple(n[3:])
+        if near < t and i and B[i - 1][0] + B[i - 1][2] > near:               # one string: the note before it lets go in time
+            p = B[i - 1]
+            B[i - 1] = (p[0], p[1], max(.06, near - p[0] - .01)) + tuple(p[3:])
+        a = art.pop(round(t, 3), None)                                        # its slide / finger goes with it
+        if a:
+            art[round(near, 3)] = a
+        on[i] = near
+        n_ += abs(near - t) > .03
+    S.notes["bass"] = B
+    if getattr(S, "art", None) and "bass" in S.art:
+        S.art = dict(S.art, bass=art)
+    return n_
+
+
+def hands(S):
+    """Nobody has three hands: where a stick, a snare and a small drum fall together, the stick rests (or the small drum, when it's the third layer)."""
+    D, out, i, n_ = sorted(S.drums), [], 0, 0
+    while i < len(D):
+        j = i
+        while j < len(D) and D[j][0] - D[i][0] < .022:
+            j += 1
+        g = D[i:j]
+        P = {("snare" if p == "clap" else p) for _, p, _ in g} & {"snare", "hat", "ohat", "rim", "perc", "crash"}
+        while len(P) > 2:
+            x = next(p for p in ("hat", "ohat", "rim", "perc", "crash") if p in P)
+            P.discard(x)
+            g = [n for n in g if n[1] != x]
+            n_ += 1
+        out += g
+        i = j
+    S.drums = out
+    return n_
+
+
+def ends(S, seed):
+    """A section never just stops: when its last bar is only the loop again, the hands turn it - the open hat lifts, or two soft snares lead over. Every hook the same way."""
+    r0, bar = seed or 1, S.bar_s
+    s = bar / 48
+    n_ = 0
+    has = {p for _, p, _ in S.drums}
+    for name, b0, nb in S.sections:
+        kind = name.rstrip("0123456789")
+        if kind not in ("verse", "hook") or nb < 4:
+            continue
+        see = lambda b: frozenset((p, round((t - b * bar) / s / 1.5)) for t, p, _ in S.drums if p not in ("cowbell", "scratch", "chop") and b * bar - .03 <= t < (b + 1) * bar - .03)
+        b = b0 + nb - 1
+        if see(b) != see(b - 2) or not see(b):
+            continue
+        r = random.Random(f"{r0}:end:{kind if kind == 'hook' else name}")
+        way = r.choice(("lift", "lead", "lead", "drag"))
+        cut = lambda a, *ps: [n for n in S.drums if not (n[1] in ps and b * bar + a * s - .02 <= n[0] < (b + 1) * bar - .03)]
+        at = lambda st: b * bar + st * s
+        if way == "lift" and "hat" in has:
+            S.drums = cut(42, "hat", "ohat") + [(at(42), "ohat", .5)]
+        elif way == "drag":
+            S.drums = cut(40, "hat", "ohat") + [(at(42), "snare", .3), (at(45), "snare", .55)]
+        else:
+            S.drums = cut(38, "hat", "ohat") + [(at(39), "snare", .36), (at(45), "snare", .58)]
+        n_ += 1
+    S.drums.sort(key=lambda n: n[0])
+    return n_
+
+
 # the snare around the backbeat (23 Dec, MooNxShaDoOW: "drum pattern snares too"): {bar of four: [(step of 48, strength)]}. The backbeat itself is the genre.
 SN_HALF = {"plain": {}, "late two": {1: [(42, .5)]}, "pull": {3: [(36, .55), (42, .45)]}, "double": {1: [(27, .38)], 3: [(27, .38)]}, "lead in": {3: [(18, .34), (21, .44)]},
            "answer": {1: [(45, .42)], 3: [(39, .38), (45, .5)]}, "skip": {3: [(33, .5)]}, "triplet": {3: [(40, .38), (44, .48)]}, "early": {1: [(15, .36)], 3: [(15, .36), (42, .44)]},

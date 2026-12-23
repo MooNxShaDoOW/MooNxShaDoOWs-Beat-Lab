@@ -40,7 +40,7 @@ class Touch(unittest.TestCase):
 
     def test_programmed_genres_stay_tight(self):
         for g in ("trap", "drill", "rage"):
-            a, b = beat(g, 5, variety=21), beat(g, 5)
+            a, b = beat(g, 5, variety=21), beat(g, 5, variety=22)   # (the same notes: only the touch is new)
             ka, kb = ([t for t, p, _ in S.drums if p == "kick"] for S in (a, b))
             self.assertEqual(len(ka), len(kb))
             self.assertLess(max(abs(x - y) for x, y in zip(ka, kb)), .006, g)

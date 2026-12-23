@@ -351,4 +351,5 @@ def say(S):
     t = getattr(S, "touch", None)
     if not t:
         return ""
-    return "; ".join([f"the band drifts together (~{t['band_ms']} ms)" + (f", the snare sits {t['snare_ms']:.0f} ms back" if t["snare_ms"] >= 1.5 else "") + ", the foot plays with weight"] + list(t["turns"]))
+    return "; ".join([f"the band drifts together (~{t['band_ms']} ms)" + (f", the snare sits {t['snare_ms']:.0f} ms back" if t["snare_ms"] >= 1.5 else "") + ", the foot plays with weight"] + (["the kick is a line of four bars: said, answered, said, turned"] if ((S.design or {}).get("groove") or {}).get("kick_turn") else [])
+                     + ([f"bass and kick land together ({S.locked} bass notes moved onto the foot)"] if getattr(S, "locked", 0) else []) + list(t["turns"]))

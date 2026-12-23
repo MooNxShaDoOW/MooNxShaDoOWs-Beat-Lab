@@ -317,6 +317,9 @@ STRUCTURE
 - Outro 2-4 bars: the melody with the drums thinning out - never dead air, never a long empty ending.
 GROOVE
 - The drums are a LOOP: a 2-bar kick pattern that repeats; small changes only at phrase ends (fills, rolls, a skipped kick).
+- The kick speaks in four bars: said, answered, said again, turned (a pickup or one hit less). Boom bap and trap want 2-4 kicks a bar;
+  the verse plays the same line with its smallest hits left out, never one lonely kick. Bass and kick land together, never a 16th apart.
+- A drummer has two hands and two feet: never three sticks at once, and a section ends with a turn, not in the middle of the loop.
 - Big hi-hat rolls go at the END of phrases (bar 4, bar 8). Drill/trap also close every 2nd bar with a quick roll -
   short ones are part of the groove; the long ones mark the phrase.
 - Every 4 bars something changes (hat pattern, a layer in/out, a drum switch-up) so 16 bars never sound the same.
@@ -390,7 +393,7 @@ def drum_bar(style, rng, plan, bar_in_loop, phrase_pos, phrase_bars, section, de
     last = phrase_pos == phrase_bars - 1
     odd = bar_in_loop % 2
     s16 = lambda s: s * 3
-    for k in plan["kick"]:
+    for k in (plan["kick_turn"] if plan.get("kick_turn") and bar_in_loop % 4 == 3 else plan["kick"]):   # variety 24: every fourth bar turns the line
         if k // 16 == odd:
             H.append(("kick", s16(k % 16), 0.95 if k % 16 == 0 else 0.85))
     if style == "pop":
@@ -1752,7 +1755,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 23, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 24, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2329,8 +2332,21 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         import grooves as GV
         sn_ = tuple(int(x) // 3 + 16 * i_ for i_, b_ in enumerate(("bar1", "bar2")) for x in (D.get("snare") or {}).get(b_, [12, 36]))
         G18 = GV.write(g, (seed or 0) * 10 + int(alt or 0), sn_, F_, [(r_.get("design") or {}) for r_ in recent_])
+        if variety >= 24:                                                      # the kick is a sentence of four bars (grooves.sentence)
+            G18.update(GV.sentence(g, (seed or 0) * 10 + int(alt or 0), sn_, [(r_.get("design") or {}) for r_ in recent_]))
         if style:
             G18 = STY.groove(G18, style, (seed or 0) * 10 + int(alt or 0), GV._simpler)
+        if variety >= 24:
+            own_k_ = bool(style and STY.STYLES[style].get("kick"))
+            if own_k_:                                                         # a style's own line: turned by one pickup, the verse a little lighter
+                rk_ = random.Random(f"{(seed or 0) * 10 + int(alt or 0)}:own")
+                t_ = [x_ for x_ in (30, 31, 27) if x_ not in G18["kick"] and x_ - 1 not in G18["kick"] and x_ + 1 not in G18["kick"] and x_ not in sn_]
+                G18["kick_turn"] = tuple(sorted(set(G18["kick"]) | set(t_[:1]))) if t_ else tuple(sorted(set(G18["kick"]) - {max(G18["kick"])}))
+            if not (own_k_ and style.startswith("jersey")) and F_.get("drums") != "strict":
+                G18["kick_verse"], G18["verse_turn"] = GV.ease(g, random.Random(f"{(seed or 0) * 10 + int(alt or 0)}:ease"), G18)
+            if F_.get("drums") == "strict":
+                G18["kick_verse"] = G18["kick"]
+                G18.pop("kick_turn", None)
         if variety >= 21:
             if D.get("hats") != "tresillo":
                 G18 = GV.few_hats(G18, (seed or 0) * 10 + int(alt or 0), [(r_.get("design") or {}) for r_ in recent_])
@@ -2351,6 +2367,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         if G18:
             dplan["G"], dplan["rolls"] = G18, F_.get("hat_rolls") != "off" and F_.get("drums") != "strict"
             dplan["kick"] = list(G18["kick"] if kind == "hook" else G18["kick_verse"])
+            dplan["kick_turn"] = G18.get("kick_turn" if kind == "hook" else "verse_turn")
         if variety >= 21 and not plan:
             dplan["D"], dplan["snares"] = D, (S.design.get("snares") or {}).get("adds")
         dplan["hat16"] = bool(getattr(S, "hat16", False))
@@ -2732,9 +2749,15 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             import touch as TOUCH
             if variety >= 23:
                 S.grounded = TOUCH.ground(S)
+            if variety >= 24:                                                  # bass and kick land together; the bass's own turns come after
+                import grooves as GV
+                S.locked = GV.lock(S)
             comp_ = TOUCH.comp(S, seed) if variety >= 23 else []
             S.turned = comp_ + (TOUCH.turns(S, seed) if F_.get("drums") != "strict" else []) + TOUCH.revoice(S, seed)
             _no_rub(S)
+            if variety >= 24:
+                S.turned_ends = GV.ends(S, seed) if F_.get("drums") != "strict" else 0
+                S.freed_hands = GV.hands(S)
             TOUCH.play(S, seed)
         same_hooks(S)
     S.checks = producer_review(S)

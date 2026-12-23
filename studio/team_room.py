@@ -67,6 +67,11 @@ EXPERT = {
     "r&b":      dict(lead=(2, 5), space=(.15, .65), hats=(3.5, 6), kicks=(1.4, 2.4), bass=(1.5, 4), rest=(.15, .9), low=(4, 8), ext=(4, 5.5), lift=(1.5, 5), hook=(3, 6), verse=(2, 4)),
     "pop":      dict(lead=(4, 8), space=(.05, .5), hats=(5, 8), kicks=(2, 4), bass=(2, 4.2), rest=(.05, .9), low=(4, 8), ext=(3, 4), lift=(3, 9), hook=(4, 6), verse=(2, 4)),
 }
+#  variety 24: the kick plays a real line now (grooves.sentence) - what the genre needs, per bar, and the 808 that follows it
+KICKS24 = {"trap": (2, 3.6), "drill": (1.8, 3), "phonk": (2, 3.6), "rage": (2, 4), "plugg": (1.5, 2.6), "g-funk": (2.1, 3.6), "boom bap": (2.1, 3.6), "hip hop": (2.1, 3.6), "lo-fi": (1.8, 3),
+           "r&b": (1.8, 3), "pop": (2.1, 4.4)}
+
+
 WORDS = {"lead": "melody notes per bar", "space": "silence in the melody", "hats": "hats per bar", "kicks": "kicks per bar", "bass": "bass notes per bar", "rest": "the bass rests",
          "low": "different bass notes", "ext": "notes in a chord", "lift": "hooks bigger than verses", "hook": "parts in a hook", "verse": "parts in a verse", "slides": "bass slides",
          "smooth": "chords move smoothly", "room": "parts leave each other room", "blend": "instruments that belong together", "playable": "playable by real players", "steps": "a singable melody",
@@ -296,6 +301,11 @@ def judge(S, recent=()):
     if st_:                                                                   # a style has its own ranges (styles.py)
         import styles as STY
         X = {**X, **STY.STYLES[st_].get("expert", {})}
+    if ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 24 and g in KICKS24:
+        k_ = KICKS24[g]
+        if st_ and "kicks" in STY.STYLES[st_].get("expert", {}):              # the style's own number of kicks stands; its fourth bar has one more
+            k_ = (X["kicks"][0], X["kicks"][1] + .3)
+        X = dict(X, kicks=k_, bass=(X["bass"][0], max(X["bass"][1], k_[1])))
     M = measure(S)
     marks = {k: _in(M[k], r) for k, r in X.items()}
     for k in ("steps", "memory", "smooth", "evolve", "twice", "hats_move", "backbeat", "room", "blend", "playable", "faithful"):
