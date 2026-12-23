@@ -142,7 +142,9 @@ def groove(G, style, seed, simpler=None):
     if st.get("kick"):
         G["kick"] = tuple(r.choice(st["kick"]))
         fixed = style.startswith("jersey")
-        G["kick_verse"] = G["kick"] if fixed or not simpler else simpler(r, G["kick"])
+        # Jersey: the verse keeps the five kicks in its first bar and answers with a thinner second one - room for a voice,
+        # and the hook steps up when the whole line lands (23 Dec: its verses measured as loud as its hooks)
+        G["kick_verse"] = tuple(x for x in G["kick"] if x not in (20, 27)) if fixed else simpler(r, G["kick"]) if simpler else G["kick"]
         if fixed and G.get("fill") in ("kicks", "hole"):
             G["fill"] = "none"
     if st.get("ways"):
