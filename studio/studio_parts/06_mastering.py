@@ -57,18 +57,95 @@ class _SkipBusEq(Exception):
     pass
 
 
+PUNCHY_VERSE_BUS = 0.80   # the composer lowers the verses itself now (variety 14); the bus adds ~2 dB, not 4: hooks hit the limiter less
+
+
+def _punchy_target(genre: str) -> float:
+    """The loudness a beat is finished at (LUFS): near the genre's own records, -12.4 at most, -13.4 at least. The old master aimed at
+    -10.5 and landed on -12 to -13.4 anyway, after squashing."""
+    try:
+        lu_ = (_comp.ref_targets(genre) or {}).get("lufs")
+    except Exception:
+        lu_ = None
+    return round(max(-13.4, min(-12.4, (float(lu_) if lu_ is not None else -13.0) + 0.5)), 1)
+
+
+def _punchy_chain(gain: float, ceil: float, repairs=()) -> str:
+    """The sub (under 120 Hz) has its own slow limiter, so a long 808 can't push the drums and the melody down; what still sticks out is
+    drum hits a few milliseconds long: clipped at 4x sample rate (no aliasing), the body of the beat isn't turned down for them; the last
+    limiter only catches leftovers. The top (hats, over 5 kHz) has a soft limit of its own."""
+    c_, sub_ = 10 ** (ceil / 20), 10 ** ((SAFE_TP_MAX - 4.0) / 20)
+    air_ = 10 ** ((SAFE_TP_MAX - 8.0) / 20)   # his rule: hats quiet and soft - without this the unsquashed hats came out 4 dB louder
+    rep = "".join(r + "," for r in repairs)
+    return (f"[0:a]{rep}volume={gain:.2f}dB,aresample=176400,acrossover=split=120 5000:order=4th[lo][mid][hi];"
+            f"[lo]alimiter=limit={sub_:.4f}:attack=12:release=160:level=false[lo2];[hi]alimiter=limit={air_:.4f}:attack=0.5:release=45:level=false[hi2];"
+            f"[lo2][mid][hi2]amix=inputs=3:normalize=0,"
+            f"asoftclip=type=hard:threshold={c_:.4f},alimiter=limit={c_:.4f}:attack=2:release=60:level=false,aresample=44100,"
+            f"alimiter=limit={c_:.4f}:attack=1:release=40:level=false,aformat=sample_fmts=flt,asplit=2[o][m];"
+            f"[m]ebur128=peak=true:framelog=quiet,anullsink")
+
+
+def _punchy_master(mix_wav: str, final_wav: str, mp3_out: str, meta_args: list) -> None:
+    """23 Dec (MooNxShaDoOW's trap: "hooks don't lift, +1.4 dB"): the old limiter took the hooks' lift (7 -> 1 dB), the punch (10 -> 6.6)
+    and the drum peaks. Same loudness, same safe peaks (under SAFE_TP_MAX), same quiet hats - far less squashing."""
+    _FIXES.clear()
+    meas = _tc.measure_master(mix_wav, FFMPEG)
+    if meas.get("lufs") is None:
+        raise RuntimeError("the mix couldn't be measured")
+    target = _punchy_target(_ADAPT.get("genre") or _CUR_GENRE.get("name") or "")
+    repairs = []
+    if meas.get("clicks", 0) > 0:
+        repairs.append("adeclick=w=55:o=75")
+        _FIXES.append(f"removed {meas['clicks']} click(s)/pop(s) at {', '.join(_tc.mmss(t) for t in meas['click_times'][:4])}")
+    if meas.get("phase", 1.0) < 0.15:
+        repairs.append("stereotools=slev=0.75")
+        _FIXES.append(f"narrowed the stereo a little - it was phasey (correlation {meas['phase']:.2f}) and would thin out on phones")
+    gain, ceil = max(-8.0, min(20.0, target - meas["lufs"])) + 0.8, SAFE_TP_MAX - 0.7
+
+    def _run(g, c):
+        err = subprocess.run([FFMPEG, "-y", "-hide_banner", "-nostats", "-i", mix_wav, "-filter_complex", _punchy_chain(g, c, repairs), "-map", "[o]",
+                              "-c:a", "pcm_f32le", final_wav], check=True, capture_output=True, text=True, errors="ignore").stderr
+        lu_ = re.findall(r"I:\s+(-?[\d.]+) LUFS", err)
+        return float(lu_[-1]) if lu_ else _lufs_tp(final_wav)[0]
+    got = None
+    for _ in range(4):
+        got = _run(gain, ceil)
+        if got is None or abs(target - got) <= 0.25 or gain >= 20.0:
+            break
+        gain = min(20.0, gain + max(-3.0, min(2.5, (target - got) * 1.25)))
+    for k_ in range(4):   # the MP3 overshoots the WAV a little: settle the ceiling, never the gain
+        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", final_wav, *meta_args, *MP3_ARGS, mp3_out], check=True, capture_output=True)
+        _, tp = _lufs_tp(mp3_out)
+        if tp is None or tp <= SAFE_TP_MAX - 0.05 or k_ == 3:
+            break
+        ceil -= tp - SAFE_TP_MAX + 0.2
+        got = _run(gain, ceil)
+    _FIXES.append(f"punchy master: {gain:+.1f} dB to {got:.1f} LUFS - the bass and the drum peaks are limited on their own, so the hooks keep "
+                  "their lift and the drums their hit")
+    _STAGE["punchy_master"] = {"gain_db": round(gain, 1), "lufs": got, "target": target, "ceiling_db": round(ceil, 2), "mp3_peak": tp}
+    if _ADAPT.get("master_wav"):   # Pro export: the finished master before it becomes an MP3
+        shutil.copyfile(final_wav, _ADAPT["master_wav"])
+
+
 def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_dir: str, bus_gain: str = "") -> None:
     """Pass 1: mix (EQ/compression) to a float WAV without loudness normalisation.
     Measure it: loudness, clicks/pops, phase. Pass 2: exact gain to the target loudness + only the repairs
     that are needed (de-click, phase-safe width) + limiter -> one MP3 encode."""
     m = re.search(r"loudnorm=I=(-?[\d.]+)", fc)
     target = float(_mix_profile().get("lufs", -11.0))   # per genre: dance -10, hip hop -11, jazz/acoustic -14 (dynamics matter)
-    fc_mix = re.sub(r",loudnorm=[^\[]*?\[out\]", "," + (bus_gain + "," if bus_gain else "") + _master_bands() + "alimiter=limit=0.97:level=false[out]", fc)
+    fc_mix = re.sub(r",loudnorm=[^\[]*?\[out\]", "," + (bus_gain + "," if bus_gain else "") + _master_bands()
+                    + ("anull[out]" if _ADAPT.get("composed") and _ADAPT.get("punchy_master") else "alimiter=limit=0.97:level=false[out]"), fc)
     mix_wav = os.path.join(work_dir, "mix_pass1.wav")
     cmd = [FFMPEG, "-y", "-v", "error"]
     for p in inputs:
         cmd += ["-i", p]
     subprocess.run(cmd + ["-filter_complex", fc_mix, "-map", "[out]", "-c:a", "pcm_f32le", mix_wav], check=True, capture_output=True)
+    if _ADAPT.get("composed") and _ADAPT.get("punchy_master"):
+        try:
+            _punchy_master(mix_wav, os.path.join(work_dir, "mix_final.wav"), mp3_out, meta_args)
+            return
+        except Exception as e:
+            _warn(f"the punchy master couldn't run ({str(e)[-80:]}) - used the usual one")
     _FIXES.clear()
     meas = _tc.measure_master(mix_wav, FFMPEG)
     comp_ = bool(_ADAPT.get("composed"))   # real samples (no AI smear): they take a firmer limiter without dulling
@@ -1068,7 +1145,7 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
                 # the real hook boundaries (every hook, not just two) go on the bus AFTER compression, like the AI path
                 smooth_ = _ADAPT.get("genre") in getattr(_comp, "SMOOTH_GENRES", ())
                 # smooth genres (r&b / lo-fi): verses only ~1.4 dB under the hook, the level glides up over the last bar
-                bus = _hook_bus_gain(_ADAPT["hook_secs"], 0.85 if smooth_ else COMPOSED_VERSE_BUS,
+                bus = _hook_bus_gain(_ADAPT["hook_secs"], 0.85 if smooth_ else PUNCHY_VERSE_BUS if _ADAPT.get("punchy_master") else COMPOSED_VERSE_BUS,
                                      rise=(240.0 / float(_ADAPT.get("bpm") or 90)) if smooth_ else 0.08)
             if hooks and bpm and not _ADAPT.get("composed"):
                 secs, _ = _hook_sections(hooks[0], hooks[1], bpm, float(sf.info(raw_wav).duration))

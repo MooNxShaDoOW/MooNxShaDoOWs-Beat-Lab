@@ -48,6 +48,8 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   one that sounds best.
 - **Faster while you play a game**: the optional "second ear" steps aside when the graphics card is busy, instead of making
   every beat wait up to 3 minutes for a number that is only reported.
+- **A punchier master**: hooks keep their lift over the verses and drums keep their hit, at the same loudness and the same safe
+  peaks. The deep bass, the hats and the drum peaks each have their own limiter, so none of them turns the whole beat down.
 - **A new 808 in every beat**: instead of five recordings, each beat builds its own 808 - 16 kinds (round, punchy, knocking,
   booming, tape, fuzzy, growling, hollow, rubbery, glassy...), every setting varied. About a third of trap, phonk, rage and
   plugg beats use another bass altogether. Your own 808s and your Mixer choices still win.

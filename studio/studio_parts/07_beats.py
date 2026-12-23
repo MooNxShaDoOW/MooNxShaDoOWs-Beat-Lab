@@ -509,6 +509,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             except Exception as e:
                 _warn(f"producer tag skipped ({str(e)[-60:]})")
         _ADAPT["hook_secs"] = [(b0_ * S.bar_s, (b0_ + nb_) * S.bar_s) for n_, b0_, nb_ in S.sections if n_.startswith("hook")]
+        _ADAPT["punchy_master"] = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 15   # older beats re-play with their own master
         _ADAPT["genre"], _ADAPT["bpm"] = S.genre, float(S.bpm)   # the master's hook move depends on the genre (smooth ones glide)
         _PRE_STEMS[raw] = best["stems"]
         if (project or {}).get("master_wav"):
