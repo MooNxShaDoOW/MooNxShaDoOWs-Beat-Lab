@@ -40,6 +40,31 @@ TASTE = {
     "r&b":      {"penta": 0.5, "like": ("arch", "leap", "neighbour"), "ring": (0.8, 1.0)},
     "pop":      {"penta": 0.5, "like": ("climb", "arch", "leap", "repeat"), "ring": (0.7, 1.0)},
 }
+# 24 Dec, variety 29 (MooNxShaDoOW: "they sound similar something missing"): the WAY a melody is built, per genre. Measured before: range, steps and
+# repeats came out the same in all 11 genres - every genre sang the same kind of four-line song. Used only where several guides agree:
+#   drill      one or two bars that come round without variation                     phonk    a short riff, again and again
+#   rage       a loop of two or three notes, short                                   trap     one clear short hook that comes back
+#   plugg      a light, simple bell line                                             g-funk   a whistling line of long notes, call and answer
+#   boom bap / hip hop   a riff cut from a record: the same bar again, one turn      lo-fi    one modest line that goes round, long notes
+#   r&b        flowing, mostly by step                                               pop      the most melody: lines that return and lift
+#  forms   the four statements      notes   added to the genre's count        same   the second half is the first half's rhythm again
+#  sizes   the range that suits it (scale steps)   again   how many statements share the rhythm   pitches   at most this many different notes
+#  len     how long notes ring      leaps   how welcome a leap is             grid   3+3+2 instead of straight
+WAY = {
+    "drill":    dict(forms=[("A", "A", "A", "A"), ("A", "A", "A", "A2"), ("A", "B", "A", "B")], notes=(0, 0), same=.3, sizes=(3, 6), again=(3, 4), pitches=4, len=(.7, 1.0), grid=.6),
+    "phonk":    dict(forms=[("A", "A", "A", "A"), ("A", "A", "A", "A2"), ("A", "A2", "A", "A2")], notes=(0, 0), same=.8, sizes=(2, 5), again=(3, 4), pitches=4, len=(.3, .6), grid=.3),
+    "rage":     dict(forms=[("A", "A", "A", "A"), ("A", "A", "A2", "A2"), ("A", "A2", "A", "A2")], notes=(0, 0), same=.9, sizes=(2, 5), again=(3, 4), pitches=3, len=(.35, .7), grid=.2),
+    "trap":     dict(forms=[("A", "A", "A", "A2"), ("A", "A2", "A", "A2"), ("A", "A", "B", "A2")], notes=(0, 0), same=.35, sizes=(3, 7), again=(3, 4), pitches=5, len=(.5, .9), grid=.4),
+    "plugg":    dict(forms=[("A", "A2", "A", "C"), ("A", "A", "B", "A2"), ("A", "A2", "A", "A2")], notes=(0, 0), same=.4, sizes=(4, 8), again=(2, 4), pitches=6, len=(.7, 1.0), grid=.2),
+    "g-funk":   dict(forms=[("A", "B", "A", "C"), ("A", "B", "A2", "B"), ("A", "B", "A", "B")], notes=(-1, -1), same=.1, sizes=(4, 9), again=(2, 2), pitches=7, len=(.95, 1.0), grid=.1, answer=True),
+    "boom bap": dict(forms=[("A", "A", "A", "A2"), ("A", "A", "A", "C"), ("A", "A2", "A", "A2")], notes=(0, 1), same=.2, sizes=(3, 7), again=(3, 4), pitches=5, len=(.5, .85), grid=.1),
+    "hip hop":  dict(forms=[("A", "A", "A", "A2"), ("A", "A", "B", "A"), ("A", "A2", "A", "C")], notes=(0, 0), same=.4, sizes=(3, 7), again=(3, 4), pitches=5, len=(.5, .9), grid=.2),
+    "lo-fi":    dict(forms=[("A", "A2", "A", "A2"), ("A", "A", "A2", "C"), ("A", "A", "A", "C")], notes=(-1, 0), same=.15, sizes=(3, 7), again=(3, 4), pitches=6, len=(.9, 1.0), grid=0),
+    "r&b":      dict(forms=[("A", "B", "A2", "C"), ("A", "A2", "B", "C"), ("A", "B", "A", "C")], notes=(0, 1), same=.1, sizes=(4, 8), again=(1, 3), pitches=8, len=(.85, 1.0), grid=.1, steps=True),
+    "pop":      dict(forms=[("A", "A2", "B", "C"), ("A", "A", "B", "C"), ("A", "B", "A", "C")], notes=(0, 0), same=.5, sizes=(5, 9), again=(2, 3), pitches=8, len=(.7, 1.0), grid=.15),
+}
+THREES = {2: [(0, 6), (0, 3), (3, 6)], 3: [(0, 3, 6)], 4: [(0, 3, 6, 11), (0, 3, 6, 8), (0, 6, 8, 11)], 5: [(0, 3, 6, 8, 11), (0, 3, 6, 9, 12), (0, 3, 8, 11, 14)],
+          6: [(0, 3, 6, 8, 11, 14), (0, 3, 6, 9, 12, 14)]}                    # over a whole bar (16)
 PENTA_MINOR, PENTA_MAJOR = (0, 2, 3, 4, 6), (0, 1, 2, 4, 5)                   # degrees of a seven-note scale
 
 
@@ -183,7 +208,75 @@ def marks(tune, want=None, recent=()):
     return m
 
 
-WEIGHT = {"peak": 1.4, "home": 1.2, "again": 1.3, "fresh": 2.0, "leap": 0.9, "steps": 1.1, "range": 1.1, "moves": 1.0, "bounce": 1.0}
+def _own_rhythm(r, W, n, span):
+    if span >= 14 and r.random() < W["grid"] and n in THREES:                 # 3+3+2, the pulse of drill and trap melodies
+        k = tuple(x for x in r.choice(THREES[n]) if x < span)
+        return tuple(x + span - 16 for x in k) if span > 16 and r.random() < 0.5 else k
+    if span > 9 and r.random() < W["same"]:                                   # half a bar, twice: the loop inside the loop
+        a = r.choice(CELLS[max(1, min(4, (n + 1) // 2))])
+        return tuple(x for x in a + tuple(8 + x for x in a) if x < span)
+    return _rhythm(r, n, span)
+
+
+def _own_idea(r, genre, n, span, minor, five):
+    """An idea built the way this genre builds them (WAY)."""
+    W, T = WAY.get(genre) or WAY["hip hop"], TASTE.get(genre) or TASTE["hip hop"]
+    allowed = (PENTA_MINOR if minor else PENTA_MAJOR) if five else None
+    n = max(2, n + r.randint(*W["notes"]))
+    form = r.choice(W["forms"])
+    shapes = [s for s in SHAPES if not (W.get("steps") and s in ("leap", "swing"))]
+    s1 = r.choice(list(T["like"]) * 3 + shapes) if not W.get("steps") else r.choice([s for s in T["like"] if s in shapes] * 3 + shapes)
+    s2 = r.choice([s for s in shapes if s != s1])
+    ra = _own_rhythm(r, W, n, span)
+    start = r.choice((0, 2, 4, 4, 7))
+    A = _line(r, s1, len(ra), start, allowed)
+    if len(ra) % 2 == 0 and len(ra) >= 4 and ra[len(ra) // 2:] == tuple(8 + x for x in ra[:len(ra) // 2]) and r.random() < 0.6:
+        h = len(A) // 2                                                       # the loop inside the loop says the same thing twice, the last note turns
+        A = A[:h] + A[:h - 1] + [_move(A[h - 1], r.choice((0, 1, -1, 2)), allowed)]
+    A2 = list(A)
+    A2[-1] = _move(A[-1], r.choice((-1, 1, 2, -2)), allowed)
+    if W.get("answer"):                                                       # the call is held, the answer talks
+        rb = _rhythm(r, n + r.choice((1, 2)), span)
+        B = _line(r, s2, len(rb), start + r.choice((-2, -1, 2, 3)), allowed)
+    else:
+        rb = ra if r.random() < 0.5 else _own_rhythm(r, W, max(2, n + r.choice((-1, 0, 1))), span)
+        B = _line(r, s2, len(rb), start + r.choice((2, 1, 3, -2)), allowed)
+    k = max(1, min(len(ra) - 1, round(len(ra) * 0.6))) if len(ra) > 1 else 1
+    home = 0 if abs(A[k - 1]) <= 5 else 7
+    rc, C = tuple(ra[:k]), A[:k]
+    end = next((x for x in (r.choice((8, 10)), 12, 6) if rc[-1] < x < span), None)
+    if end is not None:
+        rc, C = rc + (end,), C + [home]
+    parts, ring, out = {"A": (ra, A), "A2": (ra, A2), "B": (rb, B), "C": (rc, C)}, r.uniform(*W["len"]), []
+    for nm in form:
+        on, ds = parts[nm]
+        st = []
+        for i, (o, d) in enumerate(zip(on, ds)):
+            du = (on[i + 1] if i + 1 < len(on) else min(span, o + (8 if nm == "C" or ring > .85 else 4 if ring > .6 else 2))) - o
+            st.append((o, max(1, round(du * ring)), d))
+        out.append(st)
+    return {"form": form, "parts": out, "shape": (s1, s2), "five": bool(five), "span": span, "rhythm": ra, "own": genre}
+
+
+def _own_marks(tune, W, m):
+    """What a good tune is, is not the same everywhere: a rage loop has no bridge and no farewell."""
+    ps = _all(tune)
+    lo, hi = W["sizes"]
+    rng = max(ps) - min(ps)
+    m["range"] = 1.0 if lo <= rng <= hi else max(0.15, 1.0 - 0.35 * (lo - rng if rng < lo else rng - hi))
+    k = [tuple(n[0] for n in p) for p in tune["parts"]]
+    m["again"] = 1.0 if W["again"][0] <= sum(x == k[0] for x in k) <= W["again"][1] else 0.5
+    m["few"] = 1.0 if 2 <= len(set(ps)) <= W["pitches"] else 0.3 if len(set(ps)) < 2 else max(0.2, 1.0 - 0.3 * (len(set(ps)) - W["pitches"]))
+    if W["again"][1] == 4:                                                    # a loop: it need not come home or peak once, it must start over well
+        m["peak"] = max(m["peak"], 0.8)
+        m["home"] = 1.0 if any(n[2] % 7 == 0 for n in tune["parts"][0]) else 0.55
+    if W.get("steps"):
+        iv = [abs(b[2] - a[2]) for p in tune["parts"] for a, b in zip(p, p[1:])] or [0]
+        m["steps"] = sum(1 <= i <= 2 for i in iv) / len(iv)
+    return m
+
+
+WEIGHT = {"few": 1.3, "peak": 1.4, "home": 1.2, "again": 1.3, "fresh": 2.0, "leap": 0.9, "steps": 1.1, "range": 1.1, "moves": 1.0, "bounce": 1.0}
 
 
 def signature(tune) -> dict:
@@ -202,16 +295,18 @@ def _like(a, b) -> float:
         return 0.0
 
 
-def write(genre, seed, notes, span=16, minor=True, recent=(), ideas=24) -> dict:
+def write(genre, seed, notes, span=16, minor=True, recent=(), ideas=24, own=False) -> dict:
     """A tune in four statements. notes: how many in a statement (lo, hi); span: how many sixteenths a statement may take."""
     r = random.Random(f"{seed}:tune")
     T = TASTE.get(genre) or TASTE["hip hop"]
     lo, hi = max(2, int(notes[0])), max(2, int(notes[1]))
     best = None
     for _ in range(ideas):
-        t = _idea(r, genre, r.randint(lo, hi), int(span), minor, r.random() < T["penta"])
+        t = (_own_idea if own else _idea)(r, genre, r.randint(lo, hi), int(span), minor, r.random() < T["penta"])
         m = marks(t, notes, recent)
-        s = sum(WEIGHT[k] * v for k, v in m.items()) / sum(WEIGHT.values()) + r.random() * 0.04
+        if own:
+            m = _own_marks(t, WAY.get(genre) or WAY["hip hop"], m)
+        s = sum(WEIGHT[k] * v for k, v in m.items()) / sum(v for k, v in WEIGHT.items() if own or k != "few") + r.random() * 0.04
         if best is None or s > best[0]:
             best = (s, t, m)
     t = best[1]
@@ -229,9 +324,16 @@ def verse(tune) -> list:
     return out
 
 
+SAYS = {"drill": "a short dark phrase that comes round and round", "phonk": "a short riff, again and again", "rage": "a loop of two or three notes, short and insistent",
+        "trap": "one short hook that keeps coming back", "plugg": "a light, simple line", "g-funk": "a long-held call and its answer", "boom bap": "a riff like a cut from a record",
+        "hip hop": "one riff with small turns", "lo-fi": "one modest line that goes round", "r&b": "a flowing line that moves by steps", "pop": "lines that return and lift"}
+
+
 def say(tune, way="") -> str:
     w = {"arch": "rises and falls", "fall": "falls", "climb": "climbs", "leap": "leaps and steps back", "repeat": "repeats a note, then lets go",
          "swing": "swings between two notes", "neighbour": "circles one note"}
     form = {"A": "the idea", "A2": "the idea with another ending", "B": "something new and higher", "C": "home"}
+    if tune.get("own") in SAYS:
+        return f"Melodist: {SAYS[tune['own']]} ({' - '.join(form[f] for f in tune['form'])}); it {w[tune['shape'][0]]}{', on five notes' if tune['five'] else ''}; the best of 24 ideas"
     return (f"Melodist: a tune in four lines - {', '.join(form[f] for f in tune['form'])}; it {w[tune['shape'][0]]}"
             f"{', on five notes' if tune['five'] else ''}; the best of 24 ideas")

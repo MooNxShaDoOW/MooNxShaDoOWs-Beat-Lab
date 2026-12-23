@@ -589,7 +589,7 @@ def remember(S):
                   "bpm": round(float(S.bpm)), "key": S.key, "prog": getattr(S, "prog", None),
                   "inst": {k: v for k, v in (getattr(S, "inst", None) or {}).items() if k != "bass" and (getattr(S, "notes", None) or {k: 1}).get(k)},
                   "bass": (getattr(S, "inst", None) or {}).get("bass"),
-                  "design": {k: (getattr(S, "design", None) or {}).get(k) for k in ("chords", "arp", "space", "hats", "bass_line", "bass_kind", "hat_kind", "groove", "tune", "drumkit", "snares", "style")}})
+                  "design": {k: (getattr(S, "design", None) or {}).get(k) for k in ("chords", "arp", "space", "hats", "bass_line", "bass_kind", "hat_kind", "groove", "tune", "drumkit", "snares", "style", "aim")}})
         os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
         tmp = HISTORY_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -1773,7 +1773,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 28, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 29, style: str = None, aim: dict = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -1818,7 +1818,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     recent_ = [] if plan else (list(recent) if recent is not None else recent_beats(g, 6 if variety >= 13 else 3))
     S.replay = None if plan else dict(genre=g, bpm=asked_["bpm"], key=asked_["key"], seed=seed, words=words, verse_bars=asked_["verse_bars"], duration=duration,
                                       available=sorted(available) if available else None, felt_bpm=felt_bpm, freedom=freedom,
-                                      prefs=PF, recent=recent_, follow=follow, hooks_pick=hooks_pick, variety=variety, style=style)   # what re-plays this exact beat
+                                      prefs=PF, recent=recent_, follow=follow, hooks_pick=hooks_pick, variety=variety, style=style,
+                                      aim=aim)   # what re-plays this exact beat
     # variety 2 (22 Dec): the roles draw from the genre's whole palette, avoid the last 3 beats' sounds and every part gets
     # its own touch / length. Beats saved before carry no 'variety' -> 1: their re-plays pick exactly as they did.
     S.bpm = float(bpm) if bpm else float(rng.randint(*D["bpm"]))
@@ -2137,6 +2138,12 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                         and real_ not in S.inst.values():
                     S.inst[r_] = real_
     S.design = design_beat(S, rng, recent_) if not plan else design_beat(S, random.Random(seed or 0), [])
+    if variety >= 29 and not plan and not (follow or {}).get("like"):          # one real record's balance for this beat; kept in the replay, so it stays
+        import aims as AIMS                                                   # the same beat when the library grows
+        S.own_aim = aim or AIMS.pick(g, (seed or 0) * 10 + int(alt or 0), [(r_.get("design") or {}).get("aim") for r_ in recent_])
+        if S.own_aim:
+            S.replay["aim"] = S.own_aim
+            S.design["aim"] = {"song": S.own_aim["song"]}
     if variety >= 3 and not plan and _held(S.inst.get("chords")) and S.design.get("chords") in ("stabs", "pulse"):
         # bowed strings, choirs, organs and pads are HELD by the people who play them - chopped into 0.26 s stabs they
         # buzz like a machine (MooNxShaDoOW 22 Dec: the 'constant instrument' in Drill Bm). Held, or rolled like a hand.
@@ -2334,7 +2341,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         if span_ < 12:
             nn_ = (max(2, nn_[0] - 1), max(2, nn_[1] - 2))
         tune_ = ML.write(g, (seed or 0) * 10 + int(alt or 0), nn_, span_, minor,
-                         [(r_.get("design") or {}).get("tune") for r_ in recent_])
+                         [(r_.get("design") or {}).get("tune") for r_ in recent_], **({"own": True} if variety >= 29 else {}))
         S.tune, S.design["tune"] = tune_, ML.signature(tune_)
         S.hook_motif = [(o_ * pf, d_ * pf, n_) for o_, d_, n_ in tune_["parts"][0]]
         lines_ = {"hook": tune_["parts"], "verse": ML.verse(tune_)}
@@ -2804,6 +2811,11 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             TOUCH.play(S, seed)
         if variety >= 27:
             S.breaths = one_player(S)
+        if variety >= 29 and not (follow or {}).get("like") and "hat" not in (getattr(S, "own_drums", None) or {}):
+            import rests as RESTS_
+            t_ = RESTS_.say(S, RESTS_.play(S, (seed or 0) * 10 + int(alt or 0), F_))
+            if t_:
+                S.turned = (getattr(S, "turned", None) or []) + [t_]
         if CARRY_:
             CARRY_.trim(S)
         same_hooks(S)
@@ -3731,6 +3743,7 @@ def humanize(S, seed):
     S.v14 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 14   # verses you can hear, hooks that lift
     S.v16 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 16   # its own timekeeper, level sections, room for a voice
     S.v25 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 25   # beds and melody a step back, no box
+    S.v29 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 29   # each genre's own part volumes
     S.v13 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 13   # played by the instrument book
     S.v8 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 8   # the instruments keep their air (render)
     if S.v6:                                                                  # the mood he asked for shapes how it's played
@@ -4471,7 +4484,8 @@ def _bass_on(S, n):
 def aim_at_refs(S, drums, bass, melody):
     """Moves this beat's balance toward its genre's references. Returns (drums, bass, melody, note)."""
     song_ = getattr(S, "like_aim", None) or {}                                # 22 Dec: a beat like a song aims at THAT song
-    T = song_ or ref_targets(S.genre)
+    own_ = (getattr(S, "own_aim", None) or {}) if not song_ else {}           # 24 Dec: ... and every other beat at one record of its genre (aims.py)
+    T = song_ or {k_: own_[k_] for k_ in ("bass", "width", "punch_db", "high") if k_ in own_} or ref_targets(S.genre)
     if not T or getattr(S, "remix", False):
         return drums, bass, melody, ""
     lo_s = 0.0
@@ -4483,6 +4497,11 @@ def aim_at_refs(S, drums, bass, melody):
         T = dict(T, width=max(0.17, float(T["width"])))                       # 24 Dec: the old boom bap records are nearly mono (0.11); beats were squeezed from 0.24 to that, came out at 0.08 and were rightly marked "narrow"
     before = _mix_read(drums, bass, melody)
     F_ = getattr(S, "feel", None) or {}                                       # what he chose himself isn't 'aimed' back
+    if own_.get("curve"):                                                     # its tone, by gentle moves on the melody and the top of the drums
+        import aims as AIMS
+        S.tone_moves = AIMS.moves(drums + bass + melody, own_["curve"], SR)
+        melody = AIMS.shape(melody, S.tone_moves["melody"], SR) if "melody" in S.tone_moves else melody
+        drums = AIMS.shape(drums, S.tone_moves["drums"], SR) if "drums" in S.tone_moves else drums
     # 1) punch: denser drums where the references are denser (a softer clip of the kit's peaks, never below 4.5 dB)
     if "punch_db" in T and before["punch_db"] > T["punch_db"] + 0.5 and not F_.get("punch"):
         lo_ = _onepole(_onepole(drums, 150.0, "lp"), 150.0, "lp").astype(np.float32)   # the kick's low end is never
@@ -4535,7 +4554,7 @@ def aim_at_refs(S, drums, bass, melody):
         melody = np.stack([mid_ + side_ * k_, mid_ - side_ * k_], 1).astype(np.float32)
     after = _mix_read(drums, bass, melody)
     S.aim = {"before": before, "after": after, "target": T}
-    note = ((f"aimed at the linked song's own balance (its instrumental): " if song_ else f"aimed at the {S.genre} references: ") + f"bass {before['bass']:.2f}->{after['bass']:.2f} ({'song' if song_ else 'refs'} {T.get('bass', 0):.2f}), "
+    note = ((f"aimed at the linked song's own balance (its instrumental): " if song_ else AIMS.say(own_, getattr(S, "tone_moves", None)) + ": " if own_.get("curve") else f"aimed at the {S.genre} references: ") + f"bass {before['bass']:.2f}->{after['bass']:.2f} ({'song' if song_ else 'refs'} {T.get('bass', 0):.2f}), "
             f"width {before['width']:.2f}->{after['width']:.2f} ({T.get('width', 0):.2f}), "
             f"punch {before['punch_db']:.1f}->{after['punch_db']:.1f} dB ({T.get('punch_db', 0):.1f})")
     return drums, bass, melody, note
@@ -4758,7 +4777,7 @@ def _unbox(x):
 
 def _producer_part(S, part, name, x, prod_):
     import session_player as SP_
-    P_ = SP_.producer6(S.genre, S.inst.get("bass") == "808") if getattr(S, "v6", False) else SP_.producer(S.genre)
+    P_ = SP_.producer29(S.genre, S.inst.get("bass") == "808", S.seed) if getattr(S, "v29", False) else SP_.producer6(S.genre, S.inst.get("bass") == "808") if getattr(S, "v6", False) else SP_.producer(S.genre)
     if float(np.max(np.abs(x))) < 1e-7:
         return x
     fam_ = SP_.family(name)
@@ -5519,6 +5538,13 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
         drums, bass, melody, S.aim_note = aim_at_refs(S, drums, bass, melody)
     except Exception:
         S.aim_note = ""
+    if stems and getattr(S, "tone_moves", None):                              # the same tone on every separate part
+        import aims as AIMS
+        if "melody" in S.tone_moves:
+            mel0_ = AIMS.shape(mel0_, S.tone_moves["melody"], SR)
+            tm_ = {k: AIMS.shape(x_, S.tone_moves["melody"], SR) for k, x_ in tm_.items()}
+        if "drums" in S.tone_moves:
+            td_ = {k: AIMS.shape(x_, S.tone_moves["drums"], SR) for k, x_ in td_.items()}
     fw_ = {"narrow": 0.45, "wide": 1.7}.get((getattr(S, "feel", None) or {}).get("width"))
     if fw_:                                                                   # his stereo width: the melodies' whole image
         mid_, side_ = (melody[:, 0] + melody[:, 1]) / 2, (melody[:, 0] - melody[:, 1]) / 2   # (drums + bass stay centred)

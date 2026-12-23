@@ -68,9 +68,10 @@ class Experts(unittest.TestCase):
         for g in C.GENRES:
             r = random.Random(3)
             first = [T.judge(make(g, r.randint(1, 10 ** 9)))["total"] for _ in range(8)]
-            s, seed, v = T.meeting(lambda sd: make(g, sd), drafts=12, new_seed=lambda: r.randint(1, 10 ** 9))[0]
-            self.assertGreater(v["total"], sum(first) / len(first), g)
-            self.assertFalse(v["broken"], g)
+            met = [T.meeting(lambda sd: make(g, sd), drafts=12, new_seed=lambda: r.randint(1, 10 ** 9))[0] for _ in range(3)]   # (one draw is luck)
+            s, seed, v = met[0]
+            self.assertGreater(sum(m[2]["total"] for m in met) / len(met), sum(first) / len(first), g)
+            self.assertFalse([m[2]["broken"] for m in met if m[2]["broken"]], g)
             again = make(g, seed)
             self.assertEqual((again.notes, again.drums), (s.notes, s.drums), g)   # the winner re-plays from its seed
             self.assertTrue(any("drafts" in t for _, t in s.checks))

@@ -63,7 +63,10 @@ def _tone_targets(b, h, ref, mix=False):
         return max(lo, min(hi, 10 * np.log10((tgt / (1 - tgt)) * ((1 - cur) / cur))))
     if ref:
         tb = min(RELEASE_RANGE["bass_max"], max(0.40, float(ref.get("bass", 0.6))))
-        th = min(0.07, max(RELEASE_RANGE["high_min"], float(ref.get("high", 0.03))))
+        th = min(0.07, max(0.004 if ref.get("real_top") else RELEASE_RANGE["high_min"], float(ref.get("high", 0.03))))
+        if ref.get("real_top"):   # aimed at a real record of the genre (24 Dec): its own top end counts, dark or bright, half of the way
+            g_low = gain(b, tb, -10.0, 2.0) if (b > tb + 0.05 or b < tb - 0.10) else 0.0
+            return g_low, 0.5 * gain(h, th, -6.0, 5.0) if not 0.67 * th <= h <= 1.5 * th else 0.0
         g_low = gain(b, tb, -10.0, 2.0) if (b > tb + 0.05 or b < tb - 0.10) else 0.0
         if h > max(2.2 * th, 0.09):   # only real harshness - releases sit at ~4-8% highs, a crisp top is not a fault
             g_high = gain(h, max(th * 1.5, 0.06), -4.0, 0.0)

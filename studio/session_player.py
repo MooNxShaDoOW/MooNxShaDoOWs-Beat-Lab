@@ -262,6 +262,19 @@ def producer6(genre, bass_is_808=False) -> dict:
     return {"levels": lv, "lowcut": lc}
 
 
+def producer29(genre, bass_is_808=False, seed=0) -> dict:
+    """24 Dec (MooNxShaDoOW: "should we add more or less higher volume lower"): the genre's own volumes for the soft parts are back - since variety 6 pads,
+    arps and second voices sat at one volume in every genre - and no two beats are set to the same tenth of a dB."""
+    import random
+    P = producer6(genre, bass_is_808)
+    own, r = (PRODUCER.get(genre) or {}).get("levels") or {}, random.Random(f"{seed or 1}:levels")
+    for k in ("pad", "arp", "counter", "double", "chords", "lead"):
+        d = own[k] - _LEVELS[k] if k in own and k not in ("chords", "lead") else 0.0
+        w = {"chords": 0.8, "lead": 0.0}.get(k, 1.3)
+        P["levels"][k] = round(P["levels"][k] + d + r.uniform(-w, w), 1)
+    return P
+
+
 def colour6(genre, fam):
     """The genre colour for new beats: same high-pass and grit, a gentler top (never below the genre's own limit)."""
     c = ((GENRE_FEEL.get(genre) or {}).get("colour") or {}).get(fam)

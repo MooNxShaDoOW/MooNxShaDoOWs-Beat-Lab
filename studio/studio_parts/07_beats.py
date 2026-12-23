@@ -487,6 +487,9 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             keep_note = _REF_CLAMP.get("note", "")
             rp = dict(rp or {}, **_release_safe(dict(lkS_["tone"])))
             _REF_CLAMP["note"] = keep_note
+        own_ = getattr(S, "own_aim", None) if not lkS_ else None
+        if own_:   # 24 Dec: this beat's own record of the genre, with its real top end (lo-fi records are dark: 0.5% highs, the floor was 2.8%)
+            rp = dict(rp or {}, bass=min(RELEASE_RANGE["bass_max"], own_["bass"]), high=own_["high"], width=own_["width"], real_top=True)
         if lkS_.get("curve"):
             _STAGE["song_curve"] = list(lkS_["curve"])
         _TONE_REF.clear()

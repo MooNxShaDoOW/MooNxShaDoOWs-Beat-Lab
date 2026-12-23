@@ -1,0 +1,122 @@
+"""24 Dec, variety 29 (MooNxShaDoOW: "we still have some elements same in some genre they sound similar something missing ... pull more data and compare"):
+every beat aims at the BALANCE of one real record of its genre instead of the same average each time.
+
+Measured, 145 of his beats against the 94 real songs in logs/genre_library.json: within a genre the records differ 2-3 times as much as his beats did
+(bass share .17 / .08, width .13 / .04, highs .021 / .007), and genres lay closer together than they do on record (tone 1.8 dB apart / 2.6).
+Only four numbers and a tone curve are used - how much bass, how wide, how punchy, how bright - never a note, a rhythm or a sound of the song.
+
+The records have a singer or rapper in the middle and there are only 8-10 of them per genre, so a beat goes part of the way: 65% that song, 35% the
+genre's middle, and never outside where most of the genre's songs are."""
+import json
+import os
+import random
+
+import numpy as np
+
+LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", "genre_library.json")
+BANDS = (160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000)
+KEYS = ("bass", "width", "punch_db", "high")
+SONG = 0.65
+# what the studio's own master does to the tone, measured on 11 beats in 11 genres (nearly the same in all): a mix is compared with records as it WILL sound
+MASTER = np.array([-2, -1, -1, -1, -1, -1, -1, -1, -1, -.5, .5, 1.5, 1, 0, 1.5, -4, .5, .5, 1])
+_REFS = {}
+
+
+def refs(genre):
+    if genre not in _REFS:
+        try:
+            with open(LIB, encoding="utf-8") as fh:
+                rows = (json.load(fh).get(genre) or {}).get("refs") or []
+            _REFS[genre] = [r for r in rows if not r.get("skip") and not r.get("outlier") and r.get("curve")
+                            and all(isinstance((r.get("profile") or {}).get(k), (int, float)) for k in KEYS)]
+        except Exception:
+            _REFS[genre] = []
+    return _REFS[genre]
+
+
+def pick(genre, seed, last=()):
+    """This beat's aim, or None when the genre has too few measured songs. last: the aims of the genre's last beats (not again so soon)."""
+    R = refs(genre)
+    if len(R) < 5:
+        return None
+    r = random.Random(f"{seed or 1}:aim")
+    used = {(x or {}).get("song") for x in list(last or ())[:3]}
+    i = r.choice([k for k in range(len(R)) if k not in used])
+    out = {"song": i, "of": len(R)}
+    for k in KEYS:
+        v = [float(x["profile"][k]) for x in R]
+        w = SONG * v[i] + (1 - SONG) * float(np.median(v))
+        out[k] = round(float(np.clip(w, np.percentile(v, 12), np.percentile(v, 88))), 4)
+    out["width"] = max(0.17, out["width"])                                    # (nearly mono was rightly marked narrow)
+    c = np.array([x["curve"] for x in R], float)
+    out["curve"] = [round(float(x), 2) for x in np.clip(SONG * c[i] + (1 - SONG) * np.median(c, 0), np.percentile(c, 12, axis=0), np.percentile(c, 88, axis=0))]
+    return out
+
+
+def curve(x, sr):
+    """The mix's tone in third octaves, dB around its own average (trackcheck.spectral_curve, on the sound in memory)."""
+    m = x.mean(1) if x.ndim > 1 else x
+    n = 16384 if sr > 30000 else 8192
+    k = len(m) // n
+    if k < 4:
+        return None
+    if k > 240:                                                               # enough of it, evenly spread
+        idx = np.linspace(0, k - 1, 240).astype(int)
+    else:
+        idx = np.arange(k)
+    w = np.hanning(n).astype(np.float32)
+    P = np.mean([np.abs(np.fft.rfft(m[i * n:(i + 1) * n] * w)) ** 2 for i in idx], axis=0)
+    fr = np.fft.rfftfreq(n, 1 / sr)
+    out = np.array([10 * np.log10(P[(fr >= f / 2 ** (1 / 6)) & (fr < f * 2 ** (1 / 6))].mean() + 1e-20) for f in BANDS])
+    return out - out.mean()
+
+
+# how far each kind of part may be moved, dB: (down, up). The singer's place (500 Hz - 3 kHz) is never filled up, hats are never made louder than a little.
+def _limits(kind):
+    lo, hi = [], []
+    for f in BANDS:
+        if kind == "melody":
+            lo.append(-3.5)
+            hi.append(3.0 if f < 450 else 0.0 if f < 3500 else 2.5)
+        else:
+            lo.append(-3.0 if f >= 3500 else 0.0)
+            hi.append(1.5 if f >= 3500 else 0.0)
+    return np.array(lo), np.array(hi)
+
+
+def moves(mix, target, sr):
+    """{part: dB per band}: half of the way from this mix to the record, by gentle broad moves on the melody and on the top of the drums."""
+    c = curve(mix, sr)
+    if c is None:
+        return {}
+    d = 0.6 * (np.asarray(target, float) - (c + MASTER))
+    d = np.convolve(np.pad(d, 1, mode="edge"), (0.25, 0.5, 0.25), mode="valid")
+    d = np.sign(d) * np.maximum(0.0, np.abs(d) - 0.4)
+    out = {}
+    for k in ("melody", "drums"):
+        lo, hi = _limits(k)
+        g = np.clip(d, lo, hi)
+        g = np.convolve(np.pad(g, 1, mode="edge"), (0.2, 0.6, 0.2), mode="valid")
+        if float(np.abs(g).max()) >= 0.6:
+            out[k] = [round(float(x), 2) for x in g]
+    return out
+
+
+def shape(x, gains, sr):
+    """The part with that tone (linear phase, so nothing shifts against the other parts)."""
+    from scipy.signal import firwin2, oaconvolve
+    top = sr / 2
+    f = [0, 100] + list(BANDS) + [13000, top]
+    g = [0.0, 0.0] + list(gains) + [gains[-1], gains[-1]]
+    h = firwin2(4097, f, [10 ** (v / 20) for v in g], fs=sr).astype(np.float32)
+    return np.stack([oaconvolve(x[:, c], h, mode="same") for c in range(x.shape[1])], 1).astype(np.float32)
+
+
+def say(a, mv=None):
+    if not a:
+        return ""
+    t = f"this beat's own balance: one of {a['of']} real songs of the genre (bass {a['bass'] * 100:.0f}%, width {a['width']:.2f}, highs {a['high'] * 100:.1f}%)"
+    for k, g in (mv or {}).items():
+        lo, hi = min(g), max(g)
+        t += f"; {k} tone " + " / ".join(f"{v:+.1f} dB at {BANDS[g.index(v)]} Hz" for v in dict.fromkeys((lo, hi)) if abs(v) >= 0.6)
+    return t
