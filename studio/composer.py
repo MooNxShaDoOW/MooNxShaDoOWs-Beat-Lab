@@ -1773,7 +1773,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 27, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 28, style: str = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2743,6 +2743,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.texture = {"off": 0.0, "light": 0.55, "heavy": 1.0}.get(F_.get("vinyl"), S.texture)
     S.feel = F_
     S.extras = XL_
+    CARRY_ = None
     if variety >= 27 and not plan and asked:
         named_play(S, asked)
     if variety >= 12 and not plan:
@@ -2750,6 +2751,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             open_verses(S, seed)
             if variety < 16:                                                  # 23 Dec (MooNxShaDoOW: "hooks chorus must be the same on a given beat")
                 second_hook(S, seed)
+        if variety >= 28 and not (follow or {}).get("like"):
+            import carry as CARRY_
+            CARRY_.carry(S, seed, _voice_window(F_, seed))
         if not (follow or {}).get("like"):                                    # (a beat like a song keeps the song's own places)
             if variety >= 13:
                 in_range(S)
@@ -2791,6 +2795,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                 S.locked = GV.lock(S)
             comp_ = TOUCH.comp(S, seed) if variety >= 23 else []
             S.turned = comp_ + (TOUCH.turns(S, seed) if F_.get("drums") != "strict" else []) + TOUCH.revoice(S, seed)
+            if variety >= 28 and CARRY_ and CARRY_.say(S):
+                S.turned = [CARRY_.say(S)] + S.turned
             _no_rub(S)
             if variety >= 24:
                 S.turned_ends = GV.ends(S, seed) if F_.get("drums") != "strict" else 0

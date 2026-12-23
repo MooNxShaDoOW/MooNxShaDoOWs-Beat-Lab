@@ -74,6 +74,11 @@ def run(CR, log_dir, beats_dir, ffmpeg, play=None):
         if not parts:
             continue
         import scipy.signal as sg
+        if J.get("save"):                                                     # its first seconds, to listen to: <beat> [way].wav next to the result
+            import soundfile as sf
+            y = sum(np.asarray(x, dtype=np.float32)[:int(float(J["save"]) * 44100)] for x in parts.values())
+            sf.write(os.path.join(d, "".join(c if c.isalnum() or c in " _-[]" else "_" for c in os.path.splitext(name.replace(".mp3", ""))[0]) + ".wav"),
+                     y * (0.8 / (float(np.abs(y).max()) + 1e-9)), 44100, subtype="PCM_16")
         P = {k: sg.resample_poly(np.asarray(x, dtype=np.float32).mean(1), 160, 147).astype(np.float32) for k, x in parts.items()}
         out["marks"][name] = {"_info": info, "_rms": {k: round(float(20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-9)), 1) for k, x in P.items()}}
         for v_, m in J["variants"].items():

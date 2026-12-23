@@ -52,6 +52,11 @@ def comp(S, seed):
         if k in ("verse", "bridge"):
             win += [(b, k, (b - b0) >= nb / 2) for b in range(b0, b0 + nb)]
     out, n_, done = [], 0, set()
+    carry_ = None
+    if ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 28:
+        import carry as carry_
+        if ((getattr(S, "design", None) or {}).get("carry") or {}).get("way", "switch") == "switch":
+            carry_ = None
     bars = {}
     for x in ns:
         bars.setdefault(int((x[0] + .04) / bar), []).append(x)
@@ -61,6 +66,9 @@ def comp(S, seed):
             out += g
             continue
         k, half = where[b]
+        if carry_ and carry_.keeps(S, b):                                     # variety 28: after the intro its loop goes on
+            out += g
+            continue
         hits = []                                                             # the strikes of this bar: notes within 45 ms are one hand
         for x in g:
             if hits and x[0] - hits[-1][0][0] < .045:
@@ -68,6 +76,9 @@ def comp(S, seed):
             else:
                 hits.append([x])
         end = max(b * bar + bar, max(x[0] + x[2] for x in g))
+        if carry_ and len(hits) >= 3 and max(len(h) for h in hits) == 1:       # ... and a rolled figure stays a rolled figure, softer
+            out += [(x[0], x[1], x[2], x[3] * .92) + tuple(x[4:]) for x in g]
+            continue
         if len(hits) >= 3 and max(len(h) for h in hits) == 1 and len({x[1] for x in g}) == len(g):   # a chord broken note by note -> laid down at once
             if half and late:
                 out += g

@@ -547,6 +547,9 @@ def _lab_play(name, swap=None):
     if not pj:
         return None, ""
     S, var = _copy.deepcopy(pj["S"]), dict(pj.get("var") or {})
+    if (swap or {}).get("_replay"):                                          # "_replay": {"variety": 28} = the same beat, written again with a newer step
+        S = _comp.compose(**dict(S.replay, **swap["_replay"]))
+        swap = {k: v for k, v in swap.items() if k != "_replay"}
     for k in [x for x in (swap or {}) if x.startswith("_")]:                # "_v25": true = with a newer mix step switched on
         setattr(S, k[1:], swap[k])
     S.inst.update({k: v for k, v in (swap or {}).items() if S.inst.get(k)})
