@@ -150,6 +150,7 @@ STATE = {"loading": True, "load_error": "", "S": None, "paths": None}
 JOB = {"running": False, "text": "", "t0": 0.0, "result": "", "error": "", "card": None, "n": 0, "stopping": False,
        "kind": "", "eta": None}
 JOB_LOCK = threading.Lock()
+RECENT = []         # the last 40 finished jobs, oldest first: {n, request, card, removed} (agents: with several jobs in a row "last" alone lost some)
 QUEUE = []          # requests waiting their turn (one studio job at a time)
 QUEUE_LOCK = threading.Lock()
 SAVE_LOCK = threading.RLock()   # 23 Dec (stress test): settings, ratings, albums and lyrics are saved one at a time - 8 at once lost a third of them
@@ -212,6 +213,19 @@ def _start(text: str) -> int:
                kind=_kind(text), eta=_eta(_kind(text)))
     threading.Thread(target=_run_job, args=(text,), daemon=True).start()
     return JOB["n"]
+
+
+def _stop_holds(n: int) -> None:
+    """Stop pressed in the job's very first moment came before the studio had numbered the job, and was lost (23 Dec): look again for a while."""
+    J = STATE["S"]._JOB
+    for _ in range(60):
+        time.sleep(0.05)
+        with JOB_LOCK:
+            if not JOB["running"] or JOB["n"] != n:
+                return
+            if J.get("busy") and J.get("mine") is not None and J["mine"] == J["id"]:
+                J["id"] += 1
+                return
 
 
 def _next_in_queue():
@@ -529,6 +543,8 @@ def _run_job(text: str):
         with JOB_LOCK:
             JOB["removed"] = removed
             JOB["last"] = {"n": n_, "card": card, "removed": list(removed)}
+            RECENT.append(dict(JOB["last"], request=show_text(text)))
+            del RECENT[:-40]
             JOB["stopping"] = False
             JOB["running"] = False
         _next_in_queue()
@@ -1251,6 +1267,13 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "why": str(e)[-200:]}, 500)
         if u.path == "/api/catalog":
             return self._json(catalog())
+        if u.path == "/api/results":   # every job finished after job number ?after= (the agent connector)
+            try:
+                a_ = int((q.get("after") or ["0"])[0])
+            except ValueError:
+                a_ = 0
+            with JOB_LOCK:
+                return self._json({"results": [r for r in RECENT if r["n"] > a_]})
         if u.path == "/api/net":
             return self._json({"online": net_ok()})
         if u.path == "/api/ping":
@@ -1373,14 +1396,20 @@ class H(BaseHTTPRequestHandler):
                 i = d.get("remove")
                 if isinstance(i, int) and 0 <= i < len(QUEUE):
                     QUEUE.pop(i)
+                if isinstance(d.get("remove_text"), str):   # by its words: the place in the line may have moved meanwhile
+                    for i_ in range(len(QUEUE) - 1, -1, -1):
+                        if d["remove_text"] in (QUEUE[i_], show_text(QUEUE[i_])):
+                            QUEUE.pop(i_)
+                            break
                 if d.get("clear"):
                     QUEUE.clear()
                 return self._json({"ok": True, "queue": [show_text(x) for x in QUEUE]})
         if u.path == "/api/stop":
-            S = STATE["S"]
-            if S is not None and JOB["running"]:
-                S._JOB["id"] += 1   # the studio's own stop: the running job quits at its next step
-                JOB["stopping"] = True
+            with JOB_LOCK:
+                if STATE["S"] is not None and JOB["running"]:
+                    STATE["S"]._JOB["id"] += 1   # the studio's own stop: the running job quits at its next step
+                    JOB["stopping"] = True
+                    threading.Thread(target=_stop_holds, args=(JOB["n"],), daemon=True).start()
             return self._json({"ok": True})
         if u.path == "/api/reveal":
             return self._json({"ok": _reveal_beat(d.get("name"))})

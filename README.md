@@ -56,6 +56,11 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
 - **"No drums", "no hooks", "no piano", "no tag", "2 minutes long"** are followed when an AI assistant or you write them in a request.
 - **Fairer scores**: closer to how people rated the beats; a calm genre is no longer marked down for being calm.
 - Fixed: muting the arp in the Mixer was refused, and "darker" also made the beat louder.
+- **AI assistants master it quickly**: a built-in guide with recipes, one field for everything you can ask for (length, hooks, verse length, what to leave
+  out), short reports as fields, side-by-side comparison of beats, no result missed when several beats are made in a row, and they can take back their
+  own waiting requests.
+- **Steadier**: stress tested with hundreds of requests at once. Stop now stops a beat at any step and never touches a song of your own in the beats
+  folder; asking for the same beat again after Stop works; nothing is lost when several things are saved at the same moment.
 
 ## What's new in v1.4.1 (December 23)
 
@@ -267,7 +272,7 @@ Everything you make and everything the studio learns about your taste stays on y
 | `composer.py`, `genre_dna.py` | writes the music: song form, chords, drums, bass, melodies - the rules of each genre |
 | `instruments.py`, `studio_synth.py` | plays it: the sample libraries and the studio's own synths |
 | `instrument_book.py` | every instrument: range, how it is played, when to use it, what it blends with, sources (written out as `docs/INSTRUMENTS.md`) |
-| `agent_connector.py`, `connect_agents.py` | the MCP server for AI assistants (it talks to the open Beat Lab), and its one-click setup |
+| `agent_connector.py`, `agent_guide.md`, `connect_agents.py` | the MCP server for AI assistants (it talks to the open Beat Lab), and its one-click setup |
 | `drummer.py` | plays the hats and small percussion the way a person would |
 | `timekeeper.py` | each beat's own hat / shaker / brush, and where it rests |
 | `maker_808.py` | builds each beat's own 808 |

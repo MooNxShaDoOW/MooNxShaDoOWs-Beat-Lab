@@ -101,7 +101,7 @@ class Connector(unittest.TestCase):
         A.STATE.update(S=types.SimpleNamespace(_studio_sync=run, _STAGE={}, _CALIB={}, _JOB={"id": 0}, mixer_info=lambda f: info),
                        paths=types.SimpleNamespace(BEATS_DIR=beats, LOG_DIR=logs), loading=False, load_error="")
         A.LOAD_GO.set()
-        A.catalog = lambda: {"ready": True, "genres": ["trap", "r&b"], "moods": ["dark"], "by_genre": {"trap": ["piano"]},
+        A.catalog = lambda: {"ready": True, "genres": ["trap", "r&b"], "moods": ["dark"], "styles": {"trap": [{"name": "detroit", "say": "x"}]}, "by_genre": {"trap": ["piano"]},
                              "instruments": [{"family": "Keys", "items": ["piano", "grand piano"]}]}
         A._tag_state = lambda: {"on": True, "own": ""}
         cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), A.H)
@@ -134,12 +134,17 @@ class Connector(unittest.TestCase):
         self.assertEqual(self.ai("list_beats")["beats"][0]["file"], b["file"])
         rep = self.ai("beat_report", file=b["file"][:-4])
         self.assertIn("more", rep)
-        self.assertIn("8.5/10", rep["report"])
+        self.assertEqual((rep["head_of_quality"], rep["biggest_fix"]), (8.5, "more bass"))
+        self.assertLess(len(json.dumps(rep)), 5000)
+        self.assertIn("8.5/10", self.ai("beat_report", file=b["file"], full=True)["report"])
 
     def test_3_wrong_names_are_explained_and_nothing_is_sent(self):
         n = len(self.seen)
         for t, a in (("make_beat", {"genre": "polka"}), ("make_beat", {"genre": "trap", "instruments": ["pian"]}), ("make_beat", {"genre": "trap", "bpm": 900}),
-                     ("make_beat", {"genre": "trap", "key": "H; stop"}), ("beat_like_song", {"link": "file:///C:/x"}), ("ask_studio", {"request": 'mixer edit {"a":1}'}),
+                     ("make_beat", {"genre": "trap", "key": "H; stop"}), ("make_beat", {"genre": "trap", "length_seconds": 9}),
+                     ("make_beat", {"genre": "trap", "hooks": 0, "hook_early": True}), ("make_beat", {"genre": "trap", "instruments": ["piano"], "leave_out": ["piano"]}),
+                     ("adjust_beat", {"make_it": ["darker", "brighter"]}), ("adjust_beat", {"make_it": ["purple"]}), ("compare_beats", {"files": ["", ""]}),
+                     ("cancel_waiting", {"request": "make his beat"}), ("how_to_use", {"topic": "cooking"}), ("beat_like_song", {"link": "file:///C:/x"}), ("ask_studio", {"request": 'mixer edit {"a":1}'}),
                      ("change_beat", {"instruments": {"lead": "banjo"}}), ("change_beat", {"mute": ["choir"]}), ("beat_report", {"file": "..\\..\\secret.mp3"}),
                      ("save_users_rating", {"file": "", "score": 9})):
             r = self.ai(t, **a)
@@ -183,6 +188,67 @@ class Connector(unittest.TestCase):
         finally:
             self.hold.set()
         self.ai("wait_for_beats")
+
+    def test_61_everything_the_user_can_ask_for_has_a_field(self):
+        r = self.ai("make_beat", genre="RnB", hooks=0, length_seconds=120, verse_bars=8, leave_out=["drums", "Producer tag"])
+        self.assertEqual(r["sent"], "make a r&b beat, 8 bar verses, no hooks, 120 seconds long, no drums, no producer tag")
+        self.assertEqual(self.ai("make_beat", genre="Detroit")["sent"], "make a detroit beat")
+        b = self.ai("list_beats", limit=1)["beats"][0]["file"]
+        self.assertEqual(self.ai("adjust_beat", make_it=["darker", "space for vocals"], file=b, how_much="a little")["sent"],
+                         f"make it a little darker, a little space for my vocals {b}")
+        self.ai("wait_for_beats", all_done=True)
+
+    def test_62_no_result_is_ever_missed(self):
+        self.ai("wait_for_beats", all_done=True)
+        self.hold.clear()
+        try:
+            for _ in range(4):
+                self.ai("make_beat", genre="trap")
+        finally:
+            self.hold.set()
+        w = self.ai("wait_for_beats", all_done=True)
+        self.assertEqual(len(w["results"]), 4)
+        self.assertEqual(len({x["beats"][0]["file"] for x in w["results"]}), 4)
+        self.assertIn("nothing new", self.ai("wait_for_beats")["note"])
+
+    def test_63_it_takes_back_only_its_own_waiting_requests(self):
+        self.hold.clear()
+        try:
+            self.ai("make_beat", genre="trap")
+            http(self.port, "/api/run", json.dumps({"text": "make his beat", "queue": True}).encode())
+            self.ai("make_beat", genre="trap", moods=["dark"])
+            r = self.ai("cancel_waiting")
+            self.assertEqual((r["cancelled"], r["queue"]), (["make a dark trap beat"], ["make his beat"]))
+        finally:
+            self.hold.set()
+        self.ai("wait_for_beats", all_done=True)
+
+    def test_64_compare_and_the_best(self):
+        fs = [b["file"] for b in self.ai("list_beats", limit=2, sort="best", min_score=8, genre="Trap")["beats"]]
+        c = self.ai("compare_beats", files=fs)
+        self.assertEqual((len(c["beats"]), c["first"]), (2, None))
+        self.assertEqual(self.ai("list_beats", min_score=9)["found"], 0)
+
+    def test_65_the_guide_is_true(self):
+        g = self.ai("how_to_use")
+        self.assertEqual(g["topics"], ["start", "recipes", "improve", "scores", "genres", "mistakes"])
+        self.assertTrue(self.ai("how_to_use", topic="scores")["guide"].startswith("## scores"))
+        ts = {t["name"]: t for t in self.ai.ask("tools/list", {})["tools"]}
+        import re
+        for name, args in re.findall(r"\b([a-z]+(?:_[a-z]+)+)\(([^`]*?)\)", g["guide"]):            # every tool and every field it names exists
+            self.assertIn(name, ts)
+            for a in re.findall(r"(\w+)=", args):
+                self.assertIn(a, ts[name]["inputSchema"]["properties"], (name, a))
+        self.assertTrue(ts["list_beats"]["annotations"]["readOnlyHint"])
+        self.assertFalse(ts["make_beat"]["annotations"]["readOnlyHint"])
+
+    def test_66_a_real_report_becomes_fields(self):
+        C = load("connector_under_test", CONNECTOR)
+        d = C._read_report("Head of Quality: 6.5/10 - biggest fix: energy\ncomposed: boom bap at 94\nTHE TEAM (each hears it):\n  Producer 7/10 - Hooks barely lift.\n"
+                           "      + good\n      - flat\n  A&R 8/10 - ok.\n      + fine\nTEAM VERDICT 7.9/10 - x\nWhy it may sound bad (most important first):\n  - ENERGY - flat\n"
+                           "What works:\n  + tone\nAI listening:\n  mix numbers: bass 53%\nTry next:\n  > Another take\n(AI)")
+        self.assertEqual((d["head_of_quality"], d["team_average"], d["team"]["Producer"], d["team"]["A&R"]), (6.5, 7.9, {"score": 7.0, "complains": ["flat"]}, {"score": 8.0}))
+        self.assertEqual((d["problems"], d["works"], d["try_next"], d["numbers"]), (["ENERGY - flat"], ["tone"], ["Another take"], "bass 53%"))
 
     def test_7_web_pages_are_kept_out(self):
         for h, code in (({}, 200), ({"Origin": f"http://127.0.0.1:{self.port}"}, 200), ({"Origin": "https://evil.example"}, 403), ({"Origin": "null"}, 403),
