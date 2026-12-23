@@ -2101,6 +2101,9 @@ def edit_beat(beat: str, changes: dict) -> str:
                 continue
             notes.append(f"{role}: {_pretty(S.inst.get(role))} -> {_pretty(nm)}")
             S.inst[role] = nm
+            k_ = _comp.fit_swap(S, role)
+            if k_:
+                notes[-1] += f" (moved {abs(k_) // 12} octave{'s' if abs(k_) > 12 else ''} {'down' if k_ < 0 else 'up'} to where it plays)"
             ed["swapped"] = sorted(set(ed.get("swapped") or []) | {role})   # the judge: his pick, not a fault
     if isinstance(ch.get("sound"), dict):                                     # 22 Dec: a part's tone / touch / note length
         S.design = dict(getattr(S, "design", None) or {"oct": {}, "tone": {}, "space": 1.0, "width": 1.0, "swap_sides": False})
@@ -2186,6 +2189,12 @@ def edit_beat(beat: str, changes: dict) -> str:
     if not notes:
         return _finish("ERROR: nothing to change - move a slider, pick another instrument or press New on a part first.")
     S.mix_edit = ed
+    _RESEARCH["notes"] = []                                                   # nothing was looked up for this one (a line of the beat before stayed)
+    _RESEARCH.pop("song", None)
+    if ch.get("kit") or ch.get("808") or (ch.get("inst") or {}).get("bass"):
+        var["label"] = f"kit '{var.get('kit')}'" + (f" + 808 '{var.get('808')}'" if S.inst.get("bass") == "808" and not _comp.made_808(S) else "")
+    for t_ in _comp.extreme_mix(S):
+        _warn(f"your mix: {t_} - your choice, not counted in the score")
     try:
         S.checks = _comp.producer_review(S)
     except Exception:

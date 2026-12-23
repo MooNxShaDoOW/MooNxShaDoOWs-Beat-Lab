@@ -766,7 +766,7 @@ def _verdicts(r):
         else:
             out.append(("PASS" if ok else "WARN", f"hooks at {h1}s and {h2}s {'follow the 30s / +40s rule' if ok else 'break the 30s / +40s rule'}"))
         for i, (h, (start, rise)) in enumerate(zip((h1, h2), r.get("hook_starts") or []), 1):
-            if rise > 0.12 and abs(start - h) > 3:
+            if rise > 0.12 and abs(start - h) > 3 and not r.get("composed"):   # (a composed beat's marker IS the section)
                 out.append(("WARN", f"hook {i} is marked at {h}s but the section really starts at ~{start:.0f}s - a singer coming in at {h}s would be late"))
             elif rise > 0.12:
                 out.append(("PASS", f"hook {i} lands on a section start ({h}s)"))

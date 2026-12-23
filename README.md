@@ -36,6 +36,13 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   works, how every review is calculated, tips and tricks
 - 15 languages, its own app window, everything runs on your PC
 
+## What's new in v1.4.1 (December 23)
+
+- **Swapping an instrument in the Mixer** moves the whole part to where that instrument plays, so the melody keeps its shape.
+- **Fairer reviews**: normal drums over dark instruments (choir, organ, pads) are no longer called "clicky", and a new beat no
+  longer gets a false "the hook starts late" warning. A very extreme mix is now pointed out - still your choice, not counted.
+- Reports of a Mixer edit no longer show a line from the beat before; the Researcher knows every instrument by name.
+
 ## What's new in v1.4 (December 23)
 
 - **Export for your music program** (FL Studio, Ableton, Logic and others): one click on any beat you made gives you one
@@ -186,7 +193,7 @@ Honest downsides: it needs an NVIDIA graphics card (6 GB recommended), about 25 
 (about 12 GB of downloads), and it makes instrumentals - it doesn't sing.
 
 ## Install
-1. Download **[MooNxShaDoOWs-Beat-Lab-v1.4.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
+1. Download **[MooNxShaDoOWs-Beat-Lab-v1.4.1.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
    e.g. `D:\MooNxShaDoOWs-Beat-Lab`. (Extract the zip first - Setup can't run from inside it.)
    Windows may show **"Windows protected your PC"** the first time (Setup isn't signed with a paid certificate):
    click **More info** -> **Run anyway**.

@@ -74,7 +74,8 @@ class OurOwnChoicesAreNotFaults(unittest.TestCase):
     @unittest.skipIf(C is None or not hasattr(C, "_clicky"), "critic not importable here")
     def test_ticks_nobody_hears(self):
         self.assertFalse(C._clicky({"rate": 4.4, "spike_db": 44.4, "out_db": -29.7}))   # soft hats over a dark bridge (g-funk, 98 BPM)
-        self.assertTrue(C._clicky({"rate": 4.4, "spike_db": 30.0, "out_db": -20.0}))
+        self.assertFalse(C._clicky({"rate": 5.2, "spike_db": 35.7, "out_db": -22.1}))   # plain drums over a choir (phonk, 132 BPM)
+        self.assertTrue(C._clicky({"rate": 4.4, "spike_db": 30.0, "out_db": -14.0}))
         self.assertTrue(C._clicky({"rate": 1.0, "spike_db": 5.0, "out_db": -6.0}))
 
     @unittest.skipIf(C is None or not hasattr(C, "_panel"), "critic not importable here")

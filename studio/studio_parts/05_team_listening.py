@@ -593,7 +593,7 @@ CLICKY = {"rate": 4.0, "spike_db": 27.0, "loud_out_db": -7.0}   # from MooNxShaD
 
 def _is_clicky(t: dict) -> bool:
     return bool(t) and ((t.get("rate", 0) >= CLICKY["rate"] and t.get("spike_db", 0) >= CLICKY["spike_db"]
-                         and t.get("out_db", 0) >= -28.0)   # (23 Dec: heard at all - soft hats over a dark bridge read "44 dB")
+                         and t.get("out_db", 0) >= -20.0)   # (23 Dec: heard at all: his clicky beats had them at -12; plain drums over a dark choir or organ read "35 dB" at -22)
                         or t.get("out_db", -99) >= CLICKY["loud_out_db"])
 
 

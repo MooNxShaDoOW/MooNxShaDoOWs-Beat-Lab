@@ -420,6 +420,10 @@ def _research_style(text: str) -> dict:
     words = [w for w in re.findall(r"[a-z&'\-]+", clean.lower()) if w not in _STOP and len(w) > 2]
     rest_words = [w for w in re.findall(r"[a-z&'\-]+", rest.lower()) if w not in _STOP and len(w) > 2]
     inst = {k.lower() for k in INSTRUMENT_PROFILES}
+    try:                                                                      # every instrument the studio plays, word by word ("distorted lead")
+        inst |= {w for n_ in list(_ins.SPECS) + list(_ins.SYNTHS) for w in re.findall(r"[a-z]+", str(_pretty(n_)).lower())}
+    except Exception:
+        pass
     unknown = [w for w in rest_words if w not in inst and w not in _MOODS and not re.match(r"^\d", w)]
     if known and not unknown:
         if changed:

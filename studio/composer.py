@@ -1250,6 +1250,37 @@ def user_choices(S) -> dict:
     return out
 
 
+def fit_swap(S, role) -> int:
+    """23 Dec: an instrument swapped in by hand - the WHOLE part moves by octaves to where that instrument plays, so its melody
+    keeps its shape (a tuba given a synth's high line had every note folded down on its own). Returns the semitones moved."""
+    import instrument_book as IB
+    e, ns = IB.entry(S.inst.get(role)), S.notes.get(role)
+    if role == "bass" or not e or not ns:
+        return 0
+    oc = ((getattr(S, "design", None) or {}).get("oct") or {}).get(role, 0) if role in ("lead", "counter") else 0
+    off = lambda k: sum(not e["lo"] <= n[1] + oc + k <= e["hi"] for n in ns)
+    k = min((0, -12, 12, -24, 24, -36, 36), key=lambda k: (off(k), abs(k)))
+    if k and off(k) < off(0):
+        S.notes[role] = [(n[0], n[1] + k) + tuple(n[2:]) for n in ns]
+        return k
+    return 0
+
+
+def extreme_mix(S) -> list:
+    """His Mixer is his choice and never marks a beat down - but the report says it plainly when a setting is that far out."""
+    G = mix_gains(S)
+    db = {p: (20 * math.log10(v) if v > 0 else -99.0) for p, v in G.items()}
+    has = lambda p: bool(S.notes.get(p)) if p in S.notes else any(d[1] in {"hats": ("hat", "ohat")}.get(p, (p,)) for d in S.drums)
+    loud = [p for p, v in db.items() if v >= 9 and has(p)]
+    gone = [p for p in ("kick", "snare", "bass", "lead") if db.get(p, 0) <= -18 and has(p)]
+    out = []
+    if loud:
+        out.append(f"{', '.join(loud)} far above everything else (+{max(db[p] for p in loud):.0f} dB)")
+    if gone:
+        out.append(f"{', '.join(gone)} can hardly be heard")
+    return out
+
+
 def mix_gains(S) -> dict:
     """part -> linear gain: the genre settings (S.prefs) with this beat's own edits on top (S.mix_edit)."""
     pf = getattr(S, "prefs", None) or {}

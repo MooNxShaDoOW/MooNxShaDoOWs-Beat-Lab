@@ -136,6 +136,24 @@ class HisMixerCounts(unittest.TestCase):
                     S = make(g, sd, prefs={"inst": {part: {inst: 100}}})
                     self.assertIn(inst, set(S.inst.values()), (g, sd, part, inst))
 
+    def test_a_swapped_instrument_keeps_the_melody(self):
+        S = make("rage", 5)
+        S.notes["lead"] = [(i * 0.5, 65 + (i % 11), 0.4, 0.8) for i in range(40)]
+        S.design.setdefault("oct", {})["lead"] = 0
+        S.inst["lead"] = "tuba"
+        self.assertEqual(C.fit_swap(S, "lead"), -24)
+        self.assertEqual([n[1] for n in S.notes["lead"]], [65 + (i % 11) - 24 for i in range(40)])
+        self.assertEqual(C.fit_swap(S, "lead"), 0)                            # already where it plays
+
+    def test_an_extreme_mix_is_said(self):
+        S = make("trap", 5)
+        self.assertEqual(C.extreme_mix(S), [])
+        S.notes["lead"] = S.notes.get("lead") or [(1.0, 70, 0.5, 0.8)]
+        S.mix_edit = {"volume": {"lead": 12, "snare": -30}}
+        t = " ".join(C.extreme_mix(S))
+        self.assertIn("lead far above", t)
+        self.assertIn("snare can hardly", t)
+
 
 if __name__ == "__main__":
     unittest.main()
