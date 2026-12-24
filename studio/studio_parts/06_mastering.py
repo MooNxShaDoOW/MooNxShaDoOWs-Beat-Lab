@@ -130,6 +130,32 @@ def _punchy_master(mix_wav: str, final_wav: str, mp3_out: str, meta_args: list) 
         shutil.copyfile(final_wav, _ADAPT["master_wav"])
 
 
+def _bass_back(inputs, mix_, mix_wav: str, work_dir: str, want: float) -> None:
+    """24 Dec (variety 32): the beat left the composer with the record's low end and the instruments' compressors moved it - a trap beat went from 78% to
+    86% (muddy), a phonk beat from 55% to 43%. The finished mix is read again and only the bass's own low end is moved back (3 dB at most)."""
+    share = lambda: float(_tc.mix_profile(mix_wav, FFMPEG).get("bass") or 0)
+    first = now = share()
+    if first <= 0.02 or abs(first - want) < 0.03:
+        return
+    y, sr = sf.read(inputs[1], dtype="float32", always_2d=True)
+    from scipy.signal import butter, sosfiltfilt
+    low = sosfiltfilt(butter(2, 120.0, "lp", fs=sr, output="sos"), y, axis=0).astype("float32")
+    db, new = 0.0, os.path.join(work_dir, "bass_back.wav")
+    for _ in range(3):
+        step = 10 * np.log10((want / (1 - want)) / max(1e-3, now / max(1e-3, 1 - now)))
+        nxt = max(-3.0, min(3.0, db + step))
+        if abs(nxt - db) < 0.2:
+            break
+        db = nxt
+        sf.write(new, y + low * (10 ** (db / 20) - 1), sr, subtype="FLOAT")
+        mix_([inputs[0], new, inputs[2]])
+        now = share()
+        if abs(now - want) < 0.02:
+            break
+    _STAGE["bass_back"] = {"before": round(first, 3), "after": round(now, 3), "want": round(want, 3), "db": round(db, 1)}
+    _FIXES_PRE.append(f"the bass's low end {db:+.1f} dB: the mix had moved it from the record it aims at ({first * 100:.0f}% -> {now * 100:.0f}%, aim {want * 100:.0f}%)")
+
+
 def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_dir: str, bus_gain: str = "") -> None:
     """Pass 1: mix (EQ/compression) to a float WAV without loudness normalisation.
     Measure it: loudness, clicks/pops, phase. Pass 2: exact gain to the target loudness + only the repairs
@@ -140,11 +166,19 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
     fc_mix = re.sub(r",loudnorm=[^\[]*?\[out\]", "," + (bus_gain + "," if bus_gain else "") + _master_bands()
                     + ("anull[out]" if _ADAPT.get("composed") and _ADAPT.get("punchy_master") else "alimiter=limit=0.97:level=false[out]"), fc)
     mix_wav = os.path.join(work_dir, "mix_pass1.wav")
-    cmd = [FFMPEG, "-y", "-v", "error"]
-    for p in inputs:
-        cmd += ["-i", p]
-    subprocess.run(cmd + ["-filter_complex", fc_mix, "-map", "[out]", "-c:a", "pcm_f32le", mix_wav], check=True, capture_output=True)
+    def mix_(files):
+        cmd = [FFMPEG, "-y", "-v", "error"]
+        for p in files:
+            cmd += ["-i", p]
+        subprocess.run(cmd + ["-filter_complex", fc_mix, "-map", "[out]", "-c:a", "pcm_f32le", mix_wav], check=True, capture_output=True)
+    mix_(inputs)
     _stop_point()
+    if _ADAPT.get("composed") and _ADAPT.get("bass_aim") and len(inputs) == 3:
+        try:
+            _bass_back(inputs, mix_, mix_wav, work_dir, float(_ADAPT["bass_aim"]))
+        except Exception as e:
+            _warn(f"the low end couldn't be checked after the mix ({str(e)[-60:]})")
+            mix_(inputs)
     if _ADAPT.get("composed") and _ADAPT.get("punchy_master"):
         try:
             _punchy_master(mix_wav, os.path.join(work_dir, "mix_final.wav"), mp3_out, meta_args)

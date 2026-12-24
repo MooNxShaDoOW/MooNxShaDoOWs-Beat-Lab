@@ -47,6 +47,8 @@ def pick(genre, seed, last=()):
         v = [float(x["profile"][k]) for x in R]
         w = SONG * v[i] + (1 - SONG) * float(np.median(v))
         out[k] = round(float(np.clip(w, np.percentile(v, 12), np.percentile(v, 88))), 4)
+    v = [float(x["profile"]["bass"]) for x in R]                              # a phonk beat aimed at the one record with half the low end of the others: thin (24 Dec)
+    out["bass"] = round(float(np.clip(out["bass"], np.percentile(v, 22), np.percentile(v, 88))), 4)
     out["width"] = max(0.17, out["width"])                                    # (nearly mono was rightly marked narrow)
     c = np.array([x["curve"] for x in R], float)
     out["curve"] = [round(float(x), 2) for x in np.clip(SONG * c[i] + (1 - SONG) * np.median(c, 0), np.percentile(c, 12, axis=0), np.percentile(c, 88, axis=0))]

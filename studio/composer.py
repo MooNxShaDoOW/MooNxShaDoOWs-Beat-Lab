@@ -2678,7 +2678,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                     # root / fifth / octave of the next bar (genre DNA: "slides lead into important notes, never every note")
                     blk = b // 8
                     if blk not in slide_bars:
-                        nsl = {"none": 0, "few": 1, "many": 3}.get(F_.get("slides"), int(BD.get("slides_per_8_bars", 0)))
+                        nsl = {"none": 0, "few": 1, "many": 3}.get(F_.get("slides"), int(BD.get("slides_per_8_bars", 0)) + (1 if variety >= 32 and g == "drill" and not style else 0))   # (24 Dec: the sliding 808 leads a drill beat, like its UK and NY styles)
                         cands_ = [3, 7, 5, 1, 6, 2] if nsl else []
                         slide_bars[blk] = {blk * 8 + c for c in rng.sample(cands_[:4], min(nsl, 4))} if nsl else set()
                     short = BD.get("verse_short", 1.0) if kind == "verse" else 1.0
@@ -4591,6 +4591,9 @@ def aim_at_refs(S, drums, bass, melody):
         melody = np.stack([mid_ + side_ * k_, mid_ - side_ * k_], 1).astype(np.float32)
     after = _mix_read(drums, bass, melody)
     S.aim = {"before": before, "after": after, "target": T}
+    his_ = any(v_ != 1.0 for v_ in mix_gains(S).values())
+    if getattr(S, "v32", False) and own_ and "bass" in T and not his_:        # his own volumes are never moved back
+        S.bass_aim = min(0.80, max(0.3, float(T["bass"])))
     note = ((f"aimed at the linked song's own balance (its instrumental): " if song_ else AIMS.say(own_, getattr(S, "tone_moves", None)) + ": " if own_.get("curve") else f"aimed at the {S.genre} references: ") + f"bass {before['bass']:.2f}->{after['bass']:.2f} ({'song' if song_ else 'refs'} {T.get('bass', 0):.2f}), "
             f"width {before['width']:.2f}->{after['width']:.2f} ({T.get('width', 0):.2f}), "
             f"punch {before['punch_db']:.1f}->{after['punch_db']:.1f} dB ({T.get('punch_db', 0):.1f})")

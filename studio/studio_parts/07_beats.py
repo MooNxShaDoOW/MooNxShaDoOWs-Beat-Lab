@@ -518,6 +518,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         _ADAPT["punchy_master"] = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 15   # older beats re-play with their own master
         _ADAPT["calm"] = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 16            # level sections, -14 LUFS, few touches
         _ADAPT["seed"] = S.seed
+        _ADAPT["bass_aim"] = getattr(S, "bass_aim", None)                     # the low end the finished mix is brought back to (variety 32)
         _ADAPT["sub_hit"] = (getattr(S, "oneoff", None) or {}).get("sub")
         _ADAPT["genre"], _ADAPT["bpm"] = S.genre, float(S.bpm)   # the master's hook move depends on the genre (smooth ones glide)
         _PRE_STEMS[raw] = best["stems"]
