@@ -1773,7 +1773,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 30, style: str = None, aim: dict = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 31, style: str = None, aim: dict = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -2242,6 +2242,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             S.design["tone"] = dict(S.design.get("tone") or {}, chords=STY.STYLES[style]["tone"], lead=STY.STYLES[style]["tone"])
 
     fb = pf * S.bar_s
+    natural_ = False
     if plan:
         S.sections = [tuple(x) for x in plan["sections"]]
         S.n_bars = sum(nb for _, _, nb in S.sections)
@@ -2280,6 +2281,10 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             S.rules = R_
         if variety >= 22 and not fsecs_ and not R_.get("verse_bars") and not verse_bars:   # a long song: no verse of three minutes
             secs = _break_up(secs, fb, R_.get("bridge") is not False)
+        natural_ = variety >= 31 and not fsecs_ and not getattr(S, "rules", None) and not verse_bars   # 24 Dec: around 3:30, not exactly - no verse of 13 bars
+        if natural_:
+            import story as STORY
+            secs = STORY.natural(secs, fb, duration)
         S.sections, t = [], 0
         for name, n in secs:
             S.sections.append((name, t, n * pf))
@@ -2287,6 +2292,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         S.n_bars = t
         if getattr(S, "rules", None) or S.form == "song":                     # his rules / the song's layout set the bars:
             duration = S.n_bars * S.bar_s                                     # the song is as long as its sections
+        if natural_:
+            duration = S.n_bars * S.bar_s + STORY.TAIL                        # ... and its last chord rings out
     if S.bar_s / 8 > 0.24:   # 8th-note hats slower than ~0.24 s stop sounding like trap hats: play 16ths
         S.hat16 = True
     hooks = [b for n, b, _ in S.sections if n.startswith("hook")] or [0]
@@ -2750,7 +2757,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.texture = {"off": 0.0, "light": 0.55, "heavy": 1.0}.get(F_.get("vinyl"), S.texture)
     S.feel = F_
     S.extras = XL_
-    CARRY_ = None
+    CARRY_ = STORY_ = None
     if variety >= 27 and not plan and asked:
         named_play(S, asked)
     if variety >= 12 and not plan:
@@ -2761,6 +2768,12 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         if variety >= 28 and not (follow or {}).get("like"):
             import carry as CARRY_
             CARRY_.carry(S, seed, _voice_window(F_, seed))
+        STORY_ = None
+        if variety >= 31 and not (follow or {}).get("like"):
+            import story as STORY_
+            STORY_.own_sound(S, (seed or 0) * 10 + int(alt or 0), {str(x_).rstrip("7") for x_ in asked or ()})
+            STORY_.keep_own(S)
+            STORY_.fill_up(S)
         if not (follow or {}).get("like"):                                    # (a beat like a song keeps the song's own places)
             if variety >= 13:
                 in_range(S)
@@ -2818,7 +2831,18 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
                 S.turned = (getattr(S, "turned", None) or []) + [t_]
         if CARRY_:
             CARRY_.trim(S)
+        if STORY_:                                                            # (the players may have carried a part into the next phrase)
+            STORY_.keep_own(S)
+            STORY_.fill_up(S)
+            STORY_.lead_in(S, (seed or 0) * 10 + int(alt or 0), F_.get("drums") == "strict", F_.get("hook_drop"))
+            STORY_.no_air(S)
         same_hooks(S)
+        if STORY_:
+            if natural_:
+                STORY_.ending(S)
+            t_ = STORY_.say(S)
+            if t_:
+                S.turned = (getattr(S, "turned", None) or []) + [t_]
     S.checks = producer_review(S)
     if getattr(S, "human", False):                                            # the Session Player's notes for the team report
         S.checks.append((True, session_player_note(S)))
@@ -3380,7 +3404,7 @@ def hook_grows(S, seed):
     a, m, e = b0 * S.bar_s - 0.02, (b0 + nb // 2) * S.bar_s - 0.02, (b0 + nb) * S.bar_s - 0.02
     at = lambda p, lo, hi: [x for x in S.notes.get(p) or [] if lo <= x[0] < hi]
     here = [p for p in ("chords", "lead", "counter", "pad", "double", "arp") if at(p, a, e)]
-    waits = [p for p in ("counter", "arp", "double", "pad") if at(p, a, m) and at(p, m, e)]
+    waits = [p for p in ("counter", "arp", "double", "pad") if at(p, a, m) and at(p, m, e) and p != (S.design or {}).get("hook_sound")]   # (its own sound is there from the first bar)
     can = (["enters"] * 2 if waits and len(here) >= 4 else []) + (["octave"] if at("lead", m, e) else []) + (["open"] if any(p == "hat" for t, p, _ in S.drums if m <= t < e) else [])
     if not can:
         return
@@ -5602,7 +5626,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
         parts_ = {k: (x_ * lift_[:len(x_), None]).astype(np.float32) for k, x_ in parts_.items()}
     out = {"drums": drums[:L], "bass": bass[:L], "melody": melody[:L]}
     mix = out["drums"] + out["bass"] + out["melody"]
-    f = int(4.0 * SR)                                                       # a clean fade at the very end
+    f = int((1.6 if (getattr(S, "design", None) or {}).get("ends") else 4.0) * SR)                                                       # a clean fade at the very end
     pk = float(np.abs(mix).max()) + 1e-9
     g = 10 ** (-1 / 20) / pk
     for k in out:
