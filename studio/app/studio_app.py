@@ -801,6 +801,20 @@ def rate(file_name: str, score: float, note: str = "") -> dict:
 PEAKS_DIR = os.path.join(APP_DIR, "cache", "peaks")
 
 
+def wave_shape(x, sr, n):
+    """The wave's picture, 0-1. 24 Dec (MooNxShaDoOW: "hook waves dont match"): each bar of the picture took the one highest peak in its 0.44 s, so it
+    depended on where the kicks fell between two bars - three identical hooks were drawn three ways. Now each looks at how loud the music is around
+    it (about a second), so the same music gets the same picture."""
+    import numpy as np
+    f = max(1, int(sr * 0.05))
+    m = len(x) // f
+    e = (x[: m * f].reshape(m, f) ** 2).mean(1)
+    w = np.hanning(33)[1:-1]                                                  # 31 steps of 50 ms: soft edges
+    e = np.convolve(np.pad(e, 15, mode="edge"), w / w.sum(), mode="valid")
+    v = np.sqrt(np.interp((np.arange(n) + 0.5) * m / n, np.arange(m) + 0.5, e))
+    return (v / (v.max() + 1e-9)) ** 0.9
+
+
 def peaks(name: str, n: int = 480) -> list:
     import subprocess
     import numpy as np
@@ -809,7 +823,7 @@ def peaks(name: str, n: int = 480) -> list:
     if not os.path.isfile(fp):
         return []
     os.makedirs(PEAKS_DIR, exist_ok=True)
-    cp = os.path.join(PEAKS_DIR, re.sub(r"[^\w.-]+", "_", name) + f".{int(os.path.getmtime(fp))}.json")
+    cp = os.path.join(PEAKS_DIR, re.sub(r"[^\w.-]+", "_", name) + f".{int(os.path.getmtime(fp))}.v2.json")
     if os.path.exists(cp):
         try:
             return json.load(open(cp, encoding="utf-8"))
@@ -821,9 +835,7 @@ def peaks(name: str, n: int = 480) -> list:
     x = np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
     if len(x) < n:
         return []
-    k = len(x) // n
-    pk = np.abs(x[: k * n]).reshape(n, k).max(1)
-    pk = (pk / (pk.max() + 1e-9)) ** 0.7
+    pk = wave_shape(x, 2000, n)
     out = [round(float(v), 3) for v in pk]
     try:
         with open(cp, "w", encoding="utf-8") as fh:

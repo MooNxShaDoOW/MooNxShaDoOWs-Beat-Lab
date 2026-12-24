@@ -134,5 +134,21 @@ class Melodies(unittest.TestCase):
                 self.assertIn("Melodist", ML.say(t))
 
 
+class WavePicture(unittest.TestCase):
+    def test_the_same_hook_is_drawn_the_same(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "studio_app.py"), encoding="utf-8").read()
+        ns = {}
+        i = src.index("def wave_shape")
+        exec(src[i:src.index("def peaks(")], ns)
+        sr, rng = 2000, np.random.default_rng(2)
+        beat_ = np.concatenate([np.exp(-np.arange(int(sr * .79)) / 200) * rng.normal(0, 1, int(sr * .79)) for _ in range(32)])
+        x = np.concatenate([beat_ * .3, beat_, beat_[:sr * 7] * .3, beat_, beat_ * .2])
+        v = ns["wave_shape"](x, sr, 480)
+        at = lambda t0: np.interp((t0 + np.linspace(1, 24, 50)) / (len(x) / sr) * 480 - .5, np.arange(480), v)
+        a = len(beat_) / sr
+        self.assertLess(np.abs(at(a) - at(2 * a + 7)).max(), 0.06)
+        self.assertGreater(at(a).mean(), 1.8 * at(0).mean())                  # and a quiet part still looks quiet
+
+
 if __name__ == "__main__":
     unittest.main()
