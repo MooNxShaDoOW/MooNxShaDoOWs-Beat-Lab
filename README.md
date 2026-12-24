@@ -57,7 +57,7 @@ Everything that changed, in this version and the ones before: **[CHANGELOG.md](C
 Everything you make and everything the studio learns about your taste stays on your PC, in your own folders.
 
 ## Install
-1. Download **[MooNxShaDoOWs-Beat-Lab-v1.5.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
+1. Open the **[latest release](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)**, download the `MooNxShaDoOWs-Beat-Lab` zip under *Assets* and unzip it where you have space,
    e.g. `D:\MooNxShaDoOWs-Beat-Lab`. (Extract the zip first - Setup can't run from inside it.)
    Windows may show **"Windows protected your PC"** the first time (Setup isn't signed with a paid certificate):
    click **More info** -> **Run anyway**.
@@ -107,7 +107,7 @@ Your beats and what the studio learned about your taste are kept unless you tick
 ## Found a problem? Have an idea?
 
 [**Report it here**](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/issues/new/choose) - a short form, takes a minute.
-Feedback from real PCs is the fastest way to make the Beat Lab better.
+Feedback from real PCs is the fastest way to make the Beat Lab better. Want to change the code? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## How the code is organised (inside `studio/`)
 | Where | What |
