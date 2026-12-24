@@ -4533,6 +4533,7 @@ def aim_at_refs(S, drums, bass, melody):
         S.tone_moves = AIMS.moves(drums + bass + melody, own_["curve"], SR, getattr(S, "v32", False))
         melody = AIMS.shape(melody, S.tone_moves["melody"], SR) if "melody" in S.tone_moves else melody
         drums = AIMS.shape(drums, S.tone_moves["drums"], SR) if "drums" in S.tone_moves else drums
+        bass = AIMS.shape(bass, S.tone_moves["bass"], SR) if "bass" in S.tone_moves else bass
     # 1) punch: denser drums where the references are denser (a softer clip of the kit's peaks, never below 4.5 dB)
     if "punch_db" in T and before["punch_db"] > T["punch_db"] + 0.5 and not F_.get("punch"):
         lo_ = _onepole(_onepole(drums, 150.0, "lp"), 150.0, "lp").astype(np.float32)   # the kick's low end is never

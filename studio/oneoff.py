@@ -22,6 +22,8 @@ SR = 44100
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples", "studio_built", "strokes")
 N = int(.30 * SR)
 #  the families, and who uses them (weights)
+#  (24 Dec, 75 hats played inside six finished beats, heard by the studio's own ear: short ones with a quick start sat best in every genre; sandpaper and
+#  cloth, slow starts, double strokes and a very coarse sampler made the mix worse - so the first two are gone and the others are rare or shorter)
 FAMILY = {"stick": ("hat_stick", "hat_tight", "hat_shank", "hat_tightshank"), "loose": ("hat_loose", "hat_looseshank", "hat_quarter", "hat_quartershank"),
           "foot": ("hat_foot",), "wire": ("hat_brush", "hat_tightbrush", "hat_loosebrush", "hat_quarterbrush"), 
           "gourd": ("shaker_double", "shaker_high", "shaker_low", "shaker_slap"), "jingle": ("tamb_hit", "tamb_shake")}
@@ -29,17 +31,17 @@ SAYS = {"stick": "a stick on a tight hi-hat", "loose": "a loose hi-hat", "foot":
         "gourd": "a real shaker", "jingle": "a real tambourine", "beads": "beads in a gourd", "wood": "a small wood block", "skin": "fingertips on skin", "cloth": "cloth being rubbed",
         "breath": "a breath, 'ts'", "analog": "an old drum machine's hat", "hiss": "a gate on tape hiss", "sand": "sandpaper", "snap": "a soft finger snap"}
 FOR = {"trap": dict(stick=3, analog=3, hiss=2, breath=1, foot=1, beads=1), "drill": dict(stick=4, analog=2, hiss=2, wood=1, foot=1), "rage": dict(analog=4, hiss=3, stick=2),
-       "plugg": dict(analog=3, foot=2, breath=2, hiss=2, beads=2, snap=1), "phonk": dict(loose=3, analog=3, stick=2, sand=1, beads=1), "boom bap": dict(stick=3, loose=4, wire=1, jingle=1, foot=1, sand=1),
-       "lo-fi": dict(wire=3, cloth=2, skin=2, sand=2, gourd=2, foot=2, wood=1, loose=1), "hip hop": dict(stick=3, loose=3, jingle=1, gourd=2, foot=1, sand=1, analog=1),
-       "g-funk": dict(gourd=3, jingle=2, analog=2, loose=2, beads=2), "r&b": dict(gourd=2, snap=2, wire=2, beads=2, breath=1, skin=1, stick=2, cloth=1),
+       "plugg": dict(analog=3, foot=2, breath=2, hiss=2, beads=2, snap=1), "phonk": dict(loose=3, analog=3, stick=2, beads=1), "boom bap": dict(stick=3, loose=4, wire=1, jingle=1, foot=1),
+       "lo-fi": dict(wire=3, skin=2, gourd=2, foot=2, wood=1, loose=1), "hip hop": dict(stick=3, loose=3, jingle=1, gourd=2, foot=1, analog=1),
+       "g-funk": dict(gourd=3, jingle=2, analog=2, loose=2, beads=2), "r&b": dict(gourd=2, snap=2, wire=2, beads=2, breath=1, skin=1, stick=2),
        "pop": dict(gourd=2, analog=2, jingle=2, stick=2, beads=1, snap=1, loose=1)}
-HIS = {"hat": ("stick", "loose", "foot", "analog"), "shaker": ("gourd", "beads"), "brush": ("wire", "sand", "cloth"), "tamb": ("jingle",), "finger": ("skin", "snap")}   # his Mixer: Timekeeper
+HIS = {"hat": ("stick", "loose", "foot", "analog"), "shaker": ("gourd", "beads"), "brush": ("wire",), "tamb": ("jingle",), "finger": ("skin", "snap")}   # his Mixer: Timekeeper
 #            brightest Hz          darkest side Hz     length s          soft start ms
-SHAPE = {"stick": ((4500, 12000), (400, 4500), (.014, .070), (.8, 4)), "loose": ((3800, 9500), (300, 3000), (.045, .17), (1, 6)), "foot": ((3000, 8500), (250, 2500), (.025, .10), (1.5, 8)),
-         "wire": ((3000, 9000), (300, 2500), (.035, .16), (4, 18)), "gourd": ((3500, 11000), (500, 4000), (.025, .12), (4, 24)),
-         "jingle": ((4500, 9500), (900, 4000), (.03, .14), (2, 14)), "beads": ((3500, 11000), (600, 4000), (.03, .13), (5, 26)), "wood": ((1500, 4500), (250, 900), (.012, .06), (.8, 3)),
-         "skin": ((900, 3500), (120, 500), (.015, .07), (1, 5)), "cloth": ((1800, 5500), (250, 1200), (.04, .17), (8, 26)), "breath": ((4500, 11000), (1200, 4500), (.02, .11), (2, 18)),
-         "analog": ((5000, 11500), (1500, 6500), (.012, .10), (.8, 3)), "hiss": ((4000, 12000), (900, 6500), (.010, .09), (1, 9)), "sand": ((2500, 7500), (500, 2500), (.05, .18), (8, 28)),
+SHAPE = {"stick": ((4500, 12000), (400, 4500), (.014, .070), (.8, 4)), "loose": ((3800, 9500), (300, 3000), (.035, .11), (.8, 4)), "foot": ((3000, 8500), (250, 2500), (.02, .08), (1, 5)),
+         "wire": ((3000, 9000), (300, 2500), (.025, .11), (2.5, 10)), "gourd": ((3500, 11000), (500, 4000), (.02, .08), (3, 13)),
+         "jingle": ((4500, 9500), (900, 4000), (.025, .095), (1.5, 8)), "beads": ((3500, 11000), (600, 4000), (.022, .085), (3, 14)), "wood": ((1500, 4500), (250, 900), (.012, .06), (.8, 3)),
+         "skin": ((900, 3500), (120, 500), (.015, .07), (1, 5)), "cloth": ((1800, 5500), (250, 1200), (.04, .17), (8, 26)), "breath": ((4500, 11000), (1200, 4500), (.018, .08), (1.5, 9)),
+         "analog": ((5000, 11500), (1500, 6500), (.012, .075), (.8, 3)), "hiss": ((4000, 12000), (900, 6500), (.010, .07), (1, 6)), "sand": ((2500, 7500), (500, 2500), (.05, .18), (8, 28)),
          "snap": ((1800, 5000), (500, 1400), (.015, .06), (.8, 3))}
 _CACHE = {}
 
@@ -85,10 +87,10 @@ def idea(r, genre, kinds=None, light=0.0):
     lg = lambda a, b: float(np.exp(r.uniform(np.log(a), np.log(b))))
     d = {"kind": k, "hi": round(lg(max(hi[0], min(least, .8 * hi[1])), hi[1])), "lo": round(lg(*lo)), "len": round(lg(*ln), 4), "att": round(lg(*at), 2), "pitch": round(r.uniform(-7, 6), 2), "seed": r.randint(1, 10 ** 6),
          "form": round(lg(1200, 7500)), "q": round(r.uniform(1.2, 9), 2), "ring": round(r.choice((0, 0, .25, .5, .8)) * r.uniform(.6, 1), 2),    # a colour of its own
-         "two": round(r.choice((0, 0, 0, r.uniform(9, 32))), 1),              # a double stroke: ms to the second one
+         "two": round(r.choice((0,) * 9 + (r.uniform(9, 26),)), 1),              # a double stroke: ms to the second one
          "tail": round(r.choice((0, 0, r.uniform(.05, .3))), 2),              # a second, longer decay
          "room": round(r.choice((0, 0, r.uniform(.08, .4))), 2), "size": round(r.uniform(6, 60), 1),   # how much of the room, how far its walls are (ms)
-         "rate": r.choice((0, 0, 0, 22050, 26000, 30000) if light > .6 else (0, 0, 0, 12000, 16000, 22050, 26000)), "bits": r.choice((0, 0, 0, 7, 8, 10)),   # an old sampler
+         "rate": r.choice((0,) * 9 + ((26000, 30000) if light > .6 else (16000, 22050, 26000))), "bits": r.choice((0, 0, 0, 7, 8, 10)),   # an old sampler
          "drive": round(r.choice((0, 0, r.uniform(.3, 1.6))), 2)}
     if k in FAMILY:
         d["name"] = r.choice(FAMILY[k])
@@ -287,13 +289,18 @@ def _loud(x):
     return float(np.sqrt(np.sum(y ** 2))) + 1e-9
 
 
+def _air(x):
+    y = _filt(np.asarray(x, float), 5000.0, None, 2)
+    return float(np.sqrt(np.sum(y ** 2))) + 1e-9
+
+
 def takes(d, base, n=6, level_db=0.0, maker=stroke):
     """n strokes by the same hand, as loud as `base` felt and never a taller spike: [mono float32]"""
     base = np.asarray(base, np.float32)
     out, r = [], np.random.default_rng(d["seed"] + 5)
     for i in range(n):
         x = maker(d, i)
-        x = x * _loud(base) / _loud(x) * 10 ** ((level_db + r.uniform(-1.2, .6)) / 20)
+        x = x * min(_loud(base) / _loud(x), 1.25 * _air(base) / _air(x)) * 10 ** ((level_db + r.uniform(-1.2, .6)) / 20)
         pk = float(np.abs(base).max()) * 1.15 + 1e-9
         out.append((x * min(1.0, pk / (float(np.abs(x).max()) + 1e-9))).astype(np.float32))
     return out

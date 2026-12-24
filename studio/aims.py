@@ -73,13 +73,19 @@ def curve(x, sr):
 
 # how far each kind of part may be moved, dB: (down, up). The singer's place (500 Hz - 3 kHz) is never filled up, hats are never made louder than a little.
 def _limits(kind, wide=False):
+    """wide (variety 32, 24 Dec): our beats had 4-10 dB more at 160-400 Hz than the records they aim at - mud from the snare's body, the chords and the
+    bass's overtones. Taking it out raised the energy in all six test beats, the mix stayed, and a voice gets the room. The bass gives least: those
+    overtones are what a phone plays of it."""
     lo, hi = [], []
     for f in BANDS:
         if kind == "melody":
-            lo.append(-3.5)
+            lo.append(-6.5 if wide and f < 550 else -3.5)
             hi.append(3.0 if f < 450 else 0.0 if f < 3500 else 2.5)
+        elif kind == "bass":
+            lo.append(-3.0 if 180 < f < 900 else 0.0)
+            hi.append(0.0)
         else:
-            lo.append((-5.0 if wide else -3.0) if f >= 3500 else 0.0)
+            lo.append((-5.0 if wide else -3.0) if f >= 3500 else -4.0 if wide and 180 < f < 550 else 0.0)
             hi.append((3.2 if wide else 1.5) if f >= 3500 else 0.0)
     return np.array(lo), np.array(hi)
 
@@ -94,7 +100,7 @@ def moves(mix, target, sr, wide=False):
     d = np.convolve(np.pad(d, 1, mode="edge"), (0.25, 0.5, 0.25), mode="valid")
     d = np.sign(d) * np.maximum(0.0, np.abs(d) - 0.4)
     out = {}
-    for k in ("melody", "drums"):
+    for k in ("melody", "drums") + (("bass",) if wide else ()):
         lo, hi = _limits(k, wide)
         g = np.clip(d, lo, hi)
         g = np.convolve(np.pad(g, 1, mode="edge"), (0.2, 0.6, 0.2), mode="valid")
