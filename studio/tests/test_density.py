@@ -41,7 +41,7 @@ class Density(unittest.TestCase):
         s = hits(-12)
         self.assertEqual(D.hats(hits(-31), s, "trap", SR)[1], 0.0)            # his quiet hats: as they are
         g, up = D.hats(hits(-50), s, "drill", SR)
-        self.assertTrue(8 <= up <= 10)
+        self.assertEqual(up, 3.0)                                             # more made them ticky
         self.assertLess(-50 + up, -12 - 24 + .1)                              # still far under the snare
 
     def test_a_snare_keeps_its_peak(self):

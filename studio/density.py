@@ -84,8 +84,9 @@ def _hits(x, sr):
     return float(20 * np.log10(np.median(pk) + 1e-9)) if len(pk) else None
 
 
-def hats(bus, rest, genre, sr, most=10.0):
-    """(gain, dB): how far hats nobody can hear come up. Quiet stays quiet: only what sits further under the drums' hits than the genre's own line moves."""
+def hats(bus, rest, genre, sr, most=3.0):
+    """(gain, dB): how far hats nobody can hear come up. Quiet stays quiet (3 dB at most: with 10 a drill beat
+    came back "ticky", its ticks at -17 dB of the mix; he heard clicking at -12, his beats sit at -22 to -27): only what sits further under the drums' hits than the genre's own line moves."""
     h, s = _hits(bus, sr), _hits(rest, sr)
     if h is None or s is None:
         return 1.0, 0.0
