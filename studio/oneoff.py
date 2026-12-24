@@ -10,12 +10,10 @@ So a beat's small drums are now MADE for it, from very different beginnings - 36
 tambourine), or built from nothing: beads in a gourd, wood, skin, cloth, breath, the old analog circuits - played in their own room, through their own
 machine. Then the studio listens: of many ideas it keeps the one that sounds least like the last forty beats.
 His rules stay: quiet, soft, no clicks, no clanging."""
-import glob
 import os
 import random
 
 import numpy as np
-from scipy.io import wavfile
 from scipy.signal import butter, lfilter, sosfilt
 
 SR = 44100
@@ -47,17 +45,15 @@ _CACHE = {}
 
 
 def _strokes(name):
+    """Every take of one real stroke (all of them live in one small file)."""
+    if "" not in _CACHE:
+        try:
+            with np.load(os.path.join(DIR, "strokes.npz")) as z:
+                _CACHE[""] = {k: z[k].astype(float) / 32768 for k in z.files}
+        except Exception:
+            _CACHE[""] = {}
     if name not in _CACHE:
-        out = []
-        for f in sorted(glob.glob(os.path.join(DIR, name + "_*.wav"))):
-            try:
-                x = np.asarray(wavfile.read(f)[1], float) / 32768
-                x = x if x.ndim == 1 else x.mean(1)
-                if len(x) > 1000 and np.isfinite(x).all() and np.abs(x).max() > .05:
-                    out.append(x)
-            except Exception:
-                pass
-        _CACHE[name] = out
+        _CACHE[name] = [x for k, x in sorted(_CACHE[""].items()) if k.rsplit("_", 1)[0] == name and len(x) > 1000 and np.abs(x).max() > .05]
     return _CACHE[name]
 
 
