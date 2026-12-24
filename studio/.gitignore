@@ -33,6 +33,7 @@ samples/studio_built/*/
 !samples/studio_built/hat_open/
 !samples/studio_built/toms/
 !samples/studio_built/cymbals/
+!samples/studio_built/strokes/
 app/*.exe
 app/*.dll
 _to_delete/

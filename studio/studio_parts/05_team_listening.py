@@ -934,7 +934,9 @@ def _dj_touches(bass_w: str, melody_w: str, secs: list, bar: float, h1: float) -
     rms_b = float(np.sqrt(np.mean(yb ** 2))) + 1e-9
     L = int(0.7 * srb)
     t = np.arange(L) / srb
-    hit = (np.sin(2 * np.pi * np.cumsum(80 * np.exp(-t * 2.2) + 35) / srb) * np.exp(-t * 5.5)).astype(np.float32)
+    sb_ = _ADAPT.get("sub_hit") or {"from": 80, "fall": 2.2, "hz": 35, "len": 5.5}   # (variety 32: never the same hit twice)
+    hit = (np.sin(2 * np.pi * np.cumsum(sb_["from"] * np.exp(-t * sb_["fall"]) + sb_["hz"]) / srb) * np.exp(-t * sb_["len"])).astype(np.float32)
+    hit[-600:] *= np.linspace(1, 0, 600, dtype=np.float32)
     hit *= 1.2 * rms_b / (np.sqrt(np.mean(hit[: int(0.2 * srb)] ** 2)) + 1e-9)
     if pick_ is not None:
         hit = hit * 0.5

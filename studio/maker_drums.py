@@ -232,5 +232,5 @@ def ohat(d, real):
 
 def say(d) -> str:
     k = d["kick"]
-    return (f"drums built for this beat: a {SAYS[k['name']]} kick tuned to {k['hz']:.0f} Hz, a {SAYS[d['snare']['name']]} snare, a {SAYS[d['clap']['name']]} clap, a {'short' if d['ohat']['len'] < .12 else 'long' if d['ohat']['len'] > .2 else 'medium'} open hat"
+    return (f"drums built for this beat: a {SAYS[k['name']]} kick tuned to {k['hz']:.0f} Hz, a {SAYS[d['snare']['name']]} snare, a {SAYS[d['clap']['name']]} clap, {'an open hat of its own' if not d.get('ohat') else ('a short' if d['ohat']['len'] < .12 else 'a long' if d['ohat']['len'] > .2 else 'a medium') + ' open hat'}"
             " - the kit's own recordings inside them")

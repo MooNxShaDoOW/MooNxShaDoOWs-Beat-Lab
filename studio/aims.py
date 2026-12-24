@@ -72,29 +72,30 @@ def curve(x, sr):
 
 
 # how far each kind of part may be moved, dB: (down, up). The singer's place (500 Hz - 3 kHz) is never filled up, hats are never made louder than a little.
-def _limits(kind):
+def _limits(kind, wide=False):
     lo, hi = [], []
     for f in BANDS:
         if kind == "melody":
             lo.append(-3.5)
             hi.append(3.0 if f < 450 else 0.0 if f < 3500 else 2.5)
         else:
-            lo.append(-3.0 if f >= 3500 else 0.0)
-            hi.append(1.5 if f >= 3500 else 0.0)
+            lo.append((-5.0 if wide else -3.0) if f >= 3500 else 0.0)
+            hi.append((3.2 if wide else 1.5) if f >= 3500 else 0.0)
     return np.array(lo), np.array(hi)
 
 
-def moves(mix, target, sr):
+def moves(mix, target, sr, wide=False):
     """{part: dB per band}: half of the way from this mix to the record, by gentle broad moves on the melody and on the top of the drums."""
     c = curve(mix, sr)
     if c is None:
         return {}
-    d = 0.6 * (np.asarray(target, float) - (c + MASTER))
+    # wide (variety 32): every beat has drums of its own now, so their top may be moved further to where the record has it
+    d = (0.8 if wide else 0.6) * (np.asarray(target, float) - (c + MASTER))
     d = np.convolve(np.pad(d, 1, mode="edge"), (0.25, 0.5, 0.25), mode="valid")
     d = np.sign(d) * np.maximum(0.0, np.abs(d) - 0.4)
     out = {}
     for k in ("melody", "drums"):
-        lo, hi = _limits(k)
+        lo, hi = _limits(k, wide)
         g = np.clip(d, lo, hi)
         g = np.convolve(np.pad(g, 1, mode="edge"), (0.2, 0.6, 0.2), mode="valid")
         if float(np.abs(g).max()) >= 0.6:

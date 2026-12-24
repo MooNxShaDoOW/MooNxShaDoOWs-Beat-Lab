@@ -589,7 +589,7 @@ def remember(S):
                   "bpm": round(float(S.bpm)), "key": S.key, "prog": getattr(S, "prog", None),
                   "inst": {k: v for k, v in (getattr(S, "inst", None) or {}).items() if k != "bass" and (getattr(S, "notes", None) or {k: 1}).get(k)},
                   "bass": (getattr(S, "inst", None) or {}).get("bass"),
-                  "design": {k: (getattr(S, "design", None) or {}).get(k) for k in ("chords", "arp", "space", "hats", "bass_line", "bass_kind", "hat_kind", "groove", "tune", "drumkit", "snares", "style", "aim")}})
+                  "design": {k: (getattr(S, "design", None) or {}).get(k) for k in ("chords", "arp", "space", "hats", "bass_line", "bass_kind", "hat_kind", "groove", "tune", "drumkit", "snares", "style", "aim", "oneoff", "enters")}})
         os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
         tmp = HISTORY_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -1773,7 +1773,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 31, style: str = None, aim: dict = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 32, style: str = None, aim: dict = None, oneoff: dict = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -1819,7 +1819,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.replay = None if plan else dict(genre=g, bpm=asked_["bpm"], key=asked_["key"], seed=seed, words=words, verse_bars=asked_["verse_bars"], duration=duration,
                                       available=sorted(available) if available else None, felt_bpm=felt_bpm, freedom=freedom,
                                       prefs=PF, recent=recent_, follow=follow, hooks_pick=hooks_pick, variety=variety, style=style,
-                                      aim=aim)   # what re-plays this exact beat
+                                      aim=aim, **({"oneoff": oneoff} if oneoff else {}))   # what re-plays this exact beat
     # variety 2 (22 Dec): the roles draw from the genre's whole palette, avoid the last 3 beats' sounds and every part gets
     # its own touch / length. Beats saved before carry no 'variety' -> 1: their re-plays pick exactly as they did.
     S.bpm = float(bpm) if bpm else float(rng.randint(*D["bpm"]))
@@ -2826,6 +2826,9 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
             S.breaths = one_player(S)
         if variety >= 29 and not (follow or {}).get("like") and "hat" not in (getattr(S, "own_drums", None) or {}):
             import rests as RESTS_
+            if variety >= 32 and F_.get("drums") != "strict":                  # 24 Dec: the hats came in at the same place in nearly every beat
+                import oneoff as ONE_
+                ONE_.enter(S, (seed or 0) * 10 + int(alt or 0), [(r_.get("design") or {}).get("enters") for r_ in recent_])
             t_ = RESTS_.say(S, RESTS_.play(S, (seed or 0) * 10 + int(alt or 0), F_))
             if t_:
                 S.turned = (getattr(S, "turned", None) or []) + [t_]
@@ -3767,6 +3770,9 @@ def humanize(S, seed):
     S.v14 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 14   # verses you can hear, hooks that lift
     S.v16 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 16   # its own timekeeper, level sections, room for a voice
     S.v25 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 25   # beds and melody a step back, no box
+    S.v32 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 32   # its own percussion (oneoff.py)
+    if S.v32:
+        S.oneoff = (S.replay or {}).get("oneoff")
     S.v30 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 30   # fuller, not louder (density.py)
     S.v29 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 29   # each genre's own part volumes
     S.v13 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 13   # played by the instrument book
@@ -4524,7 +4530,7 @@ def aim_at_refs(S, drums, bass, melody):
     F_ = getattr(S, "feel", None) or {}                                       # what he chose himself isn't 'aimed' back
     if own_.get("curve"):                                                     # its tone, by gentle moves on the melody and the top of the drums
         import aims as AIMS
-        S.tone_moves = AIMS.moves(drums + bass + melody, own_["curve"], SR)
+        S.tone_moves = AIMS.moves(drums + bass + melody, own_["curve"], SR, getattr(S, "v32", False))
         melody = AIMS.shape(melody, S.tone_moves["melody"], SR) if "melody" in S.tone_moves else melody
         drums = AIMS.shape(drums, S.tone_moves["drums"], SR) if "drums" in S.tone_moves else drums
     # 1) punch: denser drums where the references are denser (a softer clip of the kit's peaks, never below 4.5 dB)
@@ -5176,6 +5182,22 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
     kit = (variant or {}).get("kit") or "classic"
     parts = {}
     tk_ = None
+    one_ = ONE_ = hat32_ = None
+    if lib and getattr(S, "v32", False) and not getattr(S, "remix", False) and not (((getattr(S, "replay", None) or {}).get("follow") or {}).get("like")):
+        import oneoff as ONE_
+        one_ = getattr(S, "oneoff", None)
+        his_ = (getattr(S, "feel", None) or {}).get("keeper")
+        if one_ and his_ in ONE_.HIS and one_["hat"]["kind"] not in ONE_.HIS[his_] + ("beads", "sand", "analog"):   # he picked another timekeeper in the Mixer since
+            one_ = S.oneoff = dict(one_, hat=ONE_.design(S.genre, S.seed, None, his_)["hat"])
+        if not one_:                                                          # made once, when the beat is played for the first time; kept with it
+            H_ = {}
+            for x_ in recent_beats(None, HISTORY_KEEP):
+                for p_, h_ in (((x_.get("design") or {}).get("oneoff") or {}).get("heard") or {}).items():
+                    H_.setdefault(p_, []).append(h_)
+            one_ = S.oneoff = ONE_.design(S.genre, S.seed, H_, (getattr(S, "feel", None) or {}).get("keeper"), (getattr(S, "design", None) or {}).get("style") or "", getattr(S, "tonic", 0) or 0, (getattr(S, "own_aim", None) or {}).get("high") or .015)
+            if getattr(S, "replay", None) is not None:
+                S.replay["oneoff"] = one_
+            S.design["oneoff"] = {"heard": one_["heard"]}
     if lib:
         for p, (folder, suffix) in {"kick": ("kick", ""), "snare": ("snare", ""), "clap": ("clap", "_layered"), "hat": ("hat_closed", ""),
                                      "ohat": ("hat_open", ""), "rim": ("rim", ""), "crash": ("cymbals", "")}.items():
@@ -5230,6 +5252,9 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             old_ *= np.exp(-np.arange(len(old_)) / (min(de_, 0.035) * SR))
             parts["hat"] = TK.sound(tk_, old_, src2_)
             used["timekeeper"] = TK.say(tk_)
+            if one_ and (getattr(S, "feel", None) or {}).get("drum_variety") != "same":   # variety 32: made for this beat only, every stroke another one
+                hat32_ = ONE_.takes(one_["hat"], old_, 7, tk_["level_db"])
+                used["timekeeper"] = ONE_.say(one_, S)
         else:
             tk_ = None
         if parts.get("rim") is not None:                                      # the groove layer's rims: woody, not a tick
@@ -5259,6 +5284,18 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
                 parts[p_] = MS_.process_drum(parts[p_], rec_, "drum")
         dk_ = (getattr(S, "design", None) or {}).get("drumkit")
         kit_his_ = "kit" in ((getattr(S, "mix_edit", None) or {}).get("swapped") or []) or any(_wnum(w_) != 1 for w_ in (((getattr(S, "prefs", None) or {}).get("inst") or {}).get("kit") or {}).values())
+        if one_ and dk_ and dv_ != "same":
+            dk_ = dict(dk_, kick=one_["kick"], snare=one_["snare"], clap=one_["clap"])
+            if not kit_his_:
+                if parts.get("ohat") is not None and "ohat" not in own_:
+                    parts["ohat"] = ONE_.takes(one_["ohat"], parts["ohat"], 1, 0.0, ONE_.open_hat)[0]
+                    dk_["ohat"] = None
+                    S.drum_character.pop("ohat", None)
+                if parts.get("rim") is not None and "rim" not in own_:
+                    parts["rim"] = ONE_.takes(one_["rim"], parts["rim"], 1)[0]
+                    S.drum_character.pop("rim", None)
+            if parts.get("crash") is not None:
+                parts["crash"] = ONE_.recolour(parts["crash"], one_["crash"])
         if dk_ and dv_ != "same" and not kit_his_:                             # variety 21: built for this beat, the kit's recording inside (maker_drums.py)
             import maker_drums as MD_
             for p_ in ("kick", "snare", "clap", "ohat"):
@@ -5307,6 +5344,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
         kind_ = want_p[0] if want_p else (rng.choice(PERC_BY_GENRE[S.genre]) if S.genre in PERC_BY_GENRE else None)
         hp_ = INS.hand_perc(kind_, samples_dir, ffmpeg) if kind_ else []
         S.perc_kind = kind_ if hp_ else None
+        if one_ and hp_:
+            hp_ = [ONE_.recolour(x_, one_["perc"]) for x_ in hp_]
     except Exception:
         hp_ = []
     k_perc = 0
@@ -5319,6 +5358,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             if dark_:                                                     # louder or softer - like a player
                 x_ = (0.6 * x_ + 0.4 * np.asarray(_soft_top(x_, 7000.0), np.float32)).astype(np.float32)
             hat_rr.append(x_ / (np.abs(x_).max() + 1e-9) * float(np.abs(h0).max()))
+        if hat32_:
+            hat_rr = hat32_
     # every hit a little different (20 Dec pm): kick, snare, clap, rim and open hat get 3 takes each, never the same one
     # twice in a row (the hats already had theirs). His own drum's 'Hit variation' sets how different its takes are.
     takes_, last_t = {}, {}
@@ -5447,7 +5488,12 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             td_[k] = tg_[k] if k in ("hats", "percussion") else (
                 tg_[k] + _onepole(_conv(tg_[k] * 0.06, ir_k), 3500.0, "lp") * 0.5 * KNOBS["reverb"]).astype(np.float32)
         tg_ = {}
-    drums += _onepole(_conv(drums * 0.06, ir_k), 3500.0, "lp").astype(np.float32) * 0.5 * KNOBS["reverb"]   # dark: no hissy tail
+    room32_ = one_["room"] if one_ else 1.0                                   # another room every time
+    if stems and one_:
+        for k in td_:
+            if k not in ("hats", "percussion"):
+                td_[k] = (td_[k] + (room32_ - 1) * _onepole(_conv(td_[k] * 0.06, ir_k), 3500.0, "lp") * 0.5 * KNOBS["reverb"]).astype(np.float32)
+    drums += _onepole(_conv(drums * 0.06, ir_k), 3500.0, "lp").astype(np.float32) * 0.5 * room32_ * KNOBS["reverb"]   # dark: no hissy tail
     # the hats + rims adapt to THIS beat (MooNxShaDoOW 17 Dec, boom bap '35 dB ticks'): in a dark mix the same hats stick out
     # far more. They may stand at most ~20 dB over the rest of the high end between hits (at most -8 dB taken)
     try:
@@ -5488,6 +5534,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             p = os.path.join(lib.built, "texture", tx)
             if os.path.exists(p):
                 loop = INS._decode(p, ffmpeg)
+                if one_:                                                      # another record, another needle
+                    loop = ONE_.dust(loop, one_["dust"], tx.startswith("vinyl"))
                 reps = int(np.ceil(n / len(loop)))
                 melody += np.tile(loop, (reps, 1))[:n] * g_ * float(S.texture)
                 if stems:
