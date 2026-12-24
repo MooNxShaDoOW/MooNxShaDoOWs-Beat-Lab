@@ -36,7 +36,11 @@ RELEASES_FILE = os.path.join(LOG_DIR, "release_aspects.json")   # how REAL relea
 QUALITY_ASPECTS = ("mix", "clarity", "drums")   # must beat the source; energy/groove are the link's character
 # Composed beats are played from sampled instruments: the listening model scores them ~0.1 on 'clean recording' and
 # 'punchy drums' whatever they sound like (44 of MooNxShaDoOW's ratings: no link, r ~ -0.15). Shown, never a problem.
-INFO_ONLY = {"beat": ("clarity", "drums")}
+# 24 Dec: 'groove' too. Every instrument moved up to 200 ms out of time, or the drums 3% faster than the band, scored HIGHER (.59 -> .64), a melody in the
+# wrong key the same: it hears whether there are drums, not whether they play together. It was the "biggest fix" of half the beats and it was never true.
+# (What it can't hear is checked on the notes themselves: the producer checks and the session player.)
+INFO_ONLY = {"beat": ("clarity", "drums", "groove")}
+INFO_WHY = {"groove": "info only; it can't hear timing or wrong notes (tested), so it isn't counted - those are checked on the notes themselves"}
 # how much each problem counts towards the verdict (critical ones for the mode count 2)
 MAJOR = {"glitch", "clicky", "phase", "level", "same", "offbeat", "flat_hooks", "taste"}
 
@@ -89,8 +93,8 @@ ASPECTS = [
      "Mixer -> Sound & feel -> Drum punch: Hard, or Change my last beat -> Another take"),
     ("energy", "an energetic, exciting, catchy song",
      "a dull, boring, repetitive song",
-     "it feels flat and repetitive - not much movement or hook",
-     "Change my last beat -> Bigger hooks, or Mixer -> Sound & feel -> Drum moments: Wild"),
+     "it sounds soft or muffled next to real songs - not much bite",   # (24 Dec: one bar looped all song long scored the same - it never heard "repetitive")
+     "Change my last beat -> Brighter, or Mixer -> Sound & feel -> Drum punch: Hard"),
     ("groove", "a tight song where every instrument plays together in time",
      "a chaotic mess where the instruments clash and play out of time",
      "parts sound like they don't belong together (clashing or off-time)",
@@ -1053,8 +1057,8 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             if gb_[0]:
                 ref = gb_[0][nm]
             if nm in INFO_ONLY.get(mode, ()):
-                lines.append(f"{nm} (listening model): {v:.2f} - info only; sampled instruments always score low here, "
-                             "so it isn't counted for composed beats")
+                lines.append(f"{nm} (listening model): {v:.2f} - " + INFO_WHY.get(nm, "info only; sampled instruments always score low here, "
+                                                                                "so it isn't counted for composed beats"))
                 continue
             if nm in QUALITY_ASPECTS and nm in ref_asp:
                 # a link sets the VIBE, never the quality bar: aim above the upload AND at least release level

@@ -73,15 +73,18 @@ def _punchy_target(genre: str) -> float:
     return round(max(-13.4, min(-12.4, (float(lu_) if lu_ is not None else -13.0) + 0.5)), 1)
 
 
-def _punchy_chain(gain: float, ceil: float, repairs=()) -> str:
+def _punchy_chain(gain: float, ceil: float, repairs=(), aligned: bool = False) -> str:
     """The sub (under 120 Hz) has its own slow limiter, so a long 808 can't push the drums and the melody down; what still sticks out is
     drum hits a few milliseconds long: clipped at 4x sample rate (no aliasing), the body of the beat isn't turned down for them; the last
-    limiter only catches leftovers. The top (hats, over 5 kHz) has a soft limit of its own."""
+    limiter only catches leftovers. The top (hats, over 5 kHz) has a soft limit of its own.
+    aligned (24 Dec, variety 32): a limiter looks ahead and hands its sound on late. The deep part of every kick and 808 landed 16 ms after the kick's own
+    hit, and where the bands met there were 11 dB holes at 120 Hz and 5 kHz. Older beats keep the master they were made with."""
+    on_time = ":latency=1" if aligned else ""
     c_, sub_ = 10 ** (ceil / 20), 10 ** ((SAFE_TP_MAX - 4.0) / 20)
     air_ = 10 ** ((SAFE_TP_MAX - 8.0) / 20)   # his rule: hats quiet and soft - without this the unsquashed hats came out 4 dB louder
     rep = "".join(r + "," for r in repairs)
     return (f"[0:a]{rep}volume={gain:.2f}dB,aresample=176400,acrossover=split=120 5000:order=4th[lo][mid][hi];"
-            f"[lo]alimiter=limit={sub_:.4f}:attack=12:release=160:level=false[lo2];[hi]alimiter=limit={air_:.4f}:attack=0.5:release=45:level=false[hi2];"
+            f"[lo]alimiter=limit={sub_:.4f}:attack=12:release=160:level=false{on_time}[lo2];[hi]alimiter=limit={air_:.4f}:attack=0.5:release=45:level=false{on_time}[hi2];"
             f"[lo2][mid][hi2]amix=inputs=3:normalize=0,"
             f"asoftclip=type=hard:threshold={c_:.4f},alimiter=limit={c_:.4f}:attack=2:release=60:level=false,aresample=44100,"
             f"alimiter=limit={c_:.4f}:attack=1:release=40:level=false,aformat=sample_fmts=flt,asplit=2[o][m];"
@@ -106,7 +109,7 @@ def _punchy_master(mix_wav: str, final_wav: str, mp3_out: str, meta_args: list) 
     gain, ceil = max(-8.0, min(20.0, target - meas["lufs"])) + 0.8, SAFE_TP_MAX - 0.7
 
     def _run(g, c):
-        err = subprocess.run([FFMPEG, "-y", "-hide_banner", "-nostats", "-i", mix_wav, "-filter_complex", _punchy_chain(g, c, repairs), "-map", "[o]",
+        err = subprocess.run([FFMPEG, "-y", "-hide_banner", "-nostats", "-i", mix_wav, "-filter_complex", _punchy_chain(g, c, repairs, bool(_ADAPT.get("aligned"))), "-map", "[o]",
                               "-c:a", "pcm_f32le", final_wav], check=True, capture_output=True, text=True, errors="ignore").stderr
         lu_ = re.findall(r"I:\s+(-?[\d.]+) LUFS", err)
         return float(lu_[-1]) if lu_ else _lufs_tp(final_wav)[0]
@@ -1281,7 +1284,7 @@ def _sidechain_vocal_master(vox_path: str, drm_path: str, bas_path: str, mel_pat
 
         def _render(g_):
             fc_m = (f"[0:a]volume={g_:.2f}dB,acrossover=split=120:order=4th[lo][hi];"
-                    f"[lo]alimiter=limit={sub_:.4f}:attack=12:release=160:level=false[lo2];"
+                    f"[lo]alimiter=limit={sub_:.4f}:attack=12:release=160:level=false:latency=1[lo2];"   # (latency=1, 24 Dec: the sub came 12 ms late)
                     # two stages at 4x (a slow one shaves the big peaks, a fast one the rest), back to 44.1 kHz, then a last
                     # fast limiter catches what the down-sampling brings back (bright, harsh highs) - like the composed beats.
                     # Without it each new MP3 peak pushed the ceiling down and the whole remix got quieter.

@@ -18,6 +18,8 @@ BANDS = (160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3
 KEYS = ("bass", "width", "punch_db", "high")
 SONG = 0.65
 # what the studio's own master does to the tone, measured on 11 beats in 11 genres (nearly the same in all): a mix is compared with records as it WILL sound
+# ... and since its bands arrive together (24 Dec, variety 32; before, there was a hole at 5 kHz)
+MASTER32 = np.array([-1.2, -.7, -.7, -1.1, -1.1, -1.3, -1.5, -1.4, -1.2, -.6, .2, .7, 1.1, 1.6, 1.8, 1.7, 1.5, 1.4, .8])
 MASTER = np.array([-2, -1, -1, -1, -1, -1, -1, -1, -1, -.5, .5, 1.5, 1, 0, 1.5, -4, .5, .5, 1])
 _REFS = {}
 
@@ -82,12 +84,12 @@ def _limits(kind, wide=False):
     for f in BANDS:
         if kind == "melody":
             lo.append(-6.5 if wide and f < 550 else -3.5)
-            hi.append(3.0 if f < 450 else 0.0 if f < 3500 else 2.5)
+            hi.append((4.5 if wide else 3.0) if f < 450 else 0.0 if f < 3500 else 2.5)
         elif kind == "bass":
             lo.append(-3.0 if 180 < f < 900 else 0.0)
             hi.append(0.0)
         else:
-            lo.append((-5.0 if wide else -3.0) if f >= 3500 else -4.0 if wide and 180 < f < 550 else 0.0)
+            lo.append((-7.0 if wide else -3.0) if f >= 3500 else (-7.0 if f >= 1900 else -4.0) if wide and (180 < f < 550 or f >= 1200) else 0.0)   # (pop's clap was 5-8 dB over the records at 2-4 kHz: harsh, and where a voice sits)
             hi.append((3.2 if wide else 1.5) if f >= 3500 else 0.0)
     return np.array(lo), np.array(hi)
 
@@ -98,7 +100,7 @@ def moves(mix, target, sr, wide=False):
     if c is None:
         return {}
     # wide (variety 32): every beat has drums of its own now, so their top may be moved further to where the record has it
-    d = (0.8 if wide else 0.6) * (np.asarray(target, float) - (c + MASTER))
+    d = (0.8 if wide else 0.6) * (np.asarray(target, float) - (c + (MASTER32 if wide else MASTER)))
     d = np.convolve(np.pad(d, 1, mode="edge"), (0.25, 0.5, 0.25), mode="valid")
     d = np.sign(d) * np.maximum(0.0, np.abs(d) - 0.4)
     out = {}
@@ -109,6 +111,24 @@ def moves(mix, target, sr, wide=False):
         if float(np.abs(g).max()) >= 0.6:
             out[k] = [round(float(x), 2) for x in g]
     return out
+
+
+def settle(drums, bass, melody, target, sr):
+    """Two looks (variety 32): the moves, then what they left. Returns ({part: dB per band}, drums, bass, melody)."""
+    parts = {"drums": drums, "bass": bass, "melody": melody}
+    first = moves(drums + bass + melody, target, sr, True)
+    now = {k: shape(x, first[k], sr) if k in first else x for k, x in parts.items()}
+    more = moves(sum(now.values()), target, sr, True)
+    out = {}
+    for k in ("melody", "drums", "bass"):
+        lo, hi = _limits(k, True)
+        g = np.clip(np.array(first.get(k) or [0.0] * len(BANDS)) + np.array(more.get(k) or [0.0] * len(BANDS)), lo, hi)
+        if float(np.abs(g).max()) >= 0.6:
+            out[k] = [round(float(x), 2) for x in g]
+            now[k] = shape(parts[k], out[k], sr)
+        else:
+            now[k] = parts[k]
+    return out, now["drums"], now["bass"], now["melody"]
 
 
 def shape(x, gains, sr):
