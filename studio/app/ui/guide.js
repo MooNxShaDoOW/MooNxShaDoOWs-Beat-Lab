@@ -45,11 +45,14 @@ The <b>Producer</b> works alongside: each melodic part is placed by how loud it 
 and the other parts step aside where the lead sings. The <b>mood</b> you pick changes the playing (touch, timing, colour).
 The studio's own modelled instruments (Rhodes, Wurlitzer, organ, music box, celesta, toy piano, choir, accordion, harmonica, steelpan, handpan) are built from how the real ones make their sound - a Rhodes only barks when it's hit hard.
 It auditions several drum kits and 808s and keeps the one the team likes best. When you ask for several genres, the next beat is already being played while this one is mastered; before every beat the studio checks how busy your PC is and how hot the graphics card is, and slows down when it needs to (Settings - Performance - Light never does two things at once).</li>
+<li><b>Its own drums</b>: hats, shaker, open hat, rim, kick, snare and clap are made for this one beat - from real strokes or from nothing - and the studio
+keeps the ones that sound least like your last 40 beats. The hats come in at a different place each time. (The report says what keeps the time.)</li>
 <li><b>The mix and master</b>: each instrument is balanced and EQ'd on its own (never the whole mix), aimed at the genre's
-real records, then mastered to a safe listening level (no louder than -10 LUFS, peaks under -2 dB).</li>
+real records - each beat at one real song's balance, so beats differ the way records do - then mastered to the level Spotify and YouTube play at (-14 LUFS, peaks under -2 dB).</li>
 <li><b>The team listens</b> and writes the report you see (below).</li></ol>
-<p><b>The song shape:</b> about 3:30, intro, verses and <b>2 or 3 hooks</b> (half the beats each). Hook 1 lands between 0:30 and 1:00.
-A 2-hook beat leaves a long, open verse 3 for a singer or rapper, and its layers keep rotating so it never sits still.
+<p><b>The song shape:</b> around 3:30 (a natural length, never cut to the second), intro, verses and <b>2 or 3 hooks</b> (half the beats each). Hook 1 lands between 0:30 and 1:00.
+A 2-hook beat leaves a long, open verse 3 for a singer or rapper, and its layers keep rotating so it never sits still. One sound belongs to the hooks alone, verses fill up as they go, every hook is
+reached another way, and the last chord rings out.
 The file name tells you where to start singing: <code>Trap_140BPM_Am_Hook1@45s_Hook2@115s.mp3</code>.</p>`],
 
 ["remix", "Remixes (experimental)", `
@@ -73,11 +76,12 @@ how much the hooks lift, how steady the groove is - and listens with an AI liste
 (compared with that genre's reference songs and your own examples)? Each problem has a weight:</p>
 <table class="g-t"><tr><td>2</td><td>wrong genre ("NOT TRAP YET"), muddy or thin low end</td></tr>
 <tr><td>1</td><td>clicks or glitches, sharp clicky hats, phase, loudness, hooks that don't lift, like your rejects</td></tr>
-<tr><td>½</td><td>small notes: narrow, energy, groove, mix differs from the references</td></tr></table>
+<tr><td>½</td><td>small notes: narrow, soft or muffled, mix differs from the references</td></tr></table>
 <p><b>GOOD</b> = under 1 · <b>WEAK</b> = 1 to 2.5 · <b>BAD</b> = 3 or more, or a genre problem plus anything else.
 The critic's score /10 = 10 - 1.5 × the weight, kept inside its verdict (GOOD 8-10, WEAK 5-7, BAD 1-5).</p>
-<p class="g-tip">The listening model rates sampled instruments as "not clean" whatever they sound like, so for new beats its clarity
-and drum-punch numbers are shown but never counted. For remixes they still count (real AI smear can happen there).</p>
+<p class="g-tip">The listening model rates sampled instruments as "not clean" whatever they sound like, and its "groove" can't hear timing (we played
+the band out of time on purpose and the number went up) - so for new beats its clarity, drum-punch and groove numbers are shown but never counted.
+Timing and wrong notes are checked on the notes themselves, before the beat is played. For remixes they still count (real AI smear can happen there).</p>
 <h4>2. The team (seven judges, 1-10 each)</h4>
 <p>Producer (arrangement, genre DNA) · Listener (does it hit, does it move) · Singer (room for a voice) · Rapper (pocket, flow tempo,
 bars before the hook) · DJ (intro, outro, drops, tempo range) · Engineer (the master) · A&R (would it work out there).
@@ -103,7 +107,7 @@ instrument to hear it (the small volume next to it starts at 55%).</li>
 <li><b>Song rules</b>: hooks (0-4), verse length, song length, tempo range, key, intro / outro / bridge. Every "Default" shows its value.</li>
 <li><b>Sound & feel</b>: scale, chords, melody density, swing, drum moments, punch, hi-hat rolls, beat skips, drop before the hook,
 808 slides and drive, tone, space, width, vinyl, DJ touches. Hover the ? for what each does.</li>
-<li><b>Drum variety</b> (in Sound & feel): each beat tunes and colours its kit its own way, and no two hits are exactly alike.
+<li><b>Drum variety</b> (in Sound & feel): each beat gets drums of its own, and no two hits are exactly alike.
 Same = the kit exactly as it is; Wide = more. Each beat's report names its drum character.</li>
 <li><b>Room for a voice</b>: how much of every phrase the melody leaves to a singer or rapper. Off = an instrumental.
 <b>Timekeeper</b>: what keeps the time - hi-hat, shaker, brush, tambourine or fingers. Default = every beat picks its own.</li>
@@ -256,11 +260,13 @@ ar: [
 والأجزاء الثانية توسّع مكان للميلودي الرئيسي. و<b>المود</b> اللي تختاره يغيّر طريقة عزفه (اللمسة، التوقيت، اللون).
 والآلات اللي يبنيها الاستوديو بنفسه (رودس، ورليتزر، الأورغ، صندوق الموسيقى، السيليستا، بيانو الألعاب، الكورال، الأكورديون، الهارمونيكا، الستيل بان والهاند بان) مبنية على طريقة صوت الآلة الحقيقية - الرودس ما يخشن إلا إذا انضرب بقوة.
 يجرب كذا كيت درامز و808 ويختار اللي يعجب الفريق أكثر. وإذا طلبت أكثر من نوع، اللحن الجاي ينعزف وهذا للحين يتماستر؛ وقبل كل لحن الاستوديو يشيك كم جهازك مشغول وكم حرارة كرت الشاشة، ويهدّي إذا احتاج (الإعدادات - الأداء - خفيف ما يسوي شيئين مع بعض أبداً).</li>
+<li><b>درامز خاصة فيه</b>: الهاي هات والشيكر والأوبن هات والرِم والكك والسنير والكلاب تنصنع لهذا اللحن بس - من ضربات حقيقية أو من الصفر -
+والاستوديو يختار الأصوات الأبعد عن آخر 40 لحن سويته. والهاي هات تدخل بمكان مختلف كل مرة. (التقرير يقول إيش يضبط الوقت.)</li>
 <li><b>المكس والماستر</b>: كل آلة تنضبط وتتعدل لحالها (ما يلمس المكس كامل)، على مستوى تسجيلات النوع الحقيقية،
-وبعدين ماستر على مستوى استماع آمن (ما يتعدى -10 LUFS، والقمم تحت -2 dB).</li>
+كل لحن على توازن أغنية حقيقية وحدة عشان الألحان تختلف عن بعض، وبعدين ماستر على نفس مستوى سبوتيفاي ويوتيوب (-14 LUFS، والقمم تحت -2 dB).</li>
 <li><b>الفريق يسمع</b> ويكتب التقرير اللي تشوفه (تحت).</li></ol>
-<p><b>شكل اللحن:</b> تقريباً 3:30، إنترو وفيرسات و<b>كورسين أو ثلاثة</b> (نص الألحان كذا ونصها كذا). الكورس الأول بين 0:30 و 1:00.
-اللحن اللي فيه كورسين يخلّي فيرس ثالث طويل ومفتوح للمغني أو الرابر، وطبقاته تتبدل عشان ما يكون ثابت.
+<p><b>شكل اللحن:</b> حوالي 3:30 (طول طبيعي، ما ينقص بالثانية)، إنترو وفيرسات و<b>كورسين أو ثلاثة</b> (نص الألحان كذا ونصها كذا). الكورس الأول بين 0:30 و 1:00.
+اللحن اللي فيه كورسين يخلّي فيرس ثالث طويل ومفتوح للمغني أو الرابر، وطبقاته تتبدل عشان ما يكون ثابت. فيه صوت خاص بالكورس بس، والفيرس يمتلي شوي شوي، وكل كورس له دخلة مختلفة، وآخر كورد يرن للنهاية.
 اسم الملف يقولك وين تبدأ تغني: <code>Trap_140BPM_Am_Hook1@45s_Hook2@115s.mp3</code>.</p>`],
 
 ["remix", "الريمكس (تجريبي)", `
@@ -283,11 +289,11 @@ ar: [
 (مقارنة بأغاني المرجع حق النوع وأمثلتك أنت)؟ كل مشكلة لها وزن:</p>
 <table class="g-t"><tr><td>2</td><td>نوع غلط ("NOT TRAP YET")، باس معكّر أو خفيف</td></tr>
 <tr><td>1</td><td>طقطقات أو أعطال، هاي هات حادة، فيز، الارتفاع، كورس ما يرتفع، يشبه اللي رفضته</td></tr>
-<tr><td>½</td><td>ملاحظات صغيرة: ضيق، طاقة، إيقاع، المكس يختلف عن المراجع</td></tr></table>
+<tr><td>½</td><td>ملاحظات صغيرة: ضيق، صوت هادي أو مكتوم، المكس يختلف عن المراجع</td></tr></table>
 <p><b>جيد</b> = أقل من 1 · <b>متوسط</b> = من 1 إلى 2.5 · <b>ضعيف</b> = 3 أو أكثر، أو مشكلة نوع مع أي شي ثاني.
 درجة الناقد من 10 = 10 - 1.5 × الوزن، وتبقى داخل حكمها (جيد 8-10، متوسط 5-7، ضعيف 1-5).</p>
-<p class="g-tip">نموذج الاستماع يعطي الآلات المسجلة "مو نظيفة" مهما كان صوتها، فللألحان الجديدة أرقام الوضوح وقوة الدرامز
-تنعرض بس ما تنحسب. في الريمكس تنحسب (لأن ممكن يصير تلطيخ حقيقي هناك).</p>
+<p class="g-tip">نموذج الاستماع يعطي الآلات المسجلة "مو نظيفة" مهما كان صوتها، ورقم "القروف" حقه ما يسمع التوقيت (خربنا التوقيت بالعمد والرقم زاد!)
+فللألحان الجديدة أرقام الوضوح وقوة الدرامز والقروف تنعرض بس ما تنحسب. التوقيت والنغمات الغلط تنفحص على النوتات نفسها قبل ما ينعزف اللحن. في الريمكس تنحسب (لأن ممكن يصير تلطيخ حقيقي هناك).</p>
 <h4>2. الفريق (سبعة حكام، كل واحد من 10)</h4>
 <p>البرودوسر (الترتيب، DNA النوع) · المستمع (هل يضرب، هل يتحرك) · المغني (مكان للصوت) · الرابر (الإيقاع، سرعة الفلو،
 البارات قبل الكورس) · الدي جي (الإنترو، الأوترو، الدروبات، مدى السرعة) · المهندس (الماستر) · A&R (هل ينجح برا).
@@ -312,7 +318,7 @@ ar: [
 <li><b>قواعد اللحن</b>: الكورسات (0-4)، طول الفيرس، طول اللحن، مدى السرعة، المقام، إنترو / أوترو / بريدج. كل "افتراضي" يبين قيمته.</li>
 <li><b>الصوت والإحساس</b>: السلم، الكورد، كثافة الميلودي، السوينق، حركات الدرامز، القوة، رولات الهاي هات، قطعات البيت،
 الدروب قبل الكورس، سلايدات الـ808 وتشويشه، اللون، المساحة، العرض، الفينيل، لمسات الدي جي. مرّر على ؟ عشان تعرف وش يسوي كل واحد.</li>
-<li><b>تنوّع الدرامز</b> (في الصوت والإحساس): كل لحن يضبط طقمه ويلوّنه بطريقته، وما فيه ضربتين متطابقتين.
+<li><b>تنوّع الدرامز</b> (في الصوت والإحساس): كل لحن له درامز خاصة فيه، وما فيه ضربتين متطابقتين.
 «نفسها» = الطقم زي ما هو؛ «عريض» = أكثر. وتقرير كل لحن يذكر شخصية الدرامز حقته.</li>
 <li><b>مساحة للصوت</b>: قد إيش يترك اللحن فاضي في كل جملة للمغني أو الرابر. مطفي = موسيقى بدون غناء.
 <b>ضابط الإيقاع</b>: إيش يضبط الوقت - هاي هات، شيكر، فرشة، دف أو أصابع. الافتراضي = كل لحن يختار حقه.</li>

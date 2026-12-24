@@ -31,7 +31,7 @@ Beat Lab composes a beat note by note, plays it on recorded instruments, masters
 2. Change ONE thing, the one that matters most:
    - muddy, boomy -> `adjust_beat(["less bass"])`; thin, light low end -> `["more bass"]`; dull -> `["brighter"]`; narrow -> `["wider"]`
    - busy under the voice -> `change_beat(mute=["arp"])` or `["counter"]`, or `adjust_beat(["space for vocals"])`
-   - flat, repetitive -> a new idea helps more than a mix: `change_beat(new_part=["lead", "drums"])` or another `make_beat`
+   - soft or muffled -> `adjust_beat(["brighter"])` or `["punchier"]`; the user finds it boring or repetitive -> a new idea, not a mix: `change_beat(new_part=["lead", "drums"])` or another `make_beat`
    - ticky hats -> `change_beat(volumes_db={"hats": -3})`
 3. `compare_beats([before, after])`. Better: keep going from the new file. Not better: go back to the old one - it is still there.
 4. Stop after two or three rounds and let the user listen. Three different beats teach you more about his taste than ten versions of one.
@@ -40,6 +40,7 @@ Beat Lab composes a beat note by note, plays it on recorded instruments, masters
 - `head_of_quality` is the one to quote. 8 and up = ready to use, 7 = fine with a weak spot, 6 and under = make another one.
 - `team`: each member hears one job - Producer (arrangement), Singer / Rapper (room for a voice), DJ (tempo, intro), Engineer (level, clipping), Listener (excitement), A&R (does it fit the genre).
 - The Listener is always the strictest; 5-6 is normal for instrumentals. Differences under 0.5 mean nothing.
+- It can't judge timing, wrong notes or repetition by ear (the notes are checked before the beat is played). Never tell the user a beat is off-time or repetitive because of a score.
 - It is a machine's opinion. When the user says it's good, it's good - and `save_users_rating` only with a number he told you.
 
 ## genres: choosing well

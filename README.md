@@ -7,7 +7,8 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
 
 ![MooNxShaDoOW's Beat Lab - Create](studio/docs/screenshots/create.png)
 
-- 11 genres: drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop
+- 11 genres: drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop - and 24 styles inside them (UK drill, Detroit, Jersey club, drift
+  phonk, neo soul, new jack swing...)
 - New beats and beats in the style of a song - plus, marked **experimental**, remixes in a new genre (the song's vocals
   stay) and instrument swaps: they work, but they aren't at the level of the new beats yet
 - **Beat like a song -> Follow it closely**: the new beat plays the linked song's chords and follows its layout (where
@@ -21,7 +22,7 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   file to a friend, he imports it
 - **Your song rules always win**: hooks, verse length, song length, intro / outro / bridge, tempo and key are kept
   exactly - 3 hooks in 2:30 get shorter hooks instead of a longer song, and the report says when something had to give
-- **Drums that never sound the same twice**: every beat tunes and colours its kit its own way, and no two hits are
+- **Drums that never sound the same twice**: every beat gets drums made for it alone, and no two hits are
   exactly alike (Drum variety: Same / Normal / Wide)
 - **84 instruments**, all free to use: made in code by the studio or free CC0 recordings - keys, bells and mallets,
   strings, guitars and plucks, brass and winds, synths, choir and world instruments. Pick them by family and feel, and
@@ -36,8 +37,18 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   works, how every review is calculated, tips and tricks
 - 15 languages, its own app window, everything runs on your PC
 
-## Coming in the next version
+## What's new in v1.5 (December 24)
 
+The biggest change to the sound so far.
+
+- **Every beat has drums of its own.** Hats, shakers, open hat, rim, kick, snare, clap, crash, hand percussion and even the vinyl noise are made for that one
+  beat - from real recorded strokes or built from nothing. The studio tries many ideas and keeps the ones that sound least like your last 40 beats, and the
+  hats come in at a different place each time.
+- **Tighter kicks and 808s.** The master handed the deep part of every kick on 16 ms late and left two holes in the sound (120 Hz and 5 kHz). Fixed: the
+  deep part and the hit land together.
+- **Each beat aims at one real song's balance** instead of the genre's average, one instrument at a time: less mud, a steadier low end, more room for a voice.
+- **Beats that tell a story**: a sound only the hooks have, verses that fill up, another way into every hook, a played ending, and a natural length around
+  3:30 instead of a cut to the second (your own song length is still kept exactly).
 - **24 styles inside the genres**, each with its own tempo, drum patterns, bass and sounds. Pick a genre in Create and its styles appear under it:
   - trap: Jersey club, Detroit, Milwaukee, crunk
   - drill: UK, New York, Chicago, Jersey, jerk
@@ -45,8 +56,7 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   - plugg: pluggnB, dark plugg, jerk
   - boom bap: jazz rap; lo-fi: jazzhop; hip hop: modern West Coast, New Orleans bounce
   - r&b: neo soul, trap soul, new jack swing; pop: synth-pop, dance pop
-- **Drums built for every beat**: the kick, snare, clap and open hat are made for the genre or style (the kick tuned to the beat's key),
-  with the kit's own recordings inside them. The kick, snare and hi-hat patterns are new in every beat; the backbeat stays.
+- **Drums that fit the genre and style**, with the kick tuned to the beat's key. The kick, snare and hi-hat patterns are new in every beat; the backbeat stays.
 - **A real tune**: four lines that belong together - an idea, its answer, one high point, an ending that comes home - instead of one
   bar repeated. Hooks grow in their middle, the same way every time they come back.
 - **Played like people play**: the band drifts together instead of every part slipping at random, the kick has weight, soft hits are duller
@@ -56,7 +66,8 @@ A local AI-assisted music studio for Windows: it **composes and plays** beats wi
   down to one lonely kick a bar. Bass and kick land together, no drummer needs a third hand, and every section ends with a turn.
 - **Long songs keep moving**: five minutes no longer end in one endless verse or outro.
 - **"No drums", "no hooks", "no piano", "no tag", "2 minutes long"** are followed when an AI assistant or you write them in a request.
-- **Fairer scores**: closer to how people rated the beats; a calm genre is no longer marked down for being calm.
+- **Fairer scores**: closer to how people rated the beats; a calm genre is no longer marked down for being calm, and the listening model's "groove"
+  number no longer counts - we played the band out of time on purpose and it went up. Timing and wrong notes are checked on the notes instead.
 - Fixed: muting the arp in the Mixer was refused, and "darker" also made the beat louder.
 - **AI assistants master it quickly**: a built-in guide with recipes, one field for everything you can ask for (length, hooks, verse length, what to leave
   out), short reports as fields, side-by-side comparison of beats, no result missed when several beats are made in a row, and they can take back their
@@ -223,7 +234,7 @@ Honest downsides: it needs an NVIDIA graphics card (6 GB recommended), about 25 
 (about 12 GB of downloads), and it makes instrumentals - it doesn't sing.
 
 ## Install
-1. Download **[MooNxShaDoOWs-Beat-Lab-v1.4.1.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
+1. Download **[MooNxShaDoOWs-Beat-Lab-v1.5.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)** from the latest release (under *Assets*) and unzip it where you have space,
    e.g. `D:\MooNxShaDoOWs-Beat-Lab`. (Extract the zip first - Setup can't run from inside it.)
    Windows may show **"Windows protected your PC"** the first time (Setup isn't signed with a paid certificate):
    click **More info** -> **Run anyway**.
@@ -277,7 +288,9 @@ Everything you make and everything the studio learns about your taste stays on y
 | `agent_connector.py`, `agent_guide.md`, `connect_agents.py` | the MCP server for AI assistants (it talks to the open Beat Lab), and its one-click setup |
 | `drummer.py` | plays the hats and small percussion the way a person would |
 | `timekeeper.py` | each beat's own hat / shaker / brush, and where it rests |
-| `maker_808.py` | builds each beat's own 808 |
+| `maker_808.py`, `maker_drums.py`, `oneoff.py` | build each beat's own 808, drums and small percussion, unlike the last 40 beats |
+| `styles.py`, `melodist.py`, `story.py` | the 24 styles, the tune, and how the song moves from verse to hook to ending |
+| `aims.py`, `density.py`, `rests.py`, `touch.py` | the balance of one real record, fuller instruments, who rests when, how hard each note is played |
 | `session_player.py` | the Session Player's knowledge: how each instrument is played and how each genre places and colours it (with sources) |
 | `critic.py`, `trackcheck.py` | the AI ears: compares every beat with real reference songs |
 | `app/` | the app window (local web UI + a small Windows launcher); `app/ui/mixer.js` is the Mixer page |
