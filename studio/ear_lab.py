@@ -67,6 +67,19 @@ def run(CR, log_dir, beats_dir, ffmpeg, play=None):
         if m.get("rms_db") is not None:                                       # everything at the same level: the ear likes loud
             y = y * 10 ** ((float(m["rms_db"]) - 20 * np.log10(np.sqrt(np.mean(y ** 2)) + 1e-9)) / 20)
         out["marks"][name] = {"mix": _marks(CR, y.astype(np.float32))}
+    if J.get("share_model"):                                                  # the ear itself in pieces, so a maker can work away from this PC
+        import glob
+        big = [p for p in glob.glob(os.path.join(CR.MODEL_DIR, "**", "pytorch_model.bin"), recursive=True)]
+        if big:
+            with open(big[0], "rb") as f:
+                i = 0
+                while True:
+                    b = f.read(380 * 1024 * 1024)
+                    if not b:
+                        break
+                    with open(os.path.join(d, f"model.part{i}"), "wb") as o:
+                        o.write(b)
+                    i += 1
     todo = [(n_, w_, sw_) for n_ in J.get("beats") or [] for w_, sw_ in (J.get("ways") or {"": J.get("swap")}).items()]   # ways: {"old": {}, "new": {"_v25": true}}
     for name, way, swap in todo if play else []:
         parts, info = play(name, swap)
@@ -79,9 +92,16 @@ def run(CR, log_dir, beats_dir, ffmpeg, play=None):
             y = sum(np.asarray(x, dtype=np.float32)[:int(float(J["save"]) * 44100)] for x in parts.values())
             sf.write(os.path.join(d, "".join(c if c.isalnum() or c in " _-[]" else "_" for c in os.path.splitext(name.replace(".mp3", ""))[0]) + ".wav"),
                      y * (0.8 / (float(np.abs(y).max()) + 1e-9)), 44100, subtype="PCM_16")
+        if J.get("save_parts"):                                               # ... and every instrument on its own
+            import soundfile as sf
+            q = os.path.join(d, "parts", "".join(c if c.isalnum() or c in " _-" else "_" for c in os.path.splitext(name.replace(".mp3", ""))[0]))
+            os.makedirs(q, exist_ok=True)
+            top = max(float(np.abs(np.asarray(x)).max()) for x in parts.values()) + 1e-9
+            for k, x in parts.items():
+                sf.write(os.path.join(q, f"{k}.flac"), np.asarray(x, dtype=np.float32) * (0.9 / top), 44100, subtype="PCM_24")
         P = {k: sg.resample_poly(np.asarray(x, dtype=np.float32).mean(1), 160, 147).astype(np.float32) for k, x in parts.items()}
         out["marks"][name] = {"_info": info, "_rms": {k: round(float(20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-9)), 1) for k, x in P.items()}}
-        for v_, m in J["variants"].items():
+        for v_, m in (J.get("variants") or {}).items():
             keep = [k for k in P if k not in (m.get("drop") or []) and (not m.get("only") or k in m["only"])]
             if not keep:
                 continue

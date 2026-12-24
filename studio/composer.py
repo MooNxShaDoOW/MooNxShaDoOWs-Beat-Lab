@@ -1773,7 +1773,7 @@ DENSITY = {"sparse": {"hook": 3, "verse": 1}, "light": {"hook": 3, "verse": 2}, 
 def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, words: str = "", verse_bars: int = None,
             duration: float = 210.0, available=None, felt_bpm: float = None, freedom: int = None, plan: dict = None,
             prefs: dict = None, recent: list = None, alt: int = 0, form_hist: dict = None, follow: dict = None,
-            hooks_pick: int = None, variety: int = 29, style: str = None, aim: dict = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
+            hooks_pick: int = None, variety: int = 30, style: str = None, aim: dict = None):   # (15 = the punchy master, 06_mastering.py: composes exactly like 14)
     """follow (Beat like a song, 'Follow it closely'): the linked song's chord loop + section layout from
     remix_composer.song_blueprint - {"song_bpm", "minor", "prog", "per", "layout"}; its melody is never part of it.
     plan (Mode 2B, a remix): the SONG's own grid - {"bpm", "key", "sections": [(name, bar0, n_bars)] in real bars,
@@ -3743,6 +3743,7 @@ def humanize(S, seed):
     S.v14 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 14   # verses you can hear, hooks that lift
     S.v16 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 16   # its own timekeeper, level sections, room for a voice
     S.v25 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 25   # beds and melody a step back, no box
+    S.v30 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 30   # fuller, not louder (density.py)
     S.v29 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 29   # each genre's own part volumes
     S.v13 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 13   # played by the instrument book
     S.v8 = ((getattr(S, "replay", None) or {}).get("variety", 1) or 1) >= 8   # the instruments keep their air (render)
@@ -4531,16 +4532,21 @@ def aim_at_refs(S, drums, bass, melody):
             g_tot *= g_
             lo_b = _onepole(_onepole(bass, 120.0, "lp"), 120.0, "lp").astype(np.float32)   # only the LOW end moves:
             bass = (bass + lo_b * (g_ - 1.0)).astype(np.float32)                           # the bass's tone stays
-        if lo_s:                                                              # a kick on every beat IS the low end: what the bass can't give, its
+        lo_k = lo_s
+        if not lo_s and getattr(S, "v30", False) and _mix_read(drums, bass, melody)["bass"] > T["bass"] + 0.04:   # the kick alone is more low end than
+            lo_k = max(0.45, T["bass"])                                       # the record has (r&b: .79 against .56): its deep part gives way
+        if lo_k:                                                              # a kick on every beat IS the low end: what the bass can't give, its
             g_k = 1.0                                                         # deep part does (4 dB at most; its knock above 120 Hz stays)
             for _ in range(4):
                 r_ = _mix_read(drums, bass, melody)["bass"]
-                if r_ - lo_s < 0.02 or g_k <= 0.64 or F_.get("punch"):
+                if r_ - lo_k < 0.02 or g_k <= 0.64 or F_.get("punch"):
                     break
-                g_ = float(np.clip(np.sqrt((lo_s / (1 - lo_s)) / (r_ / max(1e-3, 1 - r_))), max(0.8, 0.63 / g_k), 1.0))
+                g_ = float(np.clip(np.sqrt((lo_k / (1 - lo_k)) / (r_ / max(1e-3, 1 - r_))), max(0.8, 0.63 / g_k), 1.0))
                 g_k *= g_
                 lo_d = _onepole(_onepole(drums, 120.0, "lp"), 120.0, "lp").astype(np.float32)
                 drums = (drums + lo_d * (g_ - 1.0)).astype(np.float32)
+            if g_k < 0.94 and not lo_s:
+                S.dense = dict(getattr(S, "dense", None) or {}, kick=round(-20 * float(np.log10(g_k)), 1))
     # 3) width: the melody's side (drums + bass stay centred), between 0.4x and 1.3x
     if "width" in T and not F_.get("width"):
         mid_, side_ = (melody[:, 0] + melody[:, 1]) / 2, (melody[:, 0] - melody[:, 1]) / 2
@@ -5046,6 +5052,10 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             mel[part] = _onepole(_onepole(mel[part], fc_, "lp"), fc_ * 1.3, "lp").astype(np.float32)
             mel[part] *= min(1.6, r0_ / (float(np.sqrt(np.mean(mel[part] ** 2))) + 1e-9))   # same level, new colour
         if getattr(S, "v5", False) and not getattr(S, "featured", None):
+            if getattr(S, "v30", False) and not getattr(S, "remix", False):
+                import density as DENSE
+                mel[part] = DENSE.part(mel[part], S.genre, SR)                # 24 Dec: its peaks rounded off - it reads fuller at the same loudness
+                S.dense = dict(getattr(S, "dense", None) or {}, parts=True)
             mel[part] = _producer_part(S, part, name, mel[part], prod_)       # the producer sets each part where it belongs
         else:
             mel[part] *= 10 ** (mix_db[part] / 20.0)
@@ -5175,6 +5185,11 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
         for p_ in ("hat", "ohat"):
             if parts.get(p_) is not None:
                 parts[p_] = _soft_top(parts[p_], fc_)
+        if getattr(S, "v30", False) and not getattr(S, "remix", False):
+            import density as DENSE
+            for p_ in ("snare", "clap"):
+                if parts.get(p_) is not None and p_ not in own_:
+                    parts[p_] = DENSE.snare(parts[p_], S.genre, SR)
         tk_ = (getattr(S, "design", None) or {}).get("timekeeper")
         if tk_ and parts.get("hat") is not None and "hat" not in own_:        # variety 16: this beat's own timekeeper (timekeeper.py)
             import timekeeper as TK
@@ -5433,6 +5448,15 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
                 S.hat_trim = round(cut_, 1)
     except Exception:
         pass
+    if getattr(S, "v30", False) and not getattr(S, "remix", False) and "hat" not in own_:   # quiet hats, not missing ones (drill, r&b: 35 dB under the snare)
+        import density as DENSE
+        g_, up_ = DENSE.hats(hats_bus, drums, S.genre, SR)
+        if up_:
+            hats_bus *= g_
+            for k in ("hats", "percussion"):
+                if k in td_:
+                    td_[k] = td_[k] * g_
+            S.dense = dict(getattr(S, "dense", None) or {}, hats=up_)
     drums += hats_bus                                  # hats stay DRY (MooNxShaDoOW 17 Dec: 'echoing hat' - the room was on them)
     if getattr(S, "texture", False) and lib is not None:                    # lo-fi: vinyl + tape texture, dusty top
         import os

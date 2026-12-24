@@ -632,6 +632,9 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             lines.append(project["note"])
         if getattr(S, "aim_note", ""):
             lines.append(S.aim_note)   # the mix balance moved toward the genre's reference songs
+        if getattr(S, "dense", None):
+            import density as _dn
+            lines.append(_dn.say(S))
         if hasattr(_comp, "producer_note") and _comp.producer_note(S):
             lines.append(_comp.producer_note(S))   # how the producer balanced the parts (variety 5)
         if _STAGE.get("auditions"):
