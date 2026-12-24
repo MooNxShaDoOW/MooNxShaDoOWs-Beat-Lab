@@ -18,7 +18,7 @@ A beat that should follow a song is never swapped for a generic genre beat - if 
 <table class="g-t">
 <tr><td><b>New beat</b></td><td>Up to 3 genres at once (one beat each), or up to 3 beats of one genre. Add a mood, up to 3 instruments,
 a tempo and key, "Hook early", "Best quality". 11 genres: drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop. Pick one genre and its styles appear under it: Jersey club, Detroit, Milwaukee, crunk (trap) - UK, New York, Chicago, Jersey, jerk drill (drill) - drift, Brazilian, Memphis (phonk) - pluggnB, dark plugg, jerk (plugg) - jazz rap (boom bap) - jazzhop (lo-fi) - modern West Coast, New Orleans bounce (hip hop) - neo soul, trap soul, new jack swing (r&b) - synth-pop, dance pop (pop).</td></tr>
-<tr><td><b>Beat like a song</b></td><td>Paste a YouTube link: a NEW beat with the song's tempo, key and feel. Turn on <b>Follow it closely</b> and it also plays the song's chords and follows its layout (where the verses and hooks fall). Its melody is never copied. Your Mixer settings are left out - the song decides. If the link can't be used, nothing is made and the app asks for the song another way.</td></tr>
+<tr><td><b>Beat like a song</b></td><td>Paste a song link (YouTube, Spotify, Apple Music, Deezer or SoundCloud): a NEW beat with the song's tempo, key and feel. Turn on <b>Follow it closely</b> and it also plays the song's chords and follows its layout (where the verses and hooks fall). Its melody is never copied. Your Mixer settings are left out - the song decides. If the link can't be used, nothing is made and the app asks for the song another way.</td></tr>
 <tr><td><b>Remix a song</b> <em class="b-exp">Experimental</em></td><td>The singer's vocal stays; the studio plays a new genre on the song's own tempo, chords and structure.
 Up to 3 genres in one go.</td></tr>
 <tr><td><b>Swap instruments</b> <em class="b-exp">Experimental</em></td><td>The song's drums and vocal stay; the instruments you pick replay its chords and melody.</td></tr>
@@ -44,7 +44,7 @@ kept in <code>session_player.py</code>.)
 The <b>Producer</b> works alongside: each melodic part is placed by how loud it really sounds, a low cut leaves the low end to the 808 and bass,
 and the other parts step aside where the lead sings. The <b>mood</b> you pick changes the playing (touch, timing, colour).
 The studio's own modelled instruments (Rhodes, Wurlitzer, organ, music box, celesta, toy piano, choir, accordion, harmonica, steelpan, handpan) are built from how the real ones make their sound - a Rhodes only barks when it's hit hard.
-It auditions several drum kits and 808s and keeps the one the team likes best. When you ask for several genres, the next beat is already being played while this one is mastered; before every beat the studio checks how busy your PC is and how hot the graphics card is, and slows down when it needs to (Settings - Performance - Light never does two things at once).</li>
+The team writes 16 drafts on paper and plays only the one it agrees on (Best quality plays three and keeps the one that sounds best). When you ask for several genres, the next beat is already being played while this one is mastered; before every beat the studio checks how busy your PC is and how hot the graphics card is, and slows down when it needs to (Settings - Performance - Light never does two things at once).</li>
 <li><b>Its own drums</b>: hats, shaker, open hat, rim, kick, snare and clap are made for this one beat - from real strokes or from nothing - and the studio
 keeps the ones that sound least like your last 40 beats. The hats come in at a different place each time. (The report says what keeps the time.)</li>
 <li><b>The mix and master</b>: each instrument is balanced and EQ'd on its own (never the whole mix), aimed at the genre's
@@ -126,7 +126,7 @@ on one part. It's saved as a new beat (<code>…_mix.mp3</code>) - the original 
 <p>The Sound editor, your imported instruments, and where each of them plays - see <b>Sounds & instruments</b>.</p>`],
 
 ["sounds", "Sounds & instruments", `
-<h4>84 instruments, all free to use</h4>
+<h4>More than 80 instruments, all free to use</h4>
 <p>Every sound is either made in code by the studio (nothing recorded from anyone) or a free CC0 / public-domain recording
 (VCSL, VSCO 2 CE, Karoryfer - see CREDITS). Beats you make with them are yours.</p>
 <h4>Picking and hearing them (Create + Mixer)</h4>
@@ -234,8 +234,8 @@ ar: [
 ["make", "وش يقدر يسوي", `
 <table class="g-t">
 <tr><td><b>لحن جديد</b></td><td>لين 3 أنواع مرة وحدة (لحن لكل نوع)، أو لين 3 ألحان من نوع واحد. تقدر تضيف مود، لين 3 آلات، سرعة ومقام،
-"الكورس بدري"، "أعلى جودة". 11 نوع: drill، trap، phonk، rage، plugg، g-funk، boom bap، lo-fi، hip hop، r&b، pop.</td></tr>
-<tr><td><b>لحن مثل أغنية</b></td><td>الصق رابط يوتيوب: لحن جديد بسرعة الأغنية ومقامها وإحساسها. شغّل <b>اتبعها بالضبط</b> وبيعزف كمان كوردات الأغنية ويمشي على ترتيبها (وين تجي المقاطع والكورس). الميلودي حقها ما ينسخ أبداً. إعدادات المكسر حقك ما تدخل - الأغنية هي اللي تقرر. وإذا الرابط ما اشتغل، ما يتسوى شي والبرنامج يطلب الأغنية بطريقة ثانية.</td></tr>
+"الكورس بدري"، "أعلى جودة". 11 نوع: drill، trap، phonk، rage، plugg، g-funk، boom bap، lo-fi، hip hop، r&b، pop. اختر نوع واحد وتطلع ستايلاته تحته: Jersey club, Detroit, Milwaukee, crunk (trap) - UK, New York, Chicago, Jersey, jerk drill (drill) - drift, Brazilian, Memphis (phonk) - pluggnB, dark plugg, jerk (plugg) - jazz rap (boom bap) - jazzhop (lo-fi) - modern West Coast, New Orleans bounce (hip hop) - neo soul, trap soul, new jack swing (r&b) - synth-pop, dance pop (pop).</td></tr>
+<tr><td><b>لحن مثل أغنية</b></td><td>الصق رابط الأغنية (يوتيوب، سبوتيفاي، Apple Music، Deezer أو SoundCloud): لحن جديد بسرعة الأغنية ومقامها وإحساسها. شغّل <b>اتبعها بالضبط</b> وبيعزف كمان كوردات الأغنية ويمشي على ترتيبها (وين تجي المقاطع والكورس). الميلودي حقها ما ينسخ أبداً. إعدادات المكسر حقك ما تدخل - الأغنية هي اللي تقرر. وإذا الرابط ما اشتغل، ما يتسوى شي والبرنامج يطلب الأغنية بطريقة ثانية.</td></tr>
 <tr><td><b>ريمكس أغنية</b> <em class="b-exp">تجريبي</em></td><td>صوت المغني يبقى؛ والاستوديو يعزف نوع جديد على سرعة الأغنية وكوردها وتركيبتها. لين 3 أنواع مرة وحدة.</td></tr>
 <tr><td><b>تبديل الآلات</b> <em class="b-exp">تجريبي</em></td><td>درامز الأغنية وصوتها يبقون؛ والآلات اللي تختارها تعيد عزف الكورد والميلودي.</td></tr>
 <tr><td><b>عدّل آخر لحن</b></td><td>نسخة ثانية، خلّه أحسن، أو أغمق / أفتح / باس أكثر / باس أقل / كورس أقوى / فيرس أفضى /
@@ -259,7 +259,7 @@ ar: [
 و<b>المنتج</b> يشتغل معه: كل جزء ميلودي ينحط حسب علوّه الحقيقي، وقطع الترددات المنخفضة يخلي القاع للـ808 والبيس،
 والأجزاء الثانية توسّع مكان للميلودي الرئيسي. و<b>المود</b> اللي تختاره يغيّر طريقة عزفه (اللمسة، التوقيت، اللون).
 والآلات اللي يبنيها الاستوديو بنفسه (رودس، ورليتزر، الأورغ، صندوق الموسيقى، السيليستا، بيانو الألعاب، الكورال، الأكورديون، الهارمونيكا، الستيل بان والهاند بان) مبنية على طريقة صوت الآلة الحقيقية - الرودس ما يخشن إلا إذا انضرب بقوة.
-يجرب كذا كيت درامز و808 ويختار اللي يعجب الفريق أكثر. وإذا طلبت أكثر من نوع، اللحن الجاي ينعزف وهذا للحين يتماستر؛ وقبل كل لحن الاستوديو يشيك كم جهازك مشغول وكم حرارة كرت الشاشة، ويهدّي إذا احتاج (الإعدادات - الأداء - خفيف ما يسوي شيئين مع بعض أبداً).</li>
+الفريق يكتب 16 مسودة على الورق ويعزف بس اللي يتفق عليها («أفضل جودة» تعزف ثلاث وتاخذ أحلى وحدة). وإذا طلبت أكثر من نوع، اللحن الجاي ينعزف وهذا للحين يتماستر؛ وقبل كل لحن الاستوديو يشيك كم جهازك مشغول وكم حرارة كرت الشاشة، ويهدّي إذا احتاج (الإعدادات - الأداء - خفيف ما يسوي شيئين مع بعض أبداً).</li>
 <li><b>درامز خاصة فيه</b>: الهاي هات والشيكر والأوبن هات والرِم والكك والسنير والكلاب تنصنع لهذا اللحن بس - من ضربات حقيقية أو من الصفر -
 والاستوديو يختار الأصوات الأبعد عن آخر 40 لحن سويته. والهاي هات تدخل بمكان مختلف كل مرة. (التقرير يقول إيش يضبط الوقت.)</li>
 <li><b>المكس والماستر</b>: كل آلة تنضبط وتتعدل لحالها (ما يلمس المكس كامل)، على مستوى تسجيلات النوع الحقيقية،
@@ -336,7 +336,7 @@ ar: [
 <p>محرر الصوت، الآلات اللي استوردتها، ووين ينعزف كل واحد منها - شوف <b>الأصوات والآلات</b>.</p>`],
 
 ["sounds", "الأصوات والآلات", `
-<h4>84 آلة، كلها مجانية الاستخدام</h4>
+<h4>أكثر من 80 آلة، كلها مجانية الاستخدام</h4>
 <p>كل صوت يا إنه مسوّى بالكود من الاستوديو نفسه (ما فيه تسجيل لأحد) يا إنه تسجيل مجاني CC0 / ملكية عامة
 (VCSL، VSCO 2 CE، Karoryfer - شوف CREDITS). الألحان اللي تسويها فيها حقتك.</p>
 <h4>اختيارها وسماعها (سوّي + المكسر)</h4>

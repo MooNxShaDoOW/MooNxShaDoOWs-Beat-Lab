@@ -4550,6 +4550,8 @@ def aim_at_refs(S, drums, bass, melody):
         T = dict(T, bass=lo_s) if lo_s and "bass" in T else T
     if "width" in T and not song_ and ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 26:
         T = dict(T, width=max(0.17, float(T["width"])))                       # 24 Dec: the old boom bap records are nearly mono (0.11); beats were squeezed from 0.24 to that, came out at 0.08 and were rightly marked "narrow"
+        if getattr(S, "v32", False):
+            T["width"] += 0.03                                                # the master takes about that much away (measured on 19 beats): they came out at 0.14
     before = _mix_read(drums, bass, melody)
     F_ = getattr(S, "feel", None) or {}                                       # what he chose himself isn't 'aimed' back
     if own_.get("curve"):                                                     # its tone, by gentle moves on the melody and the top of the drums
