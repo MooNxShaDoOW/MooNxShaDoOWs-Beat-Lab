@@ -12,7 +12,7 @@ talk over - written note by note, played on real recorded instruments, mixed, ma
 **Makes beats**
 - **11 genres** - drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop - and **24 styles** inside them, from UK drill and Detroit to
   drift phonk, neo soul and new jack swing.
-- **No two sound alike.** Each beat gets its own drums and 808, made for it, its own drum patterns, melody and song shape, all chosen to be unlike your
+- **Every beat is its own.** It gets its own drums and 808, made for it, its own drum patterns, melody and song shape, all chosen to be unlike your
   last beats.
 - **Room for your voice.** The melody leaves space in every phrase, the hook is the same hook each time it returns, and hooks get fuller, not louder.
 - **More than 80 instruments**, played the way musicians play them ([the instrument book](studio/docs/INSTRUMENTS.md)).
