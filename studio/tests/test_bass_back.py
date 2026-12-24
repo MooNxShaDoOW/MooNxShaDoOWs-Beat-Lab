@@ -58,6 +58,15 @@ class BassBack(unittest.TestCase):
                 b = aims.pick(g, s)["bass"]
                 self.assertTrue(np.percentile(v, 22) - 1e-3 <= b <= np.percentile(v, 88) + 1e-3, (g, b))
 
+    def test_a_pop_song_keeps_its_choruses(self):
+        import composer as C
+        for s in range(8):
+            S = C.compose("pop", None, None, s * 17 + 3, "", None, 210.0, None, prefs={}, recent=[], hooks_pick=2)
+            h = [x[2] * S.bar_s for x in S.sections if x[0].startswith("hook")]
+            self.assertEqual(len(h), 2)                                       # his rule: 2 or 3, the studio draws it once
+            self.assertGreater(sum(h) / S.duration, .2, S.sections)
+            self.assertNotEqual(S.form, "three-verse")
+
 
 if __name__ == "__main__":
     unittest.main()

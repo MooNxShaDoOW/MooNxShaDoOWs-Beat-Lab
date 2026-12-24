@@ -1380,6 +1380,24 @@ def _two_hook_form(secs, fb):
     return fixed
 
 
+def _full_choruses(secs, fb):
+    """A pop beat with two hooks gives each one a whole chorus: 8 bars of 19 seconds become 16, taken from its longest verses (24 Dec)."""
+    secs = [list(x) for x in secs]
+    hooks = [x for x in secs if x[0].startswith("hook")]
+    if not hooks or hooks[0][1] != 8 or 16 * fb > 45.0:
+        return [tuple(x) for x in secs]
+    need, keep = 8 * len(hooks), [tuple(x) for x in secs]
+    while need > 0:
+        v = max((x for x in secs if x[0].startswith("verse") and x[0] != "verse1"), key=lambda x: x[1], default=None)   # (verse 1 sets where Hook 1 comes)
+        if v is None or v[1] < 12:
+            return keep
+        v[1] -= 4
+        need -= 4
+    for x in hooks:
+        x[1] = 16
+    return [tuple(x) for x in secs]
+
+
 def _break_up(secs, fb, bridges=True):
     """A verse of more than about 66 seconds becomes even ones with a short break before every second (felt bars in, felt bars out)."""
     most, bmax, out = max(8, int(45.0 / fb) // 4 * 4), max(2, int(14.0 / fb) // 2 * 2), []
@@ -2251,7 +2269,11 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         fh_ = form_hist if form_hist is not None else _form_history(g)
         if S.replay is not None:
             S.replay["form_hist"] = fh_
-        secs = _form(P, fb, duration, verse_bars, rng, g, hist=fh_)
+        song_ = variety >= 32 and g == "pop"                                  # 24 Dec: pop is chorus music - one came out as a "three-verse rap song" with two short hooks
+        if song_:
+            fh2_ = dict(fh_ or _form_history(g))
+            fh2_["all1"] = [x_ for x_ in fh2_["all1"]] + ["three-verse", "breakdown"]
+        secs = _form(P, fb, duration, verse_bars, rng, g, hist=fh2_ if song_ else fh_)
         S.form = getattr(_form, "shape", "classic")
         fsecs_ = _follow_form(FW_["layout"], FW_.get("song_bpm") or S.bpm, fb, duration) if FW_.get("layout") else None
         if fsecs_:                                                            # follow it closely: the song's own layout
@@ -2266,6 +2288,8 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         if not fsecs_ and R_.get("hooks") is None and sum(1 for nm_, _ in secs if nm_.startswith("hook")) >= 3 and cut_:
             secs = _two_hook_form(secs, fb)
             S.two_hooks = True
+            if song_ and verse_bars is None:
+                secs = _full_choruses(secs, fb)
         S.rules_note = ""
         if not fsecs_ and any(k_ in R_ for k_ in ("hooks", "verse_bars")):   # his hooks / verse length (the Mixer): the form
             secs, S.rules_note = _rules_form(secs, R_, fb, duration, verse_bars, even=variety >= 19, full=variety >= 22)   # is built from his rules, fitted to the length
