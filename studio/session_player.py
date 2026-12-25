@@ -11,6 +11,7 @@ Two kinds of knowledge, both gathered from producers' and players' own write-ups
 The composer's humanize() reads these; render() applies the colour. Numbers are deliberately conservative: the
 sources give ranges (e.g. 'a 10-20 ms delay makes a groove heavier', 'detune keys 5-10 cents') and we sit inside them.
 """
+import gfunk as GF
 
 # where each rule comes from - kept with the knowledge so the team report can say why
 SOURCES = {
@@ -34,7 +35,11 @@ SOURCES = {
               "https://unison.audio/making-lofi-beats/ (detune keys about 5-10 cents for the tape feel)"],
     "g-funk": ["https://www.syntorial.com/preset-recipe/dr-dre-nuthin-but-a-g-thang-lead/ (Minimoog whistle: mono legato, glide)",
                "https://www.musicradar.com/tuition/tech/how-to-make-a-dr-dre-gin-juice-style-lead-sound-211693 (silky portamento between notes)",
-               "https://laughingsquid.com/whistle-synth-hip-hop-sound/ (monophonic, glides rather than snaps, legato lines)"],
+               "https://laughingsquid.com/whistle-synth-hip-hop-sound/ (monophonic, glides rather than snaps, legato lines)",
+               "https://flypaper.soundfly.com/?p=8093 (West Coast production)",
+               "https://chadkiser.com/2018/10/05/conversations-with-chad-colin-wolfe-talks-making-the-chronic-with-dr-dre-working-with-2pac-mc-breed/ (the bass player on The Chronic)",
+               "https://www.modernbeats.com/hit-talk/dr-dre-nuthin-but-a-g-thang-learn-mix-production/ (how the parts of one record sit together)",
+               "studio/gfunk.py (measured on 9 real songs: tempo, kicks, hats close to straight)"],
     "r&b": ["https://output.com/blog/best-plugins-for-rnb-neo-soul (Rhodes / Wurlitzer, extended voicings, velocity layers)",
             "https://www.audeobox.com/learn/fl-studio/how-to-make-rnb-beats-in-fl-studio/ (main pulse 70-80%, in-betweens 30-50%)"],
     "pop": ["https://blog.landr.com/how-to-make-midi-instruments-sound-real/ (intention: who could play this, and how)"],
@@ -97,7 +102,7 @@ TECHNIQUE = {
     "guitar":     dict(strum=True, fret=True, slurs=True, vib_after=0.22),
     "winds":      dict(legato=True, mono=True, breath_every_s=4.0, breath_s=0.14, swell=True, vib_after=0.28, scoop=True),
     "mallets":    dict(ring=True),
-    "glide_lead": dict(legato=True, mono=True, glide_ms=45),                # the Minimoog whistle: mono legato, it glides, never snaps
+    "glide_lead": dict(legato=True, mono=True, glide_ms=45),                # the Minimoog whistle: one hand, joined notes, one glide (GFUNK_WAY below)
     "synth_lead": dict(),
     "pad":        dict(legato=True),
     "choir":      dict(legato=True, swell=True),
@@ -138,8 +143,57 @@ GENRE_FEEL = {
 DEFAULT_FEEL = dict(late_ms=3, loose_ms=5, vel=(0.56, 0.07), soft_att=0.0, swing=False, wow=0, staccato=1.0, colour={})
 
 
-def feel(genre) -> dict:
-    return dict(GENRE_FEEL.get(genre) or DEFAULT_FEEL)
+# ---- 25 Dec: how each player plays g-funk. The numbers live in gfunk.py; the notes are written
+#      by the composer and the whistle's sound by instruments.py. Lazy but light: the songs are close to straight, so the band lies back a few ms and adds no swing of its own.
+GFUNK_WAY = {
+    "glide_lead": f"the lead with one hand: one note at a time, joined notes slide over once ({GF.GLIDE_MS[0]}-{GF.GLIDE_MS[1]} ms, the same all beat), a new phrase starts clean, vibrato only on held notes",
+    "synth_lead": "the lead with one hand: one note at a time, joined, soft at the start, vibrato only on held notes",
+    "bass": f"the bass a short riff that comes back: the finger lifts, it sounds {100 * GF.BASS_SOUNDS[0]:.0f}-{100 * GF.BASS_SOUNDS[1]:.0f}% of the time and rests before the next one",
+    "keys": "the keys few and soft: a Rhodes chord with a 7th, touched lightly, left to ring",
+    "organ": "the organ held quietly under the rest, moving only when the chord moves",
+    "guitar": "the guitar in short muted chops between the voice's lines, never strummed through",
+    "strings": "the strings one long quiet line, far behind the lead",
+    "pad": "the pad quiet and low, only filling the room",
+}
+
+
+def gfunk_way(S) -> list:
+    """How the players of this beat play g-funk, one line each (shown in the team report)."""
+    inst, notes = getattr(S, "inst", None) or {}, getattr(S, "notes", None) or {}
+    here = ["bass" if p == "bass" else family(inst.get(p)) for p in ("lead", "bass", "chords", "counter", "arp", "double", "pad") if notes.get(p)]
+    return [GFUNK_WAY[f] for f in dict.fromkeys(here) if f in GFUNK_WAY] + ["everyone a few ms behind the beat, no extra swing"]
+
+
+STYLE_FEEL = {   # 25 Dec, variety 41: a style that is touched and coloured another way than its genre (jazzhop is played, lo-fi is taped: half the wow, a clearer top)
+    "jazzhop": dict(wow=3, colour={"keys": (90, 6500, 0.05), "guitar": (90, 6500, 0.05), "mallets": (120, 6000, 0.02), "winds": (120, 7000, 0.02)}),
+}
+
+
+def feel(genre, style="") -> dict:
+    return {**(GENRE_FEEL.get(genre) or DEFAULT_FEEL), **STYLE_FEEL.get(style or "", {})}
+
+
+# version 43: who is a machine on the records. A sequencer places its notes within 1-2 ms (measured on the TR-808 / 606); random slips do it no good
+#   (https://www.mpc-forums.com/viewtopic.php?p=1510794, https://www.attackmagazine.com/features/interview/roger-linn-swing-groove-magic-mpc-timing/)
+SEQUENCED = ("trap", "drill", "phonk", "rage", "pop")
+
+
+def by_hand(x, genre) -> float:
+    """How much of the genre's looseness this sound gets: 1 = somebody plays it, less = a sequencer does."""
+    return .25 if genre in SEQUENCED and (family(x) == "synth_lead" and x != "brass_stac" or x == "cowbell808") else 1.0
+
+
+def slurs(ns, art, r, strings=False):
+    """Version 43: which notes of a line are joined by one breath or one bow. Short notes are tongued off the beat and slurred onto it (jazz and r&b reeds; Alfred's
+    teacher guide https://content.alfred.com/catpages/00-40612.pdf, https://www.jazzadvice.com/?p=784); a bow takes two to four. A repeated note is always struck anew."""
+    run, most = 0, 4 if strings else 3
+    for i, (p, n) in enumerate(zip(ns, ns[1:])):
+        gap = n[0] - p[0]
+        go = .03 < gap < .75 and p[0] + p[2] >= n[0] - .02 and 1 <= abs(n[1] - p[1]) <= 9 and run < most - 1
+        go = go and (r.random() < .75 if strings or gap > .4 else run == 0 or r.random() < .35)
+        run = run + 1 if go else 0
+        if go:
+            art.setdefault(round(n[0], 3), {})["slur"] = True
 
 
 def technique(x) -> dict:
@@ -262,6 +316,48 @@ def producer6(genre, bass_is_808=False) -> dict:
     return {"levels": lv, "lowcut": lc}
 
 
+# 25 Dec, version 41: the producer knows the style too, not only its parent genre, and how much warmth belongs to the music.
+#   dB beside the parent's own. Sources (genre_research 08) only say what stands in front and what lies behind, never by how much: every size here is the
+#   studio's own choice, 3 dB at most. "agreed" = several sources say so; "ours" = no source for or against, a studio choice for the ears to judge.
+PRODUCER_GENRE41 = {
+    "rage":              dict(pad=-3, counter=-1.5),                          # agreed: every extra layer sits low, the lead and the 808 are the song
+}
+PRODUCER_STYLE = {
+    "pluggnb":           dict(chords=2),                                      # agreed: the electric piano stays on top, leads must not bury it
+    "drift phonk":       dict(chords=-1.5, pad=-1),                           # agreed: the bell is the song
+    "brazilian phonk":   dict(chords=-1.5, pad=-1),                           # agreed: bass and drums first
+    "modern west coast": dict(chords=-1, counter=-1.5, double=-2, pad=-2.5),  # agreed: dry, short and empty, the bass line is the tune
+    "synth-pop":         dict(arp=2.5, pad=1),                                # the running sequence is the style
+    "house":             dict(pad=-1.5), "deep house": dict(pad=-1.5),        # agreed: pads come last
+    "tech house":        dict(chords=-1, pad=-1.5),                           # agreed: drums and bass, chords behind them
+    "afro house":        dict(arp=-1, pad=-1.5),
+    "new jack swing":    dict(pad=-2),                                        # snare and drums in front, no bed
+    "jazz rap":          dict(chords=-.5, pad=-2),                            # ours, from here on
+    "jazzhop":           dict(chords=.5, pad=-1.5),
+    "neo soul":          dict(chords=1, pad=-1.5, arp=-1),
+    "trap soul":         dict(chords=1, lead=-1, pad=1.5),
+    "dance pop":         dict(chords=1, arp=1),
+    "new orleans bounce": dict(pad=-2.5),
+    "memphis rap":       dict(lead=-1, chords=.5),
+    "dark plugg":        dict(lead=-1),
+    "crunk":             dict(pad=-2, arp=-1.5),
+    "detroit":           dict(chords=.5, pad=-2),
+    "ny drill":          dict(pad=-1),
+}
+# how much of a part (its share between 200 and 420 Hz) may be low middle before it counts as boxy: keys that ARE the warmth of a genre keep it
+BOX = {"g-funk": .56, "lo-fi": .50, "boom bap": .48, "r&b": .47, "jazz rap": .50, "jazzhop": .50, "neo soul": .50, "modern west coast": .44}
+
+
+def producer41(genre, style="", bass_is_808=False, seed=0) -> dict:
+    """The producer's plan for this genre and this style: the parent's, with the style's own balance on top. His word on the Mixer still comes after."""
+    P = producer29(genre, bass_is_808, seed)
+    for row in (PRODUCER_GENRE41.get(genre), PRODUCER_STYLE.get(style or "")):
+        for k, d in (row or {}).items():
+            P["levels"][k] = round(P["levels"][k] + d, 1)
+    P["box"] = BOX.get(style or "", BOX.get(genre, .4))
+    return P
+
+
 def producer29(genre, bass_is_808=False, seed=0) -> dict:
     """24 Dec (MooNxShaDoOW: "should we add more or less higher volume lower"): the genre's own volumes for the soft parts are back - since variety 6 pads,
     arps and second voices sat at one volume in every genre - and no two beats are set to the same tenth of a dB."""
@@ -275,9 +371,9 @@ def producer29(genre, bass_is_808=False, seed=0) -> dict:
     return P
 
 
-def colour6(genre, fam):
+def colour6(genre, fam, style=""):
     """The genre colour for new beats: same high-pass and grit, a gentler top (never below the genre's own limit)."""
-    c = ((GENRE_FEEL.get(genre) or {}).get("colour") or {}).get(fam)
+    c = (feel(genre, style).get("colour") or {}).get(fam)
     if not c:
         return None
     hp, lp, drive = c

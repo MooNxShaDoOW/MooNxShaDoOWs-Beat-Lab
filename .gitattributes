@@ -1,0 +1,9 @@
+# on GitHub, but not in the download (GitHub leaves these out of the ZIP)
+/.github export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/studio/.gitignore export-ignore
+/CONTRIBUTING.md export-ignore
+/studio/tests export-ignore
+/studio/run_tests.py export-ignore
+/studio/run_tests.bat export-ignore

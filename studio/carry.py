@@ -75,7 +75,7 @@ def carry(S, seed, window):
     L = _at(S.notes.get("lead"), i0 * T, (i0 + inb) * T)
     if not p_["answers"] or way == "off" or not L:
         return
-    ph = 2 * pf
+    ph = 2 * max(pf, getattr(S, "tune_bars", 0) or 0)
     lines = []                                                                 # what it says in that half of each intro phrase
     for k in range(0, inb - ph + 1, ph):
         w0, w1 = (i0 + k + a * ph) * T, (i0 + k + b_ * ph) * T
@@ -108,10 +108,10 @@ def carry(S, seed, window):
 def _most(S):
     """How many parts this genre (or style) has under a voice - the same number composer.open_verses goes by."""
     import team_room as TR
-    most = int((TR.EXPERT.get(S.genre) or TR.EXPERT["hip hop"])["verse"][1])
+    most = int(TR.expert(S.genre)["verse"][1])
     if (S.replay or {}).get("style"):
         import styles as STY
-        most = int((STY.STYLES.get(S.replay["style"]) or {}).get("expert", {}).get("verse", (1, most))[1])
+        most = int(STY.expert(S.replay["style"]).get("verse", (1, most))[1])
     return max(2, most)
 
 

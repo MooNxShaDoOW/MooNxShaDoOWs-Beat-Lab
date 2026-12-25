@@ -279,6 +279,8 @@ def _route_inner(m: str, forced_ref: str = "") -> dict:
         f = re.findall(r"[\w#@\-\.]+\.mp3|\b\w+_\d{2,3}BPM_[\w#@\-\*]+|\b\w+\*", m)
         g = _genres_in_text(text)
         return {"mode": "check", "args": {"file": ",".join(f) if f else "latest", "genre": " ".join(g[:1])}, "notes": notes}
+    if not links and re.search(r"\b(learn|study|calibrate|update)\b.*\bstyles\b|\bstyle library\b", low):
+        return {"mode": "styles", "args": {}, "notes": ["the team learns each style from real songs"]}
     if not links and re.search(r"\b(learn|study|calibrate|update)\b.*\bgenres?\b|\bgenre library\b|\bsweet spots?\b", low):
         return {"mode": "genres", "args": {}, "notes": ["the team learns each genre's sweet spot from real songs"]}
     if links and re.search(r"\b(example|examples|learn( from)?|study (this|it)|teach|reference for)\b", low) \
@@ -422,6 +424,7 @@ _SELFTEST = [   # real messages from MooNxShaDoOW's sessions -> what the studio 
     ("https://youtu.be/AAA good swap example", "learn", {}),
     ("good instrument swap example https://youtu.be/AAA", "learn", {"kind": "swap"}),
     ("learn the genres", "genres", {}),
+    ("learn the styles", "styles", {}),
     ("genre library", "genres", {}),
     ("check the genre instruments", "instrcheck", {}),
     ("add https://www.youtube.com/watch?v=abc to the trap references", "addref", {"genre": "trap"}),

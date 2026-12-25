@@ -12,7 +12,7 @@ overall shapes (one phrase rises, the next falls) with one unusual leap or repea
   - one highest note, once
   - it stays the same tune over the chords; only a note that would rub against the chord moves
 
-Nothing here is a stored melody: every tune is written from the beat's own seed, and of 24 ideas the one that sings best and is least like the
+Nothing here is a stored melody: every tune is written from the beat's own seed, and of many ideas (72, heard over the beat's own chords) the one that sings best and is least like the
 last beats is played. Units: 16ths of a FELT bar (16 per bar). Degrees: steps of the beat's scale, 0 = the key's root."""
 import random
 
@@ -39,6 +39,9 @@ TASTE = {
     "hip hop":  {"penta": 0.7, "like": ("repeat", "fall", "arch"), "ring": (0.6, 1.0)},
     "r&b":      {"penta": 0.5, "like": ("arch", "leap", "neighbour"), "ring": (0.8, 1.0)},
     "pop":      {"penta": 0.5, "like": ("climb", "arch", "leap", "repeat"), "ring": (0.7, 1.0)},
+    # styles that write another way than their genre (version 43)
+    "jazzhop":  {"penta": 0.4, "like": ("arch", "fall", "leap"), "ring": (0.7, 1.0)},
+    "modern west coast": {"penta": 0.7, "like": ("repeat", "neighbour", "swing"), "ring": (0.4, 0.8)},
 }
 # 24 Dec, variety 29 (MooNxShaDoOW: "they sound similar something missing"): the WAY a melody is built, per genre. Measured before: range, steps and
 # repeats came out the same in all 11 genres - every genre sang the same kind of four-line song. Used only where several guides agree:
@@ -62,6 +65,9 @@ WAY = {
     "lo-fi":    dict(forms=[("A", "A2", "A", "A2"), ("A", "A", "A2", "C"), ("A", "A", "A", "C")], notes=(-1, 0), same=.15, sizes=(3, 7), again=(3, 4), pitches=6, len=(.9, 1.0), grid=0),
     "r&b":      dict(forms=[("A", "B", "A2", "C"), ("A", "A2", "B", "C"), ("A", "B", "A", "C")], notes=(0, 1), same=.1, sizes=(4, 8), again=(1, 3), pitches=8, len=(.85, 1.0), grid=.1, steps=True),
     "pop":      dict(forms=[("A", "A2", "B", "C"), ("A", "A", "B", "C"), ("A", "B", "A", "C")], notes=(0, 0), same=.5, sizes=(5, 9), again=(2, 3), pitches=8, len=(.7, 1.0), grid=.15),
+    # version 43: a short played phrase and its answer, more of the scale than lo-fi's one line / a riff of three to five notes that comes back unchanged
+    "jazzhop":  dict(forms=[("A", "B", "A", "C"), ("A", "A2", "B", "C"), ("A", "B", "A2", "C")], notes=(0, 0), same=.1, sizes=(4, 8), again=(2, 3), pitches=7, len=(.6, .95), grid=.05),
+    "modern west coast": dict(forms=[("A", "A", "A", "A"), ("A", "A", "A", "A2"), ("A", "A2", "A", "A2")], notes=(0, 0), same=.5, sizes=(2, 5), again=(3, 4), pitches=4, len=(.5, .9), grid=.3),
 }
 THREES = {2: [(0, 6), (0, 3), (3, 6)], 3: [(0, 3, 6)], 4: [(0, 3, 6, 11), (0, 3, 6, 8), (0, 6, 8, 11)], 5: [(0, 3, 6, 8, 11), (0, 3, 6, 9, 12), (0, 3, 8, 11, 14)],
           6: [(0, 3, 6, 8, 11, 14), (0, 3, 6, 9, 12, 14)]}                    # over a whole bar (16)
@@ -295,22 +301,31 @@ def _like(a, b) -> float:
         return 0.0
 
 
-def write(genre, seed, notes, span=16, minor=True, recent=(), ideas=24, own=False) -> dict:
-    """A tune in four statements. notes: how many in a statement (lo, hi); span: how many sixteenths a statement may take."""
+def write(genre, seed, notes, span=16, minor=True, recent=(), ideas=24, own=False, over=None) -> dict:
+    """A tune in four statements. notes: how many in a statement (lo, hi); span: how many sixteenths a statement may take.
+    over(line, onset, length, note) -> (it would have to move, it is in the chord): the chords the tune is played over. 24 Dec: the ideas used to be judged
+    without them, and up to a third of the chosen tune was then bent to fit - what he heard wasn't the tune that had won."""
     r = random.Random(f"{seed}:tune")
     T = TASTE.get(genre) or TASTE["hip hop"]
     lo, hi = max(2, int(notes[0])), max(2, int(notes[1]))
     best = None
-    for _ in range(ideas):
+    for _ in range(ideas * 3 if over else ideas):
         t = (_own_idea if own else _idea)(r, genre, r.randint(lo, hi), int(span), minor, r.random() < T["penta"])
         m = marks(t, notes, recent)
         if own:
             m = _own_marks(t, WAY.get(genre) or WAY["hip hop"], m)
         s = sum(WEIGHT[k] * v for k, v in m.items()) / sum(v for k, v in WEIGHT.items() if own or k != "few") + r.random() * 0.04
+        if over:
+            fit = [over(i, *n) for i, p in enumerate(t["parts"]) for n in p]
+            m["fits"] = 1.0 - sum(a for a, _ in fit) / len(fit)               # nothing to move
+            tone = sum(b for _, b in fit) / len(fit)                          # ... but not only the chord's own notes either: that is an arpeggio, not a tune
+            s += .6 * (m["fits"] - 1.0) - .25 * abs(min(tone, .85) - tone) - .25 * max(0.0, .6 - tone)
         if best is None or s > best[0]:
             best = (s, t, m)
     t = best[1]
     t["marks"] = {k: round(v, 2) for k, v in best[2].items()}
+    if over:
+        t["ideas"] = ideas * 3
     t["score"] = round(10 * min(1.0, best[0]), 1)
     return t
 
@@ -326,7 +341,8 @@ def verse(tune) -> list:
 
 SAYS = {"drill": "a short dark phrase that comes round and round", "phonk": "a short riff, again and again", "rage": "a loop of two or three notes, short and insistent",
         "trap": "one short hook that keeps coming back", "plugg": "a light, simple line", "g-funk": "a long-held call and its answer", "boom bap": "a riff like a cut from a record",
-        "hip hop": "one riff with small turns", "lo-fi": "one modest line that goes round", "r&b": "a flowing line that moves by steps", "pop": "lines that return and lift"}
+        "hip hop": "one riff with small turns", "lo-fi": "one modest line that goes round", "r&b": "a flowing line that moves by steps", "pop": "lines that return and lift",
+        "jazzhop": "a short played phrase and its answer", "modern west coast": "a riff of a few notes that hardly changes"}
 
 
 def say(tune, way="") -> str:
@@ -334,6 +350,6 @@ def say(tune, way="") -> str:
          "swing": "swings between two notes", "neighbour": "circles one note"}
     form = {"A": "the idea", "A2": "the idea with another ending", "B": "something new and higher", "C": "home"}
     if tune.get("own") in SAYS:
-        return f"Melodist: {SAYS[tune['own']]} ({' - '.join(form[f] for f in tune['form'])}); it {w[tune['shape'][0]]}{', on five notes' if tune['five'] else ''}; the best of 24 ideas"
+        return f"Melodist: {SAYS[tune['own']]} ({' - '.join(form[f] for f in tune['form'])}); it {w[tune['shape'][0]]}{', on five notes' if tune['five'] else ''}; the best of {tune.get('ideas', 24)} ideas"
     return (f"Melodist: a tune in four lines - {', '.join(form[f] for f in tune['form'])}; it {w[tune['shape'][0]]}"
-            f"{', on five notes' if tune['five'] else ''}; the best of 24 ideas")
+            f"{', on five notes' if tune['five'] else ''}; the best of {tune.get('ideas', 24)} ideas")

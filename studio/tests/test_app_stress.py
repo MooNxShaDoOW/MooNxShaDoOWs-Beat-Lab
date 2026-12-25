@@ -79,8 +79,9 @@ class AppStress(unittest.TestCase):
 
     def calm(self):
         for _ in range(3000):
-            if not self.A.JOB["running"] and not self.A.QUEUE:
-                return
+            with self.A.JOB_LOCK:   # (a request on its way from the queue to its start is in neither: 25 Dec, 1 run in 5 looked right then)
+                if not self.A.JOB["running"] and not self.A.QUEUE:
+                    return
             time.sleep(.01)
         self.fail("the queue never emptied")
 
@@ -142,6 +143,14 @@ class AppStress(unittest.TestCase):
         self.assertTrue(self.ask("POST", "/api/run", b"", {"Content-Length": "abc"})[0])
         self.assertEqual(self.crash, [])
         self.assertEqual(self.ask("POST", "/api/rate", b'{"file":"x.mp3","score":NaN}')[0], 400)
+
+    def test_open_opens_only_what_was_asked(self):
+        _setup.OPENED.clear()
+        for b in ({}, {"path": ""}, {"path": "  "}, {"path": None}):
+            self.assertFalse(json.loads(self.ask("POST", "/api/open", b)[1])["ok"], b)
+        self.assertEqual(_setup.OPENED, [])
+        self.assertTrue(json.loads(self.ask("POST", "/api/open", {"what": "beats"})[1])["ok"])
+        self.assertEqual(len(_setup.OPENED), 1)
 
     def test_every_beat_shows_its_genre(self):
         ns = ["LoFi_82BPM_B_NoHook_rev.mp3", "Trap_140BPM_Dm_Hook1@30s_rev.mp3", "UKDrill_144BPM_A#m_Hook1@40s_Hook2@117s_mix_062125.mp3", "BoomBap_90BPM_Am_NoHook.mp3", "RB_80BPM_Am_Hook1@30s_Hook2@90s_061212.mp3"]

@@ -106,6 +106,9 @@ def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm
     m_.append("tone fixed per instrument toward the genre" if tone else ("no automatic tone fix - your Mixer volumes are final" if mx_ else "no tone fix needed"))
     if getattr(S, "aim_note", ""):
         m_.append(S.aim_note)
+    if getattr(S, "held_back", None) or getattr(S, "stands_out", None) is not None or getattr(S, "place_error", ""):
+        import in_place as _ip
+        m_.append(_ip.say(S)[:1].lower() + _ip.say(S)[1:])
     step("Engineer", "; ".join(m_))
     pn_ = _comp.producer_note(S) if hasattr(_comp, "producer_note") else ""
     if pn_:
@@ -191,6 +194,8 @@ def _prefetch_beat(g, words, bpm_val, key_val, vb, dur, follow=None, like=False)
     """Start composing + playing the NEXT beat in the background while this one is mastered and listened to (mastering
     mostly waits on ffmpeg and the GPU, so the CPU is free). Only when the PC has room right now; same beat either way:
     the same steps in the same order, just earlier."""
+    if float(dur or 0) > 300.5:                                               # (a long beat waits its turn)
+        return
     try:
         import speed as _spd
         if not _spd.still_room():
@@ -247,6 +252,25 @@ def _composed_beat(*a, **kw) -> dict:
                 fh_.write(out_.getvalue())
         except Exception:
             pass
+
+
+def _folder_trouble() -> str:
+    """Why a finished beat couldn't be saved ("" = it can). Asked before the work starts: a write-protected folder or a full
+    disk came out as a long ffmpeg command after the whole beat was made."""
+    try:
+        os.makedirs(BEATS_DIR, exist_ok=True)
+        p_ = os.path.join(BEATS_DIR, f"_check_{os.getpid()}_{time.time_ns()}.tmp")
+        open(p_, "wb").close()                                                # (not tempfile.mkstemp: on Windows it tries again for ever in such a folder)
+        os.remove(p_)
+    except OSError:
+        return (f"ERROR: Nothing was made - the studio can't save in the beats folder ({BEATS_DIR}).\n"
+                "What you can do: choose another folder in Settings - Beats folder, or allow this one in Windows Security - Controlled folder access.")
+    try:
+        free_ = min(shutil.disk_usage(d_).free for d_ in (BEATS_DIR, tempfile.gettempdir()))
+    except OSError:
+        return ""
+    return "" if free_ >= 5e8 else (f"ERROR: Nothing was made - the disk is almost full ({free_ / 1e6:.0f} MB free).\n"
+                                      "What you can do: free some space, then try again.")
 
 
 def _song_match(sim: float, base) -> float:
@@ -306,6 +330,16 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
     except Exception:
         waited_ = 0.0
     sp_ = _speed_plan()
+    if float(dur or 0) > 300.5:                                               # a long beat fills twice the memory: one take at a time
+        sp_ = dict(sp_, workers=1, prefetch=False)
+        try:
+            fits_ = dur if project else _spd.fits(float(dur))
+        except Exception:
+            fits_ = dur
+        if fits_ < dur:
+            _warn(f"made this beat about {int(fits_) // 60}:{int(fits_) % 60:02d} long - {int(dur) // 60}:{int(dur) % 60:02d} needs more free memory than this PC has right now "
+                  f"(closing other programs helps)")
+            dur = fits_
     _STAGE["speed"] = {k_: sp_.get(k_) for k_ in ("workers", "prefetch", "cores", "ram_free_gb", "cpu_busy", "gpu_temp", "profile", "why")}
     if waited_ >= 1.0:
         _STAGE["speed"]["cooled_s"] = round(waited_)
@@ -431,7 +465,8 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 rounds_ += 1
             _STAGE["song_rounds"] = rounds_
         for c_ in cands:                                                      # 23 Dec: the ears decide; the team's paper marks break near-ties
-            tm_v = ((getattr(c_["S"], "team", None) or {}).get("verdict") or {}).get("total")
+            vd_ = (getattr(c_["S"], "team", None) or {}).get("verdict") or {}
+            tm_v = vd_["paper"] - len(vd_.get("faults") or ()) if vd_.get("paper") is not None else vd_.get("total")   # (a failed g-funk check: a small minus here, the ears decide)
             if len(cands) > 1 and c_["score"] is not None and tm_v is not None and c_.get("song_sim") is None:
                 c_["score"] = float(c_["score"]) + 0.05 * (float(tm_v) - 8.0)
         best = max(cands, key=lambda c: c["score"] if c["score"] is not None else -1e9)
@@ -520,6 +555,13 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         _ADAPT["seed"] = S.seed
         _ADAPT["bass_aim"] = getattr(S, "bass_aim", None)                     # the low end the finished mix is brought back to (variety 32)
         _ADAPT["aligned"] = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 32   # the bands of the master arrive together
+        _ADAPT["even_db"] = float(getattr(S, "even_db", 0.0) or 0.0)          # version 46: a quiet pop mix reaches the master at the usual level (twice.py)
+        import twice as TWICE_
+        _ADAPT["wide_aim"], _ADAPT["forward"] = TWICE_.wide_aim(S), TWICE_.FORWARD
+        _ADAPT["bass_top"] = _bass_top(S)                                     # version 43: the bass keeps its strings and its growl
+        import tuning as TUNE_
+        with TUNE_.as_of((getattr(S, "replay", None) or {}).get("variety") or 1):
+            _ADAPT["bass_room"] = float(TUNE_.get("mix.bass_room_db", (getattr(S, "design", None) or {}).get("style"), S.genre)) if TUNE_.now() >= 34 else 3.0   # (a pop beat on an 808 stayed at 76% bass, aim 56%)
         _ADAPT["sub_hit"] = (getattr(S, "oneoff", None) or {}).get("sub")
         _ADAPT["genre"], _ADAPT["bpm"] = S.genre, float(S.bpm)   # the master's hook move depends on the genre (smooth ones glide)
         _PRE_STEMS[raw] = best["stems"]
@@ -545,6 +587,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             sd_ = ""
         chk = _check(final_mp3, sd_)
         chk["composed"] = True                                                # the judges: its drums are written on a grid (a half-time switch isn't drift)
+        chk["stands_out"] = getattr(S, "stands_out", None) or []               # an instrument out of line costs points (in_place.py)
         if _ADAPT.get("calm"):
             chk["level_lo"] = -15.5                                           # ... and -14 LUFS is the level we chose
         if follow and follow.get("layout"):                                   # his choice: the song's own hook places
@@ -635,6 +678,9 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             lines.append(project["note"])
         if getattr(S, "aim_note", ""):
             lines.append(S.aim_note)   # the mix balance moved toward the genre's reference songs
+        if getattr(S, "held_back", None) or getattr(S, "stands_out", None) is not None or getattr(S, "place_error", ""):
+            import in_place as _ip
+            lines.append(_ip.say(S))
         if getattr(S, "dense", None):
             import density as _dn
             lines.append(_dn.say(S))
@@ -754,7 +800,9 @@ def generate_Instrumental_Track(
     reference_audio_path = _first_filled(reference_audio_path, reference)
     tmp_files = []   # temp files of every take, removed at the end even after an error
     try:
-        os.makedirs(BEATS_DIR, exist_ok=True)
+        bad_ = _folder_trouble()
+        if bad_:
+            return _finish(bad_)
         tags_str = prompt_tags if isinstance(prompt_tags, str) else " ".join(map(str, prompt_tags))
         # ---- THE STUDIO COMPOSES (default for its genres): real instruments, no AI audio. The AI engine is used only
         # for genres the composer doesn't play yet, a note-locked remake of a song (Mode 2A) or "AI version".
@@ -919,13 +967,13 @@ def generate_Instrumental_Track(
                 with GPU_LOCK:
                     like_ = bool(reference_audio_path)                       # a beat like a song: the song decides, not the Mixer
                     len_r_ = (song_len_ if like_ and song_len_ else None) or (None if like_ else (_comp.user_prefs(g_t).get("rules") or {}).get("length"))   # his song length (the Mixer)
-                    res_ = _composed_beat(g_t, words_, bpm_c, key_c, vb_c, max(120.0, min(300.0 if like_ else 420.0, float(duration_sec) if str(duration_sec).strip() else float(len_r_ or MAX_DUR))),   # (the Mixer goes to 5:00)
+                    res_ = _composed_beat(g_t, words_, bpm_c, key_c, vb_c, max(120.0, min(300.0 if like_ else 600.0, float(duration_sec) if str(duration_sec).strip() else float(len_r_ or MAX_DUR))),   # (the Mixer goes to 10:00; past 5:00 without hooks)
                                           n_c, ref_note + ("\nyour Mixer settings were left out: this beat follows the song" if like_ else ""),
                                           no_fx_, follow=follow_, like=like_, song_ref=song_ref_ if like_ else None,
                                           after_play=(None if gi_ + 1 >= len(plan_g) or stl_
                                                       else (lambda g_n=plan_g[gi_ + 1], l_=like_: _speed_plan_cached().get("prefetch") and _prefetch_beat(
                                                           g_n, words_, bpm_c, key_c, vb_c,
-                                                          max(120.0, min(300.0 if l_ else 420.0, float(duration_sec) if str(duration_sec).strip()
+                                                          max(120.0, min(300.0 if l_ else 600.0, float(duration_sec) if str(duration_sec).strip()
                                                               else float((song_len_ if l_ and song_len_ else None) or (None if l_ else (_comp.user_prefs(g_n).get("rules") or {}).get("length")) or MAX_DUR))),
                                                           follow_, l_))))
                 ev_ = res_["ev"]
@@ -1825,15 +1873,37 @@ def mixer_defaults(genre: str) -> dict:
     return {"genre": g, "inst": out, "rules": form, "feel": _comp.feel_defaults(g), "own": _comp.genre_own(g)}
 
 
+import functools
+_MX_LOCK = threading.RLock()   # one Mixer change at a time: saves that crossed lost settings and could leave a broken file
+
+
+def _mx_locked(fn):
+    @functools.wraps(fn)
+    def one_at_a_time(*a, **k):
+        with _MX_LOCK:
+            return fn(*a, **k)
+    return one_at_a_time
+
+
+@_mx_locked
 def mixer_settings(update: dict = None, reset: str = "") -> dict:
     """Read / change the user's own Mixer file. reset='all' or a genre name = back to the studio's defaults there."""
     f = _comp.prefs_file()
+    if update and update.get("genre") not in (None, "", "all") and not _comp.genre_of(update["genre"]):
+        raise ValueError("unknown genre")
     try:
         with open(f, encoding="utf-8") as fh:
             d = _json.load(fh)
-    except Exception:
+    except (FileNotFoundError, ValueError):
         d = {}
-    d.setdefault("genres", {})
+    except OSError:   # there, but not readable right now: never save an empty file over it
+        if update or reset:
+            raise
+        d = {}
+    d = d if isinstance(d, dict) else {}   # a damaged or hand-made file: what fits stays, the Mixer keeps working
+    d["genres"] = {k: v for k, v in d["genres"].items() if isinstance(v, dict)} if isinstance(d.get("genres"), dict) else {}
+    if not isinstance(d.get("all", {}), dict):
+        d.pop("all")
     if reset:
         if reset == "all":
             d = {"genres": {}}
@@ -1847,15 +1917,12 @@ def mixer_settings(update: dict = None, reset: str = "") -> dict:
         g = update.get("genre") or "all"
         tgt = d.setdefault("all", {}) if g == "all" else d["genres"].setdefault(_comp.genre_of(g) or g, {})
         for k in ("inst", "volume", "mute", "rules", "feel"):
-            if k in update:
+            if isinstance(update.get(k), list if k == "mute" else dict):
                 tgt[k] = update[k]
         for k in [k for k, v in tgt.items() if v in ({}, [], None)]:
             tgt.pop(k)
     if reset or update:
-        os.makedirs(os.path.dirname(f), exist_ok=True)
-        with open(f + ".tmp", "w", encoding="utf-8") as fh:
-            _json.dump(d, fh, indent=1, ensure_ascii=False)
-        os.replace(f + ".tmp", f)
+        _mx_write(f, d)
     return d
 
 
@@ -1879,7 +1946,13 @@ def _mx_write(path: str, d: dict) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".tmp", "w", encoding="utf-8") as fh:
         _json.dump(d, fh, indent=1, ensure_ascii=False)
-    os.replace(path + ".tmp", path)
+    for i in range(20):   # Windows refuses it while something else (a beat reading its settings, a virus scanner) has the file open
+        try:
+            return os.replace(path + ".tmp", path)
+        except PermissionError:
+            if i == 19:
+                raise
+            time.sleep(0.05)
 
 
 def _mx_read(path: str):
@@ -1974,6 +2047,7 @@ def _mx_take_sounds(body: dict, shared: dict) -> tuple:
     return body, rebuilt, missing
 
 
+@_mx_locked
 def mixer_presets(action: str = "list", name: str = "", text: str = "", by: str = "") -> dict:
     """list | save <name> | load <name> | default | undo | import <text> (a shared file's contents) | reveal <name>."""
     folder, live = _mx_dir(), _comp.prefs_file()
@@ -2108,11 +2182,16 @@ def edit_beat(beat: str, changes: dict) -> str:
     pj = _load_project(name)
     if not pj:
         return _finish("ERROR: this beat was made before the Mixer existed, so it can't be re-played. Make a new beat and edit that one.")
+    bad_ = _folder_trouble()
+    if bad_:
+        return _finish(bad_)
     S = _copy.deepcopy(pj["S"])
     var = dict(pj.get("var") or {})
     ch = changes or {}
     notes = []
     ed = dict(getattr(S, "mix_edit", None) or {})
+    if ch.get("reroll") or ch.get("inst"):                                 # another sound or tune: whether it stands out is found out again
+        S.turned_down, S.turns = None, 0
     if ch.get("volume"):
         vol = dict(ed.get("volume") or {})
         vol.update({k: max(-30.0, min(12.0, float(v))) for k, v in ch["volume"].items() if k in _comp.MIX_PARTS})
@@ -2195,6 +2274,7 @@ def edit_beat(beat: str, changes: dict) -> str:
                 continue
             S.drums = [(t_, p_, v_ * mul_) for t_, p_, v_ in S.drums if p_ != part_ or mul_ > 0]
             ex_[k_] = how_
+            ed["extras_by"] = dict(ed.get("extras_by") or {}, **{part_: (ed.get("extras_by") or {}).get(part_, 1.0) * mul_})   # (all changes so far, multiplied)
             notes.append(f"{_comp.EXTRA_NAMES[k_]} {how_}")
         ed["extras"] = ex_
     rr = [p_ for p_ in (ch.get("reroll") or []) if p_ in tuple(_comp.INST_ROLES) + ("drums",)]
@@ -2213,6 +2293,7 @@ def edit_beat(beat: str, changes: dict) -> str:
                 for p_ in rr:
                     if p_ == "drums":
                         S.drums, S.moves = S2.drums, getattr(S2, "moves", [])
+                        ed.pop("extras_by", None)                             # (new hits, at their own strength)
                     else:
                         S.notes[p_] = S2.notes[p_]
                         S.art = dict(getattr(S, "art", None) or {})           # ... and how they are played (pedal, vibrato, lifted fingers)
@@ -2341,7 +2422,8 @@ def preview_sound(kind: str, name: str, genre: str = "", inst_=None, out_: str =
                                 os.path.join(PREVIEW_DIR, f"drum_{name}_{int(ms_._stamp(os.path.join(STUDIO_DIR, 'samples')))}.wav"))
     g_ = (_comp.genre_of(str(genre or "")) if (_comp is not None and kind == "inst" and genre) else None)
     os.makedirs(PREVIEW_DIR, exist_ok=True)
-    out = out_ or os.path.join(PREVIEW_DIR, f"{kind}_{name}" + (f"_{re.sub(r'[^a-z]', '', g_)}" if g_ else "")
+    whistle_ = kind == "inst" and name == "gfunk_whistle" and g_ == "g-funk" and inst_ is None   # 25 Dec: the button plays the whistle the beats play (gfunk_voice.py)
+    out = out_ or os.path.join(PREVIEW_DIR, f"{kind}_{name}" + (f"_{re.sub(r'[^a-z]', '', g_)}" if g_ else "") + ("_voice" if whistle_ else "")
                                + (f"_{int(_ins._mine_stamp(os.path.join(STUDIO_DIR, 'samples')))}" if name.startswith("my_") else "") + ".wav")
     if os.path.isfile(out) and inst_ is None:
         return out
@@ -2381,6 +2463,12 @@ def preview_sound(kind: str, name: str, genre: str = "", inst_=None, out_: str =
             seq = _genre_phrase(g_, root, getattr(inst, "kind", "decay"))
         else:
             seq = [(0.0, root, 1.4), (0.0, root + 3, 1.4), (0.0, root + 7, 1.4), (0.55, root + 12, 0.3), (0.9, root + 10, 0.3), (1.2, root + 7, 0.35)]
+        if whistle_:                                                          # one voice, in its own place: the tune without the chord
+            import gfunk_voice as GFV_
+            tune_ = [(t, m + 64 - root, d * 1.9, 0.8) for t, m, d in seq if t > 0]
+            for t, y in GFV_.play(tune_, GFV_.design(1)):
+                _comp._place(buf, y, t)
+            seq = []
         for t, m, d in seq:
             y = inst.render(m, 0.8, d, rng)
             if y is not None:

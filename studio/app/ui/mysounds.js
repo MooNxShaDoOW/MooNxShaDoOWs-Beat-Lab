@@ -193,9 +193,11 @@ function msPickHTML() {   // the same categorized picker as + Add, choosing the 
 async function msSaveScope(g) {   // the Mixer settings of one genre (or all), saved right away
   const c = MX.cfg || (MX.cfg = {genres: {}});
   const T = g === "all" ? (c.all = c.all || {}) : ((c.genres = c.genres || {})[g] = c.genres[g] || {});
+  await mxFlush();   // a Mixer change still on its way goes first
   const r = await api("/api/mixer/save", {genre: g, inst: T.inst || {}, volume: T.volume || {}, mute: T.mute || [], rules: T.rules || {}, feel: T.feel || {}});
   if (r.ok) { MX.cfg = r.settings; toast(mxL("Saved - your next {0} beats use it", g === "all" ? mxL("beats") : g)); }
   else toast(mxL("Couldn't save") + (r.why ? ": " + r.why : ""));
+  return !!r.ok;
 }
 
 function msWire(el) {
@@ -247,7 +249,11 @@ function msWire(el) {
     const id = e.currentTarget.dataset.msren;
     if (MS.ren === id) {
       const inp = el.querySelector(`[data-msrenin="${CSS.escape(id)}"]`);
-      if (inp && inp.value.trim()) { await api("/api/mine/rename", {id, name: inp.value}); await msLoad(); await mxLoad(); }
+      if (inp && inp.value.trim()) {
+        const r = await api("/api/mine/rename", {id, name: inp.value});
+        if (!r.ok) toast(mxL("Couldn't save") + (r.why ? ": " + mxL(r.why) : ""));
+        await msLoad(); await mxLoad();
+      }
       MS.ren = ""; return redraw();
     }
     MS.ren = id; redraw(); const inp = el.querySelector(`[data-msrenin="${CSS.escape(id)}"]`); if (inp) inp.focus();
@@ -265,7 +271,7 @@ function msWire(el) {
       }
       if (MS.editId === id) { MS.editId = ""; }
       toast(mxL("Removed - imported files were moved to the _to_delete folder, not deleted"));
-    }
+    } else toast(mxL("Couldn't do that") + (r.why ? ": " + mxL(r.why) : ""));
     await msLoad(); await mxLoad();
   });
   on("[data-msug]", "change", e => { MS.use[e.currentTarget.dataset.msug].g = e.currentTarget.value; });
@@ -276,7 +282,7 @@ function msWire(el) {
     const c = MX.cfg || (MX.cfg = {genres: {}});
     const T = u.g === "all" ? (c.all = c.all || {}) : ((c.genres = c.genres || {})[u.g] = c.genres[u.g] || {});
     T.inst = T.inst || {}; (T.inst[u.role] = T.inst[u.role] || {})[id] = u.w;
-    await msSaveScope(u.g);
+    if (!await msSaveScope(u.g)) return mxLoad();   // not saved: show what the studio really has
     MS.flash = "";
     const part = s.skind && s.skind !== "melodic" ? msPartName(u.role) : mxPart(u.role);
     toast(mxL("{0} now plays as the {1} in {2} ({3})", s.name || id, mxL(part).toLowerCase(), u.g === "all" ? mxL("every beat") : u.g, mxL(mxWLabel(u.w)).toLowerCase()), 5200);

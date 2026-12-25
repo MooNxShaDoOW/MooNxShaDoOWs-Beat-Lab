@@ -29,7 +29,7 @@ const LIMITS = {genresBeat: 3, genresRemix: 3, moods: 2, instrBeat: 3, instrRemi
 async function loadCatalog() {
   if (CAT && CAT.ready && !CAT.warming) return CAT;   // a warm-up list (no engine yet) is fetched again later
   const c = await api("/api/catalog");
-  if (c && c.ready) CAT = c;
+  if (c && c.ready) { CAT = c; if ((c.genres || []).length) GENRES.splice(0, GENRES.length, ...c.genres); }   // Ctrl+K offers the same genres
   return CAT;
 }
 // a song link the studio can use: YouTube (youtube.com / music.youtube.com / youtu.be / shorts), and since 21 Dec - for when
@@ -97,7 +97,7 @@ function summary() {
       return [...bits, ...extras()].join(" · ");
     case "like": return t("A new beat in the style of the song") + (g[0] ? " · " + g[0] : "") + (B.follow ? " · " + t("Follow it closely") : "")
       + (B.best ? " · " + t("Best quality") : "");
-    case "remix": return g.length ? t("The song's vocals on a new beat") + " · " + g.join(", ") + (B.instr.length ? " · " + B.instr.join(", ") : "") : "";
+    case "remix": return g.length ? t("The song's vocals on a new beat") + " · " + g.join(", ") + (g.length < 2 && B.instr.length ? " · " + B.instr.join(", ") : "") : "";
     case "swap": return B.instr.length ? t("Same song, new instruments") + " · " + B.instr.join(", ") : "";
     case "change": {
       const q = QUICK.find(([v]) => B.changes.includes(v));
@@ -204,6 +204,7 @@ function wireBuilder(el) {
     B.action = a; B.pickOpen = false;
     if (a === "like" && B.genres.length > 1) B.genres = B.genres.slice(0, 1);
     if (a === "swap") B.genres = [];
+    B.instr = B.instr.slice(0, a === "swap" ? LIMITS.instrSwap : a === "remix" ? LIMITS.instrRemix : LIMITS.instrBeat);
     redraw();
   });
   el.querySelectorAll("[data-bg]").forEach(b => b.onclick = () => {

@@ -63,7 +63,7 @@ class PlayedRight(unittest.TestCase):
                         if e:
                             self.assertTrue(e["lo"] - 3 <= n[1] + oc <= e["hi"] + 3, (g, i, p, S.inst[p], n[1] + oc))
                         if p in ("lead", "counter") and n[2] > 0.4 * S.bar_s / 4:
-                            pcs = {b[1] % 12 for b in bed if b[0] <= n[0] + 0.03 and b[0] + b[2] > n[0] + 0.05}
+                            pcs = {b[1] % 12 for b in bed if b[0] <= n[0] + 0.1 and b[0] + b[2] > n[0] + 0.05}   # (a hand may roll its chord: its last note comes a little later)
                             self.assertFalse(pcs and n[1] % 12 not in pcs and any((n[1] - c) % 12 in (1, 11) for c in pcs), (g, i, p, n))
 
 
@@ -183,6 +183,26 @@ class NoHooks(unittest.TestCase):
     def test_an_older_beat_keeps_its_form(self):
         old = C.compose("lo-fi", None, None, 5, "", None, 300.0, AV, prefs={"rules": {"hooks": 0, "length": 300}}, recent=[], variety=18)
         self.assertEqual([n.rstrip("0123456789") for n, _, _ in old.sections], ["intro", "verse", "bridge", "outro"])
+
+
+class HatsOfTheSlowerGenres(unittest.TestCase):
+    """Version 41: boom bap, hip hop, lo-fi and neo soul ride plain eighths. The strokes between them, and hip hop's rolls, belong to a trap hand."""
+
+    def hats(self, genre, seed, version, style="", feel=None):
+        import composer as C
+        S = C.compose(genre, None, None, seed, "", None, 100.0, None, prefs={"feel": feel or {}}, recent=[], variety=version, style=style)
+        return S, sum(d[1] in ("hat", "ohat") for d in S.drums) / S.n_bars
+
+    def test_fewer_hats_than_before(self):
+        for genre, style in (("boom bap", ""), ("hip hop", ""), ("lo-fi", ""), ("r&b", "neo soul")):
+            old = [self.hats(genre, s, 40, style)[1] for s in range(5, 13)]
+            new = [self.hats(genre, s, 41, style)[1] for s in range(5, 13)]
+            self.assertLess(sum(new), sum(old), genre + " " + style)
+
+    def test_no_rolls_in_hip_hop_unless_chosen(self):
+        for s in range(5, 11):
+            self.assertFalse(self.hats("hip hop", s, 41)[0].design["groove"]["rolls"])
+            self.assertTrue(self.hats("hip hop", s, 41, feel={"hat_rolls": "on"})[0].design["groove"]["rolls"])
 
 
 if __name__ == "__main__":

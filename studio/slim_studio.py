@@ -76,12 +76,12 @@ def ffmpeg():
 
 
 # ------------------------------------------------------------------------------------------------ 1  samples
-def used_sample_files():
+def used_sample_files(samples=None):
     """Every pack file the studio can play: exactly what instruments.py would load (same globs, same filters),
     plus the cowbell and the hand percussion. VCSL_More is already only what the studio uses."""
     import instruments as I
     fake = type("F", (), {})()
-    fake.root = SAMPLES
+    fake.root = samples or SAMPLES
     used = set()
     for name, spec in I.SPECS.items():
         globs, keep = spec[0], spec[3]
@@ -89,7 +89,7 @@ def used_sample_files():
             continue
         for p in I.Instrument._files(fake, globs, keep):
             used.add(os.path.normcase(os.path.abspath(p)))
-    for p in glob.glob(os.path.join(PACKS, "VSCO2_CE", "*", "Percussion", "Cowbell1_Hit_v3*")):
+    for p in glob.glob(os.path.join(samples or SAMPLES, "_packs", "VSCO2_CE", "*", "Percussion", "Cowbell1_Hit_v3*")):
         used.add(os.path.normcase(os.path.abspath(p)))
     return used
 
@@ -167,6 +167,37 @@ def _to_flac(wav, ff):
         return None, "not bit-exact"
     os.replace(tmp, flac)
     return wav, os.path.getsize(wav) - os.path.getsize(flac)
+
+
+def to_lossless(folder):
+    """Fresh downloads (Setup): every WAV under folder becomes a FLAC, and the WAV goes, only when the FLAC gives back exactly the same samples. -> (files, bytes saved)"""
+    import numpy as np
+    import soundfile as sf
+
+    def one(wav):
+        flac, tmp = os.path.splitext(wav)[0] + ".flac", os.path.splitext(wav)[0] + ".part.flac"
+        try:
+            i = sf.info(wav)
+            if os.path.exists(flac) or i.subtype not in ("PCM_16", "PCM_24") or i.channels > 8:
+                return 0
+            x, sr = sf.read(wav, dtype="int32", always_2d=True)
+            sf.write(tmp, x, sr, format="FLAC", subtype=i.subtype)
+            y, sr2 = sf.read(tmp, dtype="int32", always_2d=True)
+            a, b = os.path.getsize(wav), os.path.getsize(tmp)
+            if sr != sr2 or b >= a or not np.array_equal(x, y):
+                os.remove(tmp)
+                return 0
+            os.replace(tmp, flac)
+            os.remove(wav)
+            return a - b
+        except Exception:                                                 # (it stays the WAV it was)
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            return 0
+    wavs = [os.path.join(d, f) for d, _dn, fs in os.walk(folder) for f in fs if f.lower().endswith(".wav")]
+    with ThreadPoolExecutor(max(1, min(6, (os.cpu_count() or 2) // 2))) as ex:
+        got = [n for n in ex.map(one, wavs) if n]
+    return len(got), sum(got)
 
 
 def step_flac():

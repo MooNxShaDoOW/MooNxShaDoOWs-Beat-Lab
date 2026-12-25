@@ -773,6 +773,49 @@ def choir7(m, vowel='aah', dur=3.8, singers=12, vel=0.8):
     e = env_adsr(n, 0.22, 1, 1, dur - 0.6, 0.45)
     return np.stack([L, R], 1) / singers * e[:, None]
 
+# the mouth as a real one: resonances (Hz, width) with slopes, not separate narrow windows. A window lets nothing through between two
+# formants, so a woman's "aah" lost the very note she sang. Section averages for sung vowels; a singer opens the jaw to keep the first
+# resonance at or above the note.
+MOUTH = {"m": {"aah": [(700, 110), (1100, 120), (2500, 170), (2900, 200), (3400, 250)], "ooh": [(340, 80), (760, 100), (2350, 180), (2850, 220), (3400, 260)]},
+         "f": {"aah": [(840, 120), (1230, 130), (2800, 190), (3500, 240), (4500, 320)], "ooh": [(400, 90), (860, 110), (2650, 200), (3500, 260), (4500, 320)]}}
+
+def _mouth(fk, form, f0):
+    g = 1.0
+    for i, (F, B) in enumerate(form):
+        F = max(F, f0 * 1.03) if i == 0 else F
+        g = g * F * F / np.sqrt((F * F - fk * fk) ** 2 + (B * fk) ** 2)
+    return g
+
+def choir41(m, vowel="aah", dur=3.8, singers=14):
+    """A choir section sung through a whole mouth: soft vocal folds (their overtones fall steadily) into resonances with slopes, so the
+    note itself is always there and the vowel colours it. Every singer has an own tuning, start, vibrato and a slightly other mouth."""
+    from scipy.signal import lfilter
+    f0 = hz(m); n = int(dur * SR); t = np.arange(n) / SR
+    form = MOUTH["m" if m < 58 else "f"][vowel]
+    L = np.zeros(n); R = np.zeros(n)
+    for s_ in range(singers):
+        det = 2 ** (rng.normal(0, 0.06) / 12)
+        scoop = 2 ** ((-0.2 * np.exp(-t / rng.uniform(0.05, 0.12))) / 12)
+        wander = np.cumsum(rng.standard_normal(n // 256 + 2)) * 0.0004
+        wander = np.interp(np.arange(n), np.arange(len(wander)) * 256, wander - wander.mean())
+        vr = rng.uniform(4.9, 6.0); vd = rng.uniform(0.004, 0.009) * np.clip((t - rng.uniform(0.3, 0.7)) / 0.6, 0, 1)
+        ph = 2 * np.pi * np.cumsum(f0 * det * scoop * (1 + wander + vd * np.sin(2 * np.pi * vr * t + rng.uniform(0, 6.28)))) / SR
+        own = [(F * rng.uniform(0.95, 1.05), B) for F, B in form]
+        y = np.zeros(n); k = 1
+        while f0 * k < 7500:
+            y += _mouth(f0 * k, own, f0) / k ** 1.45 * np.sin(k * ph + rng.uniform(0, 6.28)); k += 1
+        y /= np.sqrt(np.mean(y ** 2)) + 1e-9
+        nz = rng.standard_normal(n); br = np.zeros(n)
+        for F, B in form[:3]:                                                 # breath through the same mouth
+            w = 2 * np.pi * F / SR; al = np.sin(w) * 2 * B / F
+            br += lfilter([al, 0, -al], [1 + al, -2 * np.cos(w), 1 - al], nz)
+        y = y * (1 + 0.03 * np.interp(np.arange(n), np.arange(n // 512 + 2) * 512, rng.standard_normal(n // 512 + 2))) + br * (0.05 + 0.10 * np.exp(-t / 0.15))
+        start = int(rng.uniform(0, 0.05) * SR)
+        y = np.concatenate([np.zeros(start), y[:n - start]])
+        pan = (s_ + 0.5) / singers
+        L += y * np.cos(pan * np.pi / 2); R += y * np.sin(pan * np.pi / 2)
+    return np.stack([L, R], 1) / singers * env_adsr(n, 0.2, 1, 1, dur - 0.6, 0.45)[:, None]
+
 def accordion7(m, vel=0.8, dur=4.0):
     """Accordion, musette: three free reeds per note - one in tune, one under, one over - beating at a steady ~3.5 Hz
     (the 'wet' tuning keeps the beat rate even up the keyboard); each reed speaks a little flat and late as the
@@ -845,6 +888,8 @@ INSTR_V7 = {   # name: (voice, layer velocities, note range)
     "harmonica7": (lambda m, v: harmonica7(m, v), (0.8,), range(55, 89, 3)),
     "steel_drum7": (lambda m, v: steel_drum7(m, v), (0.5, 0.9), range(52, 89, 3)),
     "hang_drum7": (lambda m, v: hang_drum7(m, v), (0.6,), range(45, 83, 3)),
+    "choir41_aah": (lambda m, v: choir41(m, 'aah'), (0.8,), range(45, 82, 3)),   # (25 Dec; last, so the voices before them are drawn as they always were)
+    "choir41_ooh": (lambda m, v: choir41(m, 'ooh'), (0.8,), range(45, 82, 3)),
 }
 
 

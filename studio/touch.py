@@ -18,7 +18,8 @@ import random
 FEEL = {"trap": (.9, .6, (0, 2)), "drill": (.9, .6, (0, 2)), "rage": (.7, .5, (0, 1)), "phonk": (1.0, .7, (0, 2)), "plugg": (1.6, 1.0, (0, 4)), "pop": (1.2, .9, (0, 3)),
         "g-funk": (2.4, 1.5, (2, 7)), "hip hop": (2.2, 1.5, (2, 7)), "r&b": (2.4, 1.6, (3, 9)), "boom bap": (2.8, 1.9, (3, 9)), "lo-fi": (3.8, 2.4, (4, 12))}
 STYLE_FEEL = {"dance pop": (.6, .4, (0, 1)), "synth-pop": (.7, .5, (0, 1)), "neo soul": (3.2, 2.2, (5, 12)), "jazz rap": (3.0, 2.2, (4, 10)), "jazzhop": (4.0, 2.6, (5, 12)),
-              "trap soul": (1.4, 1.0, (1, 4)), "drift phonk": (.6, .4, (0, 1)), "new jack swing": (1.4, 1.0, (0, 3)), "modern west coast": (1.2, .8, (0, 3)), "new orleans bounce": (1.2, .8, (0, 2))}
+              "trap soul": (1.4, 1.0, (1, 4)), "drift phonk": (.6, .4, (0, 1)), "new jack swing": (1.4, 1.0, (0, 3)), "modern west coast": (1.2, .8, (0, 3)), "new orleans bounce": (1.2, .8, (0, 2)),
+              "house": (.6, .5, (0, 3)), "deep house": (.8, .7, (1, 5)), "tech house": (.5, .4, (0, 1)), "afro house": (.7, 1.0, (0, 2))}
 FOOT, HANDS, STICK = ("kick",), ("snare", "clap", "rim", "crash"), ("hat", "ohat")
 
 
@@ -39,7 +40,7 @@ def comp(S, seed):
     """The chord player listens to where he is in the song (variety 23). Measured 23 Dec: a piano played the same 12 notes in every bar of a beat, verse,
     hook and bridge - the biggest reason beats felt flat. Under a verse he now plays less and lets it ring; the hook has the whole figure."""
     ns = sorted(S.notes.get("chords") or [], key=lambda n: n[0])
-    if not ns:
+    if not ns or ((getattr(S, "design", None) or {}).get("keys") or {}).get("way") in ("line", "comp"):   # (keys.py wrote where he plays)
         return []
     r, bar, s16 = random.Random(f"{seed or 1}:comp"), S.bar_s, S.bar_s / 16
     art = dict(((getattr(S, "art", None) or {}).get("chords")) or {})
@@ -364,3 +365,7 @@ def say(S):
         return ""
     return "; ".join([f"the band drifts together (~{t['band_ms']} ms)" + (f", the snare sits {t['snare_ms']:.0f} ms back" if t["snare_ms"] >= 1.5 else "") + ", the foot plays with weight"] + (["the kick is a line of four bars: said, answered, said, turned"] if ((S.design or {}).get("groove") or {}).get("kick_turn") else [])
                      + ([f"bass and kick land together ({S.locked} bass notes moved onto the foot)"] if getattr(S, "locked", 0) else []) + list(t["turns"]))
+
+
+# 3/4  Quantize is a suggestion.
+#      The last note is with the one who carries the whistle.

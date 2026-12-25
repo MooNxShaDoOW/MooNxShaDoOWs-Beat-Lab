@@ -25,7 +25,7 @@ FOLDER_NAME = "MooNxShaDoOWs Beat Lab"
 TOP = os.path.dirname(S)                                   # release layout: <top>\Setup.exe + <top>\studio\
 RELEASE = os.path.basename(S).lower() == "studio" and os.path.isfile(os.path.join(TOP, "README.md"))
 MOVED = os.path.join(S, "runtime", "moved_to.txt")         # this unzipped copy was installed somewhere else
-NEED_GB = 25
+NEED_GB = 18
 
 # the installer's 7 steps: what the user reads, and how much of the whole job each one is (downloads dominate)
 STEPS = [("Checking your graphics card", 1), ("Audio tools (ffmpeg + Node.js)", 3), ("Python and PyTorch for your GPU", 24),
@@ -157,7 +157,7 @@ def _risky_dest(dest: str) -> str:
     low = d.lower()
     one = [os.environ.get(k, "") for k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")]
     if any(o and low.startswith(o.lower()) for o in one) or "\\onedrive" in low:
-        return ("That folder is synced by OneDrive: about 12 GB would upload, and OneDrive can lock or 'free up' files the "
+        return ("That folder is synced by OneDrive: about 8.5 GB would upload, and OneDrive can lock or 'free up' files the "
                 "studio needs while it runs. A folder outside OneDrive (like D:\\" + FOLDER_NAME + ") works best.")
     tmp = os.environ.get("TEMP", "")
     if tmp and low.startswith(tmp.lower()):
@@ -254,8 +254,8 @@ class Setup(tk.Tk):
             self.btn(row, "Change...", self.pick_dest).pack(side="left", padx=10, pady=6)
         free = _free_gb(self.dest.get())
         self.card([("\u25cf", "An NVIDIA graphics card (6 GB or more recommended) - checked in the first step", ACC),
-                   ("\u25cf", f"About 25 GB of free space - this drive has {free:.0f} GB free", OK if free >= 25 else BAD),
-                   ("\u25cf", "The internet: about 12 GB of downloads. Usually 30-90 minutes, longer on slow connections", ACC),
+                   ("\u25cf", f"About {NEED_GB} GB of free space while it installs, about 8.5 GB afterwards - this drive has {free:.0f} GB free", OK if free >= NEED_GB else BAD),
+                   ("\u25cf", "The internet: about 9 GB of downloads. Usually 30-90 minutes, longer on slow connections", ACC),
                    ("\u25cf", "You can leave the PC alone - it won't go to sleep while this runs", ACC),
                    ("\u25cf", "Stopped half way? Just open Setup again - it continues where it stopped", ACC)])
         bar = tk.Frame(self.body, bg=BG)

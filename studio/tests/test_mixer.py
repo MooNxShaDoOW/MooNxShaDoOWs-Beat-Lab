@@ -29,7 +29,7 @@ class Rules(unittest.TestCase):
                     or (R.get("bridge") is False and "bridge" in names) or (R.get("outro") is False and names[-1] == "outro")
                     or any(not ok for ok, r_ in S.checks if "hook" in r_.lower())):
                 bad.append((g, R, names))
-            if abs(S.duration - S.n_bars * S.bar_s) > 0.01:
+            if min(abs(S.duration - S.n_bars * S.bar_s - tail) for tail in (0.0, 2.4)) > 0.01:                 # (2.4 s: the last chord rings out)
                 bad.append((g, R, "length", S.duration, S.n_bars * S.bar_s))
         self.assertEqual(bad[:5], [])
 
@@ -220,6 +220,35 @@ class Settings(unittest.TestCase):
             self.assertIn("SUCCESS", S._studio_sync("pro export " + json.dumps({"beat": "Oud_Arp.mp3", "what": ["midi"]})))
         finally:
             S.edit_beat, S.pro_export = real, real_x
+
+
+class LouderCowbell(unittest.TestCase):
+    """"Louder" and "quieter" on an extra are remembered together, so what holds small drums back does not even them out again."""
+
+    def test_the_steps_add_up(self):
+        from unittest import mock
+        S = _setup.studio()
+        got = []
+
+        class Stop(Exception):
+            pass
+
+        def render(S_, *a, **k):
+            got.append(S_)
+            raise Stop
+
+        beat = C.compose("trap", None, "", 9, "", None, 150.0, EVERYTHING, prefs={}, recent=[])
+        beat.drums = [d for d in beat.drums if d[1] != "cowbell"] + [(.5, "cowbell", .5)]
+        for how in ("louder", "quieter"):
+            with mock.patch.object(S, "_load_project", return_value={"S": beat, "var": {}}), mock.patch.object(S._comp, "render", render):
+                try:
+                    S.edit_beat("Trap_140BPM_Am_Hook1@30s_Hook2@75s.mp3", {"extras": {"cowbell": how}})
+                except Stop:
+                    pass
+            beat = got[-1]
+        self.assertEqual(len(got), 2)
+        self.assertAlmostEqual(beat.mix_edit["extras_by"]["cowbell"], .8)
+        self.assertAlmostEqual(next(v for _, p, v in beat.drums if p == "cowbell"), .4)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ A beat that should follow a song is never swapped for a generic genre beat - if 
 ["make", "What it can make", `
 <table class="g-t">
 <tr><td><b>New beat</b></td><td>Up to 3 genres at once (one beat each), or up to 3 beats of one genre. Add a mood, up to 3 instruments,
-a tempo and key, "Hook early", "Best quality". 11 genres: drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop. Pick one genre and its styles appear under it: Jersey club, Detroit, Milwaukee, crunk (trap) - UK, New York, Chicago, Jersey, jerk drill (drill) - drift, Brazilian, Memphis (phonk) - pluggnB, dark plugg, jerk (plugg) - jazz rap (boom bap) - jazzhop (lo-fi) - modern West Coast, New Orleans bounce (hip hop) - neo soul, trap soul, new jack swing (r&b) - synth-pop, dance pop (pop).</td></tr>
+a tempo and key, "Hook early", "Best quality". 11 genres: drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop. Pick one genre and its styles appear under it: Jersey club, Detroit, Milwaukee, crunk (trap) - UK, New York, Chicago, Jersey, jerk drill (drill) - drift, Brazilian, Memphis (phonk) - pluggnB, dark plugg, jerk (plugg) - jazz rap (boom bap) - jazzhop (lo-fi) - modern West Coast, New Orleans bounce (hip hop) - neo soul, trap soul, new jack swing (r&b) - synth-pop, dance pop, house, deep house, tech house, afro house (pop).</td></tr>
 <tr><td><b>Beat like a song</b></td><td>Paste a song link (YouTube, Spotify, Apple Music, Deezer or SoundCloud): a NEW beat with the song's tempo, key and feel. Turn on <b>Follow it closely</b> and it also plays the song's chords and follows its layout (where the verses and hooks fall). Its melody is never copied. Your Mixer settings are left out - the song decides. If the link can't be used, nothing is made and the app asks for the song another way.</td></tr>
 <tr><td><b>Remix a song</b> <em class="b-exp">Experimental</em></td><td>The singer's vocal stays; the studio plays a new genre on the song's own tempo, chords and structure.
 Up to 3 genres in one go.</td></tr>
@@ -32,7 +32,7 @@ With more than one beat you choose which; the wand on any library beat → <b>Mo
 ["how", "How a beat is made", `
 <ol><li><b>The plan.</b> The genre's DNA (its tempo range, drum pattern, 808 style, chords, instruments) plus your Mixer settings and
 what you picked. Your recent beats are remembered, so the next one uses a different shape, kit and progression.</li>
-<li><b>The composer writes</b> chords, a melody motif, counter-melody, bass / 808 and drums - every 4 bars something changes.</li>
+<li><b>The composer writes</b> chords (from the genre's own book of loops, away from your last beats), a melody made for those chords, a counter-melody, bass / 808 and drums - every 4 bars something changes.</li>
 <li><b>Real instruments play it</b>: free CC0 sample libraries (Versilian, Karoryfer) and the studio's own synths.
 The team's <b>Session Player</b> plays every part the way musicians play that instrument in that genre: strings and winds legato
 (winds breathe), guitar chords strummed and its lines fretted with hammer-ons, keys rolled and touched lightly, the g-funk whistle gliding;
@@ -50,7 +50,7 @@ keeps the ones that sound least like your last 40 beats. The hats come in at a d
 <li><b>The mix and master</b>: each instrument is balanced and EQ'd on its own (never the whole mix), aimed at the genre's
 real records - each beat at one real song's balance, so beats differ the way records do - then mastered to the level Spotify and YouTube play at (-14 LUFS, peaks under -2 dB).</li>
 <li><b>The team listens</b> and writes the report you see (below).</li></ol>
-<p><b>The song shape:</b> around 3:30 (a natural length, never cut to the second), intro, verses and <b>2 or 3 hooks</b> (half the beats each). Hook 1 lands between 0:30 and 1:00.
+<p><b>The song shape:</b> around 3:30, or near the length you set in the Mixer (up to 10:00; over 5:00 without hooks), always with natural sections, intro, verses and <b>2 or 3 hooks</b> (half the beats each). Hook 1 lands between 0:30 and 1:00.
 A 2-hook beat leaves a long, open verse 3 for a singer or rapper, and its layers keep rotating so it never sits still. One sound belongs to the hooks alone, verses fill up as they go, every hook is
 reached another way, and the last chord rings out.
 The file name tells you where to start singing: <code>Trap_140BPM_Am_Hook1@45s_Hook2@115s.mp3</code>.</p>`],
@@ -104,7 +104,7 @@ you count far less (Insights shows each judge's agreement).</li></ul>`],
 <li><b>Instruments</b>: click to cycle Normal → More → Always → Never → Less; + Add opens the picker (families, feel, search) and brings in any sound; × removes it. Hover any
 instrument to hear it (the small volume next to it starts at 55%).</li>
 <li><b>Volumes</b>: each part louder or quieter, or muted.</li>
-<li><b>Song rules</b>: hooks (0-4), verse length, song length, tempo range, key, intro / outro / bridge. Every "Default" shows its value.</li>
+<li><b>Song rules</b>: hooks (0-4), verse length, song length (about - the beat lands near it; over 5:00 it plays without hooks), tempo range, key, intro / outro / bridge. Every "Default" shows its value.</li>
 <li><b>Sound & feel</b>: scale, chords, melody density, swing, drum moments, punch, hi-hat rolls, beat skips, drop before the hook,
 808 slides and drive, tone, space, width, vinyl, DJ touches. Hover the ? for what each does.</li>
 <li><b>Drum variety</b> (in Sound & feel): each beat gets drums of its own, and no two hits are exactly alike.
@@ -234,7 +234,7 @@ ar: [
 ["make", "وش يقدر يسوي", `
 <table class="g-t">
 <tr><td><b>لحن جديد</b></td><td>لين 3 أنواع مرة وحدة (لحن لكل نوع)، أو لين 3 ألحان من نوع واحد. تقدر تضيف مود، لين 3 آلات، سرعة ومقام،
-"الكورس بدري"، "أعلى جودة". 11 نوع: drill، trap، phonk، rage، plugg، g-funk، boom bap، lo-fi، hip hop، r&b، pop. اختر نوع واحد وتطلع ستايلاته تحته: Jersey club, Detroit, Milwaukee, crunk (trap) - UK, New York, Chicago, Jersey, jerk drill (drill) - drift, Brazilian, Memphis (phonk) - pluggnB, dark plugg, jerk (plugg) - jazz rap (boom bap) - jazzhop (lo-fi) - modern West Coast, New Orleans bounce (hip hop) - neo soul, trap soul, new jack swing (r&b) - synth-pop, dance pop (pop).</td></tr>
+"الكورس بدري"، "أعلى جودة". 11 نوع: drill، trap، phonk، rage، plugg، g-funk، boom bap، lo-fi، hip hop، r&b، pop. اختر نوع واحد وتطلع ستايلاته تحته: Jersey club, Detroit, Milwaukee, crunk (trap) - UK, New York, Chicago, Jersey, jerk drill (drill) - drift, Brazilian, Memphis (phonk) - pluggnB, dark plugg, jerk (plugg) - jazz rap (boom bap) - jazzhop (lo-fi) - modern West Coast, New Orleans bounce (hip hop) - neo soul, trap soul, new jack swing (r&b) - synth-pop, dance pop, house, deep house, tech house, afro house (pop).</td></tr>
 <tr><td><b>لحن مثل أغنية</b></td><td>الصق رابط الأغنية (يوتيوب، سبوتيفاي، Apple Music، Deezer أو SoundCloud): لحن جديد بسرعة الأغنية ومقامها وإحساسها. شغّل <b>اتبعها بالضبط</b> وبيعزف كمان كوردات الأغنية ويمشي على ترتيبها (وين تجي المقاطع والكورس). الميلودي حقها ما ينسخ أبداً. إعدادات المكسر حقك ما تدخل - الأغنية هي اللي تقرر. وإذا الرابط ما اشتغل، ما يتسوى شي والبرنامج يطلب الأغنية بطريقة ثانية.</td></tr>
 <tr><td><b>ريمكس أغنية</b> <em class="b-exp">تجريبي</em></td><td>صوت المغني يبقى؛ والاستوديو يعزف نوع جديد على سرعة الأغنية وكوردها وتركيبتها. لين 3 أنواع مرة وحدة.</td></tr>
 <tr><td><b>تبديل الآلات</b> <em class="b-exp">تجريبي</em></td><td>درامز الأغنية وصوتها يبقون؛ والآلات اللي تختارها تعيد عزف الكورد والميلودي.</td></tr>
@@ -248,7 +248,7 @@ ar: [
 ["how", "كيف ينصنع اللحن", `
 <ol><li><b>الخطة.</b> الـDNA حق النوع (مدى السرعة، نمط الدرامز، أسلوب الـ808، الكورد، الآلات) مع إعدادات المكسر حقك واللي اخترته.
 الاستوديو يتذكر ألحانك الأخيرة، فاللحن الجاي ياخذ شكل وكيت وتسلسل مختلف.</li>
-<li><b>الملحّن يكتب</b> الكورد، وموتيف الميلودي، والكاونتر ميلودي، والباس / 808، والدرامز - كل 4 بارات يتغير شي.</li>
+<li><b>الملحّن يكتب</b> الكورد (من كتاب النوع نفسه، وبعيد عن آخر ألحانك)، وميلودي مكتوبة على نفس الكورد، والكاونتر ميلودي، والباس / 808، والدرامز - كل 4 بارات يتغير شي.</li>
 <li><b>آلات حقيقية تعزفه</b>: مكتبات سامبل مجانية CC0 (Versilian و Karoryfer) وسنثات الاستوديو نفسه.
 <b>العازف</b> في الفريق يعزف كل جزء مثل ما يعزفه الموسيقيين بهالآلة في هالنوع: الوتريات والنفخ متصلة (والنفخ يتنفس)، كوردات الجيتار
 بالريشة ونغماته على الدساتين مع الهامر-أون، الكيبورد متدحرج ولمسته خفيفة، وصفّارة الـg-funk تنزلق؛ الدريل والتراب والبوب على الشبكة،
@@ -265,7 +265,7 @@ ar: [
 <li><b>المكس والماستر</b>: كل آلة تنضبط وتتعدل لحالها (ما يلمس المكس كامل)، على مستوى تسجيلات النوع الحقيقية،
 كل لحن على توازن أغنية حقيقية وحدة عشان الألحان تختلف عن بعض، وبعدين ماستر على نفس مستوى سبوتيفاي ويوتيوب (-14 LUFS، والقمم تحت -2 dB).</li>
 <li><b>الفريق يسمع</b> ويكتب التقرير اللي تشوفه (تحت).</li></ol>
-<p><b>شكل اللحن:</b> حوالي 3:30 (طول طبيعي، ما ينقص بالثانية)، إنترو وفيرسات و<b>كورسين أو ثلاثة</b> (نص الألحان كذا ونصها كذا). الكورس الأول بين 0:30 و 1:00.
+<p><b>شكل اللحن:</b> حوالي 3:30، أو قريب من الطول اللي تختاره في المكسر (لين 10:00)، إنترو وفيرسات و<b>كورسين أو ثلاثة</b> (نص الألحان كذا ونصها كذا). الكورس الأول بين 0:30 و 1:00.
 اللحن اللي فيه كورسين يخلّي فيرس ثالث طويل ومفتوح للمغني أو الرابر، وطبقاته تتبدل عشان ما يكون ثابت. فيه صوت خاص بالكورس بس، والفيرس يمتلي شوي شوي، وكل كورس له دخلة مختلفة، وآخر كورد يرن للنهاية.
 اسم الملف يقولك وين تبدأ تغني: <code>Trap_140BPM_Am_Hook1@45s_Hook2@115s.mp3</code>.</p>`],
 
@@ -315,7 +315,7 @@ ar: [
 <li><b>الآلات</b>: اضغط عشان تتنقل عادي ← أكثر ← دايماً ← أبداً ← أقل؛ + إضافة يفتح الاختيار (فئات، إحساس، بحث) ويجيب أي صوت؛ × يشيله. مرّر الماوس على أي آلة
 عشان تسمعها (الصوت الصغير جنبها يبدأ على 55%).</li>
 <li><b>الأصوات</b>: كل جزء أعلى أو أوطى، أو مكتوم.</li>
-<li><b>قواعد اللحن</b>: الكورسات (0-4)، طول الفيرس، طول اللحن، مدى السرعة، المقام، إنترو / أوترو / بريدج. كل "افتراضي" يبين قيمته.</li>
+<li><b>قواعد اللحن</b>: الكورسات (0-4)، طول الفيرس، طول اللحن (تقريبي، وفوق 5:00 يكون بدون كورس)، مدى السرعة، المقام، إنترو / أوترو / بريدج. كل "افتراضي" يبين قيمته.</li>
 <li><b>الصوت والإحساس</b>: السلم، الكورد، كثافة الميلودي، السوينق، حركات الدرامز، القوة، رولات الهاي هات، قطعات البيت،
 الدروب قبل الكورس، سلايدات الـ808 وتشويشه، اللون، المساحة، العرض، الفينيل، لمسات الدي جي. مرّر على ؟ عشان تعرف وش يسوي كل واحد.</li>
 <li><b>تنوّع الدرامز</b> (في الصوت والإحساس): كل لحن له درامز خاصة فيه، وما فيه ضربتين متطابقتين.

@@ -1,6 +1,6 @@
 """Downloads the FREE, licence-clean instrument libraries into <studio>\\samples\\_packs\\ (CC0 / public domain only:
 use for anything, no credit, no royalties). Resumes if interrupted, skips packs already there, writes a licence file
-per pack into samples\\_licences\\. About 5 GB to download; only the files the studio plays are kept. Run again any time - only what's missing is fetched.
+per pack into samples\\_licences\\. Only the files the studio plays are fetched (about 2.5 GB) and kept, lossless. Run again any time - only what's missing is fetched.
 
 Synth sounds, 808s, trap/drill drums, electric piano and organ are NOT downloaded: the studio builds those itself.
 """
@@ -124,6 +124,60 @@ def _download_py(url, dst):
     os.replace(tmp, dst)
 
 
+# a pack that lives in a repository: the commit its files are taken from (fetch_parts.py); the other packs are read out of their zip
+REPOS = {"VSCO2_CE": "sgossner/VSCO-2-CE@440300901dfe9275fd84e0b7763af1f8443ae62e"}
+
+
+def only_what_plays(name, url, dest):
+    """The recordings the studio plays, without the rest of the pack. -> True when they are here."""
+    import fetch_parts
+    try:
+        say = lambda a, b, s: print(f"\r    {human(a)} of {human(b)} ({100 * a / b:.0f}%)  {human(s)}/s      ", end="", flush=True)
+        n, got, whole = fetch_parts.fetch(name, REPOS.get(name, url), dest, say)
+        print(f"\n    fetched the {n} files the studio plays: {human(got)} instead of {human(whole)}")
+        return True
+    except Exception as e:
+        print(f"\n    (couldn't fetch parts of it: {str(e)[:100]} - downloading all of it)")
+        fetch_parts.drop(dest)
+        return False
+
+
+def lossless(dest):
+    """Half the space, exactly the same sound."""
+    try:
+        import slim_studio
+        n, saved = slim_studio.to_lossless(dest)
+        if n:
+            print(f"    stored {n} recordings as FLAC, lossless ({human(saved)} less)")
+    except Exception as e:
+        print(f"    (kept as WAV: {str(e)[:80]})")
+
+
+# 25 Dec: an instrument may start to play other recordings of a pack that was trimmed to what an older version played
+LATER = {"Karoryfer_Bear_Sax": "*_looped_p.*"}
+
+
+def short_of(name, packs=None):
+    """Is a pack that is already here missing recordings the studio plays now?"""
+    import glob
+    root = os.path.join(packs or PACKS, name)
+    return name in LATER and not glob.glob(os.path.join(root, "**", LATER[name]), recursive=True)
+
+
+def fill_up(src, dest):
+    """Puts the recordings a pack is missing beside the ones that are here; nothing is replaced. -> how many"""
+    n = 0
+    for dp, _dn, fns in os.walk(src):
+        for f in fns:
+            to = os.path.join(dest, os.path.relpath(os.path.join(dp, f), src))
+            if not os.path.exists(to) and not os.path.exists(os.path.splitext(to)[0] + ".flac"):
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                os.replace(os.path.join(dp, f), to)
+                n += 1
+    shutil.rmtree(src, ignore_errors=True)
+    return n
+
+
 def main():
     os.makedirs(PACKS, exist_ok=True)
     os.makedirs(LIC, exist_ok=True)
@@ -132,24 +186,31 @@ def main():
     if free < 9 * 1024 ** 3:
         print("Not enough free space - free up some room and run this again.")
         return 1
+    import fetch_parts
     ok, failed = [], []
     for i, (name, url, lic, what, size) in enumerate(PACKS_LIST, 1):
         dest = os.path.join(PACKS, name)
         print(f"[{i}/{len(PACKS_LIST)}] {name} - {what} ({size})")
-        if os.path.isdir(dest) and os.listdir(dest):
+        here = os.path.isdir(dest) and bool(os.listdir(dest))
+        if here and not short_of(name):
             print("    already here - skipped")
             ok.append(name)
             continue
         z = os.path.join(PACKS, name + ".zip")
         for attempt in range(3):
             try:
-                if not os.path.exists(z):
-                    download(url, z)
-                print("    unpacking...", flush=True)
-                with zipfile.ZipFile(z) as zf:
-                    zf.extractall(dest + ".unpacking")
-                os.replace(dest + ".unpacking", dest)
-                os.remove(z)   # the studio's own temp download - the unpacked files stay
+                if here or os.path.exists(z) or not only_what_plays(name, url, dest):
+                    if not os.path.exists(z):
+                        download(url, z)
+                    print("    unpacking...", flush=True)
+                    with zipfile.ZipFile(z) as zf:
+                        zf.extractall(dest + ".unpacking")
+                    fetch_parts.whole(name, dest + ".unpacking")          # (its fingerprint, before any of it is used)
+                    if here:                                             # an older, trimmed pack: only what it is missing
+                        fill_up(dest + ".unpacking", dest)
+                    else:
+                        os.replace(dest + ".unpacking", dest)
+                    os.remove(z)   # the studio's own temp download - the unpacked files stay
                 try:                                                     # keep only what the studio plays (18 Dec)
                     import slim_studio
                     n_, t_, _u = slim_studio.prune(only_packs=[name], direct=True)
@@ -157,12 +218,18 @@ def main():
                         print(f"    trimmed {n_} files the studio never plays ({t_ / 1024 ** 2:.0f} MB)")
                 except Exception as e_:
                     print(f"    (trim skipped: {str(e_)[:80]})")
+                lossless(dest)
                 with open(os.path.join(LIC, name + ".txt"), "w", encoding="utf-8") as f:
                     f.write(f"Pack: {name}\nWhat: {what}\nSource: {url}\nLicence: {lic}\n"
                             f"Downloaded: {time.strftime('%Y-%m-%d')}\nShareable in exports: yes (public domain)\n")
                 ok.append(name)
                 print("    done")
                 break
+            except fetch_parts.checked_files.Refused as e:
+                print(f"    {e}")
+                shutil.rmtree(dest + ".unpacking", ignore_errors=True)
+                if os.path.exists(z):
+                    os.remove(z)
             except zipfile.BadZipFile:
                 print("    the download was damaged - fetching it again")
                 if os.path.exists(z):

@@ -359,6 +359,8 @@ def _studio_run(msg: str) -> str:
         return head + _learn_example(**a)
     if r["mode"] == "genres":
         return head + _genre_library_status(start=True)
+    if r["mode"] == "styles":
+        return head + _learn_styles()
     if r["mode"] == "instrcheck":
         return head + _instrument_report()
     if r["mode"] == "addref":
@@ -570,7 +572,7 @@ def studio_doctor() -> str:
     def ok(t): out.append("OK   " + t)
     def warn(t, fix): out.append(f"WARN {t} -> {fix}")
     try:   # the makers' listening lab: only when a job file was put in <logs>/ear_lab
-        if os.path.isfile(os.path.join(LOG_DIR, "ear_lab", "job.json")):
+        if os.path.isfile(os.path.join(LOG_DIR, "ear_lab", "job.json")) and os.path.isfile(os.path.join(STUDIO_DIR, "ear_lab.py")):
             import importlib
             import ear_lab as _el
             importlib.reload(_el)

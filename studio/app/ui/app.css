@@ -248,6 +248,7 @@ select option{background:#14141d}
 .p-time{white-space:nowrap}
 .player{grid-template-columns:48px 220px minmax(60px,1fr) auto auto 40px}
 @media (max-width:1100px){.player{grid-template-columns:48px 160px minmax(60px,1fr) auto auto 40px;gap:12px}#vol{width:64px}}
+#greet,.row-item .s,.row-item .s .pill{overflow-wrap:anywhere}   /* a long name without spaces stays inside */
 @media (max-width:760px){.player{grid-template-columns:44px minmax(90px,1fr) auto auto 40px}.p-wave{display:none}}
 .p-wave{position:relative;height:40px;cursor:pointer}
 .p-wave canvas{width:100%;height:100%;display:block}
@@ -653,7 +654,7 @@ label.sr{cursor:pointer}
 .mx-bt{display:flex;flex-direction:column;align-items:flex-start;text-align:start;padding:7px 11px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
 .mx-bt small{color:var(--dim);font-size:11px}
 .mx-bt.on,.mx-bt:hover{border-color:var(--a1);background:color-mix(in srgb,var(--a1) 14%,transparent)}
-.mx-warn{color:var(--mid)}
+.mx-seg .chip:disabled{opacity:.4;cursor:default}.mx-seg .chip.on:disabled{opacity:.75}.mx-warn{color:var(--mid)}
 .chip.sm{padding:4px 10px;font-size:12px}
 .mx-open-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .mx-x{font-style:normal;margin-inline-start:6px;width:16px;height:16px;line-height:15px;text-align:center;border-radius:50%;
@@ -813,3 +814,23 @@ html[dir=rtl] .g-sec h2::after{background:linear-gradient(270deg,color-mix(in sr
 .px-done{display:flex;align-items:center;gap:14px;padding:16px 18px;margin-top:14px}
 .px-done>svg{width:24px;height:24px;flex:none;fill:none;stroke:var(--a2);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .px-done .go{margin-inline-start:auto}
+@media (max-width:640px){   /* a narrow window: everything stays inside it */
+  main{padding:20px 14px 130px}body[data-density="compact"] main{padding:16px 12px 120px}
+  .b-f.two,.mx-row{grid-template-columns:minmax(0,1fr)}.b-f.two>div,.tempo input,.mx-row>*{min-width:0}.tempo b:empty{display:none}
+  .sr,.sr-c,.folder-row,.set-row{flex-wrap:wrap}.sr-c{flex:1 1 100%}.sin{width:auto;flex:1;min-width:0}
+  .fc-row{grid-template-columns:minmax(0,1fr) 40px 64px;gap:8px}.fc-row span,.g-sec code{overflow-wrap:anywhere}
+  .row-item{grid-template-columns:44px minmax(0,1fr);grid-template-areas:"pl nm" "sc sc" "fx fx" "ac ac"}
+  .row-item .acts,.seg,.mx-chips{flex-wrap:wrap}
+  .chip{white-space:normal;overflow-wrap:anywhere}
+  #q-list span{min-width:0;overflow-wrap:anywhere}
+  .mx-sel{max-width:100%;min-width:0}
+  .now .row,.row{flex-wrap:wrap}
+  .mx-vols,.ms-sls,.grid,.keys2{grid-template-columns:minmax(0,1fr)}
+  .mx-bt{min-width:0;max-width:100%}.mx-bt small{overflow-wrap:anywhere}.folder-row>*{min-width:0}
+  .mx-vol{grid-template-columns:80px minmax(0,1fr) 56px 28px;gap:6px}
+  .mx-prow{display:flex;flex-wrap:wrap}
+  .mx-prow input[type=range]{flex:1 1 110px;min-width:0;width:auto}
+  .mx-snd,[dir=rtl] .mx-snd{padding:0 0 8px}
+  .mx-snd-f{flex-wrap:wrap;min-width:0}
+  .ms-sl{grid-template-columns:56px 44px minmax(0,1fr) 44px 42px;gap:6px}
+}

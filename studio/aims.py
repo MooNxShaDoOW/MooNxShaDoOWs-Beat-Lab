@@ -36,15 +36,34 @@ def refs(genre):
     return _REFS[genre]
 
 
-def pick(genre, seed, last=()):
-    """This beat's aim, or None when the genre has too few measured songs. last: the aims of the genre's last beats (not again so soon)."""
-    R = refs(genre)
+def style_refs(style):
+    """The real songs of one style that can be believed (logs/style_library.json), read as whole records like the genres' (beat-only readings lose the middle with
+    the singer: their bass share is 8-23 points high and pushed beats boomy, 18 Dec)."""
+    import tuning
+    v = min(tuning.now(), tuning.latest())
+    if ("style", style, v) not in _REFS:
+        try:
+            import style_refs as SR
+            rows = SR.songs(SR.as_known(SR.load(os.path.join(os.path.dirname(LIB), "style_library.json")), v), style)
+            _REFS["style", style, v] = [r for r in rows if r.get("curve") and all(isinstance((r.get("profile") or {}).get(k), (int, float)) for k in KEYS)]
+        except Exception:
+            _REFS["style", style, v] = []
+    return _REFS["style", style, v]
+
+
+def pick(genre, seed, last=(), style=""):
+    """This beat's aim, or None when the genre has too few measured songs. last: the aims of the genre's last beats (not again so soon).
+    style: aim at a record of the style itself (version 41; new jack swing is far brighter than r&b, pluggnb darker than plugg, and house: its genre is pop, and pop's records are 2-6 dB darker from 4 kHz up, less punchy and lighter
+    below 120 Hz: a house beat brought there came out soft and muffled). With fewer than five songs of its own it stays with the genre."""
+    R = style_refs(style) if style else []
+    style = style if len(R) >= 5 else ""
+    R = R if style else refs(genre)
     if len(R) < 5:
         return None
     r = random.Random(f"{seed or 1}:aim")
-    used = {(x or {}).get("song") for x in list(last or ())[:3]}
+    used = {(x or {}).get("song") for x in list(last or ())[:3] if ((x or {}).get("style") or "") == style}
     i = r.choice([k for k in range(len(R)) if k not in used])
-    out = {"song": i, "of": len(R)}
+    out = {"song": i, "of": len(R), **({"style": style} if style else {})}
     for k in KEYS:
         v = [float(x["profile"][k]) for x in R]
         w = SONG * v[i] + (1 - SONG) * float(np.median(v))
@@ -76,7 +95,7 @@ def curve(x, sr):
 
 
 # how far each kind of part may be moved, dB: (down, up). The singer's place (500 Hz - 3 kHz) is never filled up, hats are never made louder than a little.
-def _limits(kind, wide=False):
+def _limits(kind, wide=False, warm=False):
     """wide (variety 32, 24 Dec): our beats had 4-10 dB more at 160-400 Hz than the records they aim at - mud from the snare's body, the chords and the
     bass's overtones. Taking it out raised the energy in all six test beats, the mix stayed, and a voice gets the room. The bass gives least: those
     overtones are what a phone plays of it."""
@@ -91,10 +110,29 @@ def _limits(kind, wide=False):
         else:
             lo.append((-7.0 if wide else -3.0) if f >= 3500 else (-7.0 if f >= 1900 else -4.0) if wide and (180 < f < 550 or f >= 1200) else 0.0)   # (pop's clap was 5-8 dB over the records at 2-4 kHz: harsh, and where a voice sits)
             hi.append((3.2 if wide else 1.5) if f >= 3500 else 0.0)
+    if warm and kind == "melody":                                             # g-funk from version 41: the keys may fill the warm place just under the voice, a little
+        hi = [2.0 if 450 < f < 850 else h for f, h in zip(BANDS, hi)]
     return np.array(lo), np.array(hi)
 
 
-def moves(mix, target, sr, wide=False):
+#  What the master still adds to a house beat (version 41), over what MASTER32 expects: 12 finished house beats against their own aims came out 1-3 dB brighter at
+#  3-6 kHz, each of them, where a hat ticks and a clap bites. Taken off the aim, so the instruments give it and the master puts it back.
+HOUSE_ADDS = {3150: 1.4, 4000: 2.1, 5000: 2.6, 6300: 1.2}
+
+
+#  Version 43: the same for a beat on a bass with strings, measured again once the master let the whole bass through (11 finished beats, bass guitar and upright). The
+#  kick ducks the bass and its middle goes with it, 400 to 800 Hz came out 2 dB short and the top 1 dB bright. The 808 and the synth basses came out as MASTER32 says.
+STRING_BASS = ("bass_guitar", "bass_pick", "upright_bass")
+STRING_ADDS = {160: 1.0, 200: 0.8, 315: -1.0, 400: -2.1, 500: -2.2, 630: -2.0, 800: -1.4, 1000: -0.9, 1250: -0.5, 3150: 0.7, 4000: 1.0, 5000: 1.0, 6300: 1.3, 8000: 1.5, 10000: 2.0}
+
+
+def target(own, bass=""):
+    """The tone a beat's parts are brought to: its record's, less what the master adds to this style. bass: from version 43, this beat's bass."""
+    return [v - (HOUSE_ADDS.get(f, 0.0) if "house" in (own.get("style") or "") else 0.0) - (STRING_ADDS.get(f, 0.0) if bass in STRING_BASS else 0.0)
+            for f, v in zip(BANDS, own["curve"])]
+
+
+def moves(mix, target, sr, wide=False, warm=False):
     """{part: dB per band}: half of the way from this mix to the record, by gentle broad moves on the melody and on the top of the drums."""
     c = curve(mix, sr)
     if c is None:
@@ -105,7 +143,7 @@ def moves(mix, target, sr, wide=False):
     d = np.sign(d) * np.maximum(0.0, np.abs(d) - 0.4)
     out = {}
     for k in ("melody", "drums") + (("bass",) if wide else ()):
-        lo, hi = _limits(k, wide)
+        lo, hi = _limits(k, wide, warm)
         g = np.clip(d, lo, hi)
         g = np.convolve(np.pad(g, 1, mode="edge"), (0.2, 0.6, 0.2), mode="valid")
         if float(np.abs(g).max()) >= 0.6:
@@ -113,15 +151,17 @@ def moves(mix, target, sr, wide=False):
     return out
 
 
-def settle(drums, bass, melody, target, sr):
+def settle(drums, bass, melody, target, sr, warm=False):
     """Two looks (variety 32): the moves, then what they left. Returns ({part: dB per band}, drums, bass, melody)."""
     parts = {"drums": drums, "bass": bass, "melody": melody}
-    first = moves(drums + bass + melody, target, sr, True)
+    if warm:                                                                  # finished g-funk still came out 1.5 to 2.5 dB brighter at 3 to 5 kHz than the nine songs
+        target = [v - (2.0 if 2900 < f < 5500 else 1.0 if 2400 < f < 6500 else 0.0) for f, v in zip(BANDS, target)]
+    first = moves(drums + bass + melody, target, sr, True, warm)
     now = {k: shape(x, first[k], sr) if k in first else x for k, x in parts.items()}
-    more = moves(sum(now.values()), target, sr, True)
+    more = moves(sum(now.values()), target, sr, True, warm)
     out = {}
     for k in ("melody", "drums", "bass"):
-        lo, hi = _limits(k, True)
+        lo, hi = _limits(k, True, warm)
         g = np.clip(np.array(first.get(k) or [0.0] * len(BANDS)) + np.array(more.get(k) or [0.0] * len(BANDS)), lo, hi)
         if float(np.abs(g).max()) >= 0.6:
             out[k] = [round(float(x), 2) for x in g]
@@ -144,7 +184,7 @@ def shape(x, gains, sr):
 def say(a, mv=None):
     if not a:
         return ""
-    t = f"this beat's own balance: one of {a['of']} real songs of the genre (bass {a['bass'] * 100:.0f}%, width {a['width']:.2f}, highs {a['high'] * 100:.1f}%)"
+    t = f"this beat's own balance: one of {a['of']} real {a['style'] + ' songs' if a.get('style') else 'songs of the genre'} (bass {a['bass'] * 100:.0f}%, width {a['width']:.2f}, highs {a['high'] * 100:.1f}%)"
     for k, g in (mv or {}).items():
         lo, hi = min(g), max(g)
         t += f"; {k} tone " + " / ".join(f"{v:+.1f} dB at {BANDS[g.index(v)]} Hz" for v in dict.fromkeys((lo, hi)) if abs(v) >= 0.6)

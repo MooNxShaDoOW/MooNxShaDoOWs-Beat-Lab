@@ -49,7 +49,9 @@ class Rhythm(unittest.TestCase):
 
     def test_bass_and_kick_do_not_stumble(self):
         near = all_ = 0
-        for S in self.B.values():
+        for key, S in self.B.items():
+            if "house" in str(key):                                           # there the bass plays around the kick on purpose (house.py)
+                continue
             B = [n[0] for n in S.notes["bass"]]
             for t, p, _ in S.drums:
                 if p == "kick" and B:

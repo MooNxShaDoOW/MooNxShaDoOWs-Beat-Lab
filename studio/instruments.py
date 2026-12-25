@@ -11,6 +11,7 @@ import glob
 import json
 import random
 import subprocess
+import zlib
 import numpy as np
 
 SR = 44100
@@ -146,6 +147,29 @@ SPECS.update({
     "steel_drum7":   (["studio_built/steel_drum7/*"], "decay", 0.3, None, 0),
     "hang_drum7":    (["studio_built/hang_drum7/*"], "decay", 0.5, None, 0),
 })
+# 25 Dec (version 41): four winds that never sounded like themselves, measured note by note. Hidden ids, reached through UPGRADE41:
+# old beats keep the old ones, so they replay exactly.
+#   baritone sax -> "close" in this pack is the key pads closing, not a close microphone: it played clicks. Now the held notes
+#   clarinet     -> its octave was measured wrong and it sounded one to two octaves too high
+#   French horn  -> the same fault the other way: an octave too low, down in the bass
+#   flute, clarinet -> held notes were often played with the short (staccato) recordings and stopped after a fifth of a second
+SPECS.update({
+    "bari_sax41":    (["_packs/Karoryfer_Bear_Sax/*/Samples", "_packs/Karoryfer_Bear_Sax/Samples"], "sustain", 0.15, r"(?i)_looped_[pf]\.", 0),
+    "clarinet41":    (["_packs/VSCO2_CE/*/Woodwinds/Clarinet/susLong"], "sustain", 0.2, None, 0),
+    "horn41":        (["_packs/VSCO2_CE/*/Brass/F Horn/sus"], "sustain", 0.3, None, 0),
+    "flute41":       (["_packs/VSCO2_CE/*/Woodwinds/Flute/susNV"], "sustain", 0.2, None, 0),
+    #   kalimba, xylophone, hand chimes -> they sounded an octave above the note that was written; the kalimba was fine-tuned around the
+    #                                      wrong octave too, so its keys were out of tune
+    #   choir        -> the model's mouth was so narrow that an "aah" had no ground tone and an "ooh" was almost a whistle (studio_synth.choir41)
+    "kalimba41":     SPECS["kalimba"],
+    "xylo41":        SPECS["xylo"],
+    "hand_chimes41": SPECS["hand_chimes"],
+    "choir41":       (["studio_built/choir41_ooh/*"], "sustain", 0.6, None, -2),
+    "choir41_aah":   (["studio_built/choir41_aah/*"], "sustain", 0.6, None, -2),
+})
+# Version 43: recordings that are a little out of tune, each file read on its own (true_pitch): the harp and the upright bass flat on some strings, the glockenspiel
+# and the xylophone 10 to 17 cents sharp. Hidden ids, reached through UPGRADE43.
+SPECS.update({"harp43": SPECS["harp"], "upright_bass43": SPECS["upright_bass"], "glock43": SPECS["glock"], "xylo43": SPECS["xylo"]})
 BUILT_ONLY = {k for k, v in SPECS.items() if all(g.startswith("studio_built/") for g in v[0])}
 
 
@@ -153,8 +177,9 @@ BUILT_ONLY = {k for k, v in SPECS.items() if all(g.startswith("studio_built/") f
 # overtones fool the pitch measure (it read the kalimba 3 octaves low), so all VCSL_More packs use the known +12.
 FIXED_OCTAVE = {"vibraphone": 12, "tenor_sax": 12, "tubular_bells": 12, "kalimba": 0,
                 "ocarina": 12, "pipe_organ": 12, "saxello": 12, "balafon": 12, "psaltery": 12,
-                "trumpet_muted": 12, "horn_muted": 12, "tenor_sax_nv": 12, "piano_knight": 12, "tuba": 12, "strings_trem": 12, "bass_bowed": 12, "upright_piano": 0}   # measured 19 Dec   # (fm_piano: measured as usual)
-FINE_TUNE = {"kalimba"}   # a Kenyan mbira is tuned its own way (~half a semitone flat): each file's real pitch is used
+                "trumpet_muted": 12, "horn_muted": 12, "tenor_sax_nv": 12, "piano_knight": 12, "tuba": 12, "strings_trem": 12, "bass_bowed": 12, "upright_piano": 0,
+                "bari_sax41": 12, "clarinet41": 12, "horn41": 12, "flute41": 12, "kalimba41": 12, "xylo41": 12, "xylo43": 12, "hand_chimes41": 12}   # measured 19 Dec   # (fm_piano: measured as usual)
+FINE_TUNE = {"kalimba", "kalimba41"}   # a Kenyan mbira is tuned its own way (~half a semitone flat): each file's real pitch is used
 
 
 def fine_pitch(path, nominal, ffmpeg="ffmpeg"):
@@ -174,6 +199,51 @@ def fine_pitch(path, nominal, ffmpeg="ffmpeg"):
         return float(69 + 12 * np.log2(f / 440.0))
     except Exception:
         return nominal
+
+def true_pitch(path, nominal, ffmpeg="ffmpeg"):
+    """Version 43: the file's real pitch by two ways that must agree. Its first four partials, the strong ones counting most; and, where the note is low enough for
+    it, the period of the wave itself. (fine_pitch looks at one peak, on a grid too coarse for a bass.) The nominal note when they don't agree."""
+    try:
+        x = _decode(path, ffmpeg).mean(axis=1).astype(float)
+        on = int(np.argmax(np.abs(x) > 0.1 * np.abs(x).max()))
+        a = x[on + SR // 10: on + 9 * SR // 10]
+        if len(a) < SR // 5:
+            return nominal
+        a, f0, n = a - a.mean(), 440 * 2 ** ((nominal - 69) / 12), 1 << 18
+        F = np.abs(np.fft.rfft(a * np.hanning(len(a)), n))
+        got = []
+        for h in (1, 2, 3, 4):
+            i0, i1 = (int(h * f0 * 2 ** (c / 1200) * n / SR) for c in (-70, 70))
+            if i1 >= len(F) - 2:
+                break
+            j = i0 + int(np.argmax(F[i0:i1 + 1]))
+            if i0 < j < i1:
+                p, q, r = np.log(F[j - 1:j + 2] + 1e-12)
+                got.append((1200 * np.log2((j + 0.5 * (p - r) / (p - 2 * q + r)) * SR / n / (h * f0)), F[j] / h))
+        if not got:
+            return nominal
+        got.sort()
+        w = np.cumsum([v for _, v in got])
+        c = got[int(np.searchsorted(w, w[-1] / 2))][0]
+        if f0 < 260:
+            from scipy.signal import butter, sosfiltfilt
+            y = sosfiltfilt(butter(2, 4.5 * f0, "lp", fs=SR, output="sos"), a)
+            k = max(1, round(0.045 * f0))
+            T = k * SR / f0
+            lo, hi = int(T * 2 ** (-60 / 1200)), int(T * 2 ** (60 / 1200)) + 2
+            m = len(y) - hi - 1
+            s = np.array([2 * np.dot(y[:m], y[l:l + m]) / (np.dot(y[:m], y[:m]) + np.dot(y[l:l + m], y[l:l + m]) + 1e-12) for l in range(lo, hi + 1)])
+            i = int(np.argmax(s))
+            if i in (0, len(s) - 1) or s[i] < 0.6:
+                return nominal
+            c2 = -1200 * np.log2((lo + i + 0.5 * (s[i - 1] - s[i + 1]) / (s[i - 1] - 2 * s[i] + s[i + 1])) / T)
+            if abs(c - c2) > 15:
+                return nominal
+            c = (c + c2) / 2
+        return float(nominal + c / 100)
+    except Exception:
+        return nominal
+
 
 FALLBACK = {   # 19 Dec: the real (VCSL) harpsichord; the studio's modelled one plays until it is downloaded
     "harpsichord": ["studio_built/harpsichord/*"],
@@ -274,8 +344,10 @@ class Instrument:
         try:
             with open(idx_p, encoding="utf-8") as fh:
                 c = json.load(fh)
-            if c.get("stamp") == stamp:
-                return [z for z in c["zones"] if os.path.exists(z["file"])]
+            if c.get("stamp") == stamp and not (self.name.endswith("41") and self.name in FIXED_OCTAVE and f" {FIXED_OCTAVE[self.name]:+d} " not in c.get("calibration", "")):
+                here = [z for z in c["zones"] if os.path.exists(z["file"])]
+                if len(here) == len(c["zones"]):
+                    return here                                         # (else the studio was moved: the list is made again for this place)
         except Exception:
             pass
         zones = []
@@ -309,6 +381,10 @@ class Instrument:
                 how = f"measured {len(deltas)} files -> names {'+' if offset >= 0 else ''}{offset} semitones"
         for z in zones:
             z["midi"] += offset
+        if self.name in UPGRADE43.values():
+            for z in zones:
+                z["note"], z["midi"] = z["midi"], round(true_pitch(z["file"], z["midi"], self.ffmpeg), 2)
+            how += " + each file's own tuning"
         if self.name in FINE_TUNE:
             for z in zones:
                 z["midi"] = round(fine_pitch(z["file"], z["midi"], self.ffmpeg), 2)
@@ -377,7 +453,7 @@ class Instrument:
         return (y * (0.5 + 0.5 * float(min(1.0, max(0.05, vel))))).astype(np.float32)
 
     def range(self):
-        ms = [z["midi"] for z in self.zones]
+        ms = [z.get("note", z["midi"]) for z in self.zones]
         return (min(ms), max(ms)) if ms else (0, 0)
 
     # ---------- playing ----------
@@ -400,10 +476,13 @@ class Instrument:
         vel = float(min(1.0, max(0.05, vel)))
         best = min(abs(z["dyn"] - vel) for z in self.zones)
         layer = [z for z in self.zones if abs(z["dyn"] - vel) <= best + 1e-6]
-        dmin = min(abs(z["midi"] - midi) for z in layer)
-        cands = [z for z in layer if abs(z["midi"] - midi) <= dmin + 1e-6]
+        near = lambda z: abs(z.get("note", z["midi"]) - midi)                 # (by the written note: every take of a key keeps its turn, whatever its tuning)
+        dmin = min(near(z) for z in layer)
+        cands = [z for z in layer if near(z) <= dmin + 1e-6]
         z = rng.choice(cands)                                          # round-robins: a different take each hit
-        x = self._load(z["file"])
+        return self._play(z, self._load(z["file"]), z["file"], midi, vel, seconds)
+
+    def _play(self, z, x, key, midi, vel, seconds):
         ratio = 2 ** ((midi - z["midi"]) / 12.0)
         rel = int(self.release * SR)
         want = int(seconds * SR) + rel
@@ -413,7 +492,7 @@ class Instrument:
         if n_src < 64:
             return None
         if abs(ratio - 1.0) > 1e-4:
-            ck_ = (z["file"], ratio, n_src)                             # 22 Dec (speed): the same note at the same length is
+            ck_ = (key, ratio, n_src)                                   # 22 Dec (speed): the same note at the same length is
             y = _RS_CACHE.get(ck_)                                      # resampled once per session, then copied
             if y is None:
                 pos = np.arange(0, n_src, ratio)
@@ -434,6 +513,75 @@ class Instrument:
         y[:f] *= np.linspace(0, 1, f)[:, None]
         g = (0.25 + 0.75 * vel) ** 1.6 * 10 ** (self.gain_db / 20.0)
         return (y * g).astype(np.float32)
+
+    # ---------- played by somebody (version 43)
+    def _speech(self, path):
+        """How this recording speaks: (seconds until half its loudness is there, until 80% is there, the last moment it is still held)."""
+        key = ("speech", path)
+        if key not in self.cache:
+            k = 132                                                    # 3 ms
+            e = np.abs(self._load(path)).max(axis=1)
+            e = e[: max(1, len(e) // k) * k].reshape(-1, k).max(axis=1)
+            e = np.convolve(e, np.ones(3) / 3, "same")
+            top = e[: int(0.6 * SR / k)].max() + 1e-9
+            slow = np.convolve(e, np.ones(17) / 17, "same")            # 50 ms
+            mid = np.median(slow[len(slow) // 10: max(len(slow) // 10 + 1, len(slow) * 7 // 10)])
+            held = np.nonzero(slow >= 0.7 * mid)[0]
+            self.cache[key] = (float(np.argmax(e >= 0.5 * top)) * k / SR, float(np.argmax(e >= 0.8 * top)) * k / SR, float(held[-1] if len(held) else len(e)) * k / SR)
+        return self.cache[key]
+
+    def _held_on(self, path, need):
+        """The recording, held for `need` samples: its middle comes round again, laid over itself where the waves meet."""
+        x, end = self._load(path), int(self._speech(path)[2] * SR)
+        a = max(int(0.35 * end), min(int(0.6 * SR), end // 2))
+        xf = min(int(0.25 * SR), (end - a) // 3)
+        if xf < 1024:
+            return x, ""
+        tail, best, w = x[end - xf:end].mean(axis=1), (-9.0, a), np.linspace(0, np.pi / 2, xf)[:, None]
+        for s in range(a, min(a + int(0.03 * SR), end - 2 * xf), 8):   # (30 ms: a whole wave of the lowest note)
+            q = x[s:s + xf].mean(axis=1)
+            best = max(best, (float(np.dot(tail, q) / (np.sqrt(np.dot(tail, tail) * np.dot(q, q)) + 1e-9)), s))
+        c, a = best
+        times = 1 + max(0, int(np.ceil((need - end) / max(1, end - a - xf))))
+        key = ("held", path, times)
+        if key not in self.cache:
+            join = (x[end - xf:end] * np.cos(w) + x[a:a + xf] * np.sin(w)) / np.sqrt(np.maximum(0.3, 1 + 2 * c * np.cos(w) * np.sin(w)))
+            again = np.concatenate([x[a + xf:end - xf], join.astype(np.float32)])
+            self.cache[key] = np.concatenate([x[:end - xf], join.astype(np.float32)] + [again] * (times - 1) + [x[a + xf:]])
+        return self.cache[key], f"+{times}"
+
+    def perform(self, midi, vel, seconds, rng=random, last=None, slur=False, ahead=True):
+        """One note as its player times it -> (audio, how much earlier it starts, the take). The bow, the reed and the pipe speak late, so the player starts
+        early (ahead); a slurred note has no attack of its own; a held note lasts as long as it is held; never the same take twice in a row (last)."""
+        if not self.zones:
+            return None, 0.0, None
+        vel = float(min(1.0, max(0.05, vel)))
+        best = min(abs(z["dyn"] - vel) for z in self.zones)
+        layer = [z for z in self.zones if abs(z["dyn"] - vel) <= best + 1e-6]
+        far = lambda z: abs(z.get("note", z["midi"]) - midi)
+        dmin = min(map(far, layer))
+        cands = [z for z in layer if far(z) <= dmin + 1e-6]
+        if last and any(z["file"] == last for z in cands):
+            cands = [z for z in cands if z["file"] != last] or (self.name in TWO_HANDS and [z for z in layer if dmin < far(z) <= 2.1]) or cands
+        z = rng.choice(cands)
+        path, tag = z["file"], ""
+        x, ratio = self._load(path), 2 ** ((midi - z["midi"]) / 12.0)
+        half, full, end = self._speech(path)
+        lead = min(0.12, max(0.0, half / ratio - 0.005)) if ahead else 0.0
+        off = 0
+        if slur and self.kind == "sustain":
+            off = int(min(full, 0.2, 0.3 * len(x) / SR) * SR)
+            lead = 0.012
+        if self.kind == "sustain" and (seconds + lead) * SR * ratio + off > end * SR:
+            x, tag = self._held_on(path, int((seconds + lead) * SR * ratio) + off)
+        y = self._play(z, x[off:] if off else x, (path, tag, off) if tag or off else path, midi, vel, seconds + lead)
+        if y is not None and off:
+            k = min(len(y), int(0.028 * SR))
+            y[:k] *= np.linspace(0, 1, k, dtype=np.float32)[:, None]
+        return y, lead, path
+
+
+TWO_HANDS = ("marimba", "xylo41", "xylo43", "balafon", "glock", "glock43", "strings_stac", "strings_pizz")   # recorded once per note: a repeated note takes the neighbour's bar or string every other time
 
 
 import threading as _th
@@ -460,6 +608,8 @@ class _Synth:
     """Studio-made voices a genre needs that no free pack has (the genre's signature sound)."""
     ok = True
     kind = "decay"
+    steady = False                                                      # version 43: the same note is the same sound in every session (Python's hash changes with every start)
+    patch = None                                                        # this beat's own knobs (gfunk_play.bass_patch); None: as it always was
 
     def __init__(self, name):
         self.name = name
@@ -471,12 +621,12 @@ class _Synth:
 
     def render(self, midi: float, vel: float, seconds: float, rng=random):
         vel = float(min(1.0, max(0.05, vel)))
-        key = (self.name, round(float(midi), 2), round(float(seconds), 3), round(vel, 2), self.last)
+        key = (self.name, round(float(midi), 2), round(float(seconds), 3), round(vel, 2), self.last) + ((tuple(sorted(self.patch.items())),) if self.patch else ()) + (("steady",) if self.steady else ())
         hit = _SYN_CACHE.get(key)
         if hit is not None:                                             # the same note again (hooks repeat): reuse it
             self.last = midi
             return hit.copy()
-        y = self._render(midi, vel, seconds, random.Random(hash(key) & 0xFFFFFFFF))   # its own dice: cached = fresh
+        y = self._render(midi, vel, seconds, random.Random(zlib.crc32(repr(key).encode()) if self.steady else hash(key) & 0xFFFFFFFF))   # its own dice: cached = fresh
         if y is not None:
             with _RS_LOCK:                                              # (renders may run side by side)
                 if len(_SYN_CACHE) >= 160:
@@ -516,7 +666,7 @@ class _Synth:
         elif self.name == "fm_bass":
             y = self._fm_bass(midi, seconds, vel, rng)
         elif self.name in ("moog_bass", "reese", "dist_lead"):
-            y = self._analog(midi, seconds)
+            y = self._moog(midi, seconds, self.patch) if self.patch and self.name == "moog_bass" else self._analog(midi, seconds)
         else:
             return None
         y = y / (np.sqrt(np.mean(y ** 2)) + 1e-9) * 0.25
@@ -636,6 +786,29 @@ class _Synth:
         a = np.minimum(1.0, t / 0.002) * (0.65 + 0.35 * np.exp(-t / 0.25))
         r = np.where(t < seconds, 1.0, np.maximum(0.0, 1 - (t - seconds) / 0.08))
         return y * a * r
+
+    def _moog(self, midi, seconds, p):
+        """The synth bass with this beat's knobs: a wave, a quieter lower voice, a filter that opens and shuts on every note, some drive, and a thin middle that small speakers can play."""
+        from scipy.signal import lfilter
+        f = 440.0 * 2 ** ((midi - 69) / 12.0)
+        last, self.last = self.last, midi
+        n = int((seconds + .03) * SR)
+        t = np.arange(n) / SR
+        f0 = 440.0 * 2 ** ((last - 69) / 12.0) if last is not None and 0 < abs(last - midi) <= 12 else f
+        ph = np.cumsum(f * (f0 / f) ** np.maximum(0.0, 1 - t / p["glide"])) / SR
+        saw = lambda x: 2 * (x % 1.0) - 1
+        x = np.tanh(6 * np.sin(2 * np.pi * ph)) if p["wave"] == "square" else .6 * (saw(ph * 1.0025) + saw(ph * .9975 + .3)) if p["wave"] == "two" else saw(ph)
+        x = x + p["sub"] * np.tanh(6 * np.sin(2 * np.pi * ph * (.5 if f > 49 else 1.0)))   # (an octave under G1 nobody hears)
+
+        def lp(x_, fc, times=1):
+            a = np.exp(-2 * np.pi * fc / SR)
+            for _ in range(times):
+                x_ = lfilter([1 - a], [1, -a], x_)
+            return x_
+        shut = np.exp(-t / p["shut"])
+        dark, bright = (lp(x, fc, 4) + p["ring"] * (lp(x, fc * 1.3, 2) - lp(x, fc * .7, 2)) for fc in (p["rest"], p["peak"]))
+        y = np.tanh(p["drive"] * (dark + shut * (bright - dark))) + .10 * (lp(x, 1800.0, 2) - lp(x, 350.0, 2))
+        return y * np.minimum(1.0, t / .004) * np.where(t < seconds, 1.0, np.maximum(0.0, 1 - (t - seconds) / .03))
 
     def _analog(self, midi, seconds):
         """Studio-made analog voices (MooNxShaDoOW 16 Dec: 'add the missing instruments'):
@@ -783,6 +956,13 @@ def mine(samples_dir) -> dict:
         return {}
 
 
+def look_again():
+    """New sounds were just built: what was missing, or only half there, is looked up again (a first session kept playing without them)."""
+    for k, i in list(_POOL.items()):
+        if i is None or any("studio_built" in str(z.get("file")) for z in getattr(i, "zones", None) or ()):
+            _POOL.pop(k, None)
+
+
 def get(name, samples_dir, ffmpeg="ffmpeg"):
     """Cached instrument (None if its pack isn't downloaded)."""
     if str(name).startswith("my_"):
@@ -820,6 +1000,11 @@ UPGRADE7 = {"epiano": "epiano7", "epiano_soft": "epiano7_soft", "epiano_bell": "
             "toy_piano": "toy_piano7", "choir": "choir7", "choir_aah": "choir7_aah", "accordion": "accordion7",
             "harmonica": "harmonica7", "steel_drum": "steel_drum7", "hang_drum": "hang_drum7"}
 ARTICULATIONS = ARTICULATIONS + tuple(UPGRADE7.values())
+UPGRADE41 = {"bari_sax": "bari_sax41", "clarinet": "clarinet41", "horn": "horn41", "flute": "flute41", "kalimba": "kalimba41", "xylo": "xylo41",
+             "hand_chimes": "hand_chimes41", "choir": "choir41", "choir_aah": "choir41_aah"}
+ARTICULATIONS = ARTICULATIONS + tuple(UPGRADE41.values())
+UPGRADE43 = {"harp": "harp43", "upright_bass": "upright_bass43", "glock": "glock43", "xylo": "xylo43"}
+ARTICULATIONS = ARTICULATIONS + tuple(UPGRADE43.values())
 
 
 def available(samples_dir, ffmpeg="ffmpeg"):

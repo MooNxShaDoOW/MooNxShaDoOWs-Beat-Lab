@@ -143,8 +143,10 @@ GENRE_DNA = {
     },
     "g-funk": {
         "not_inst": ['choir', 'choir_aah', 'glock', 'flute', 'harp', 'marimba', 'xylo', 'brass_stac', 'supersaw_pad'],   # MooNxShaDoOW 17 Dec: sounds that pull it toward another genre (his words still win)
-        "summary": "G-funk: West Coast, laid-back 85-100 BPM - a deep rubbery bass, Rhodes/organ chords and the high "
-                   "portamento 'whistle' synth lead sliding between notes, with claps and a relaxed swing.",
+        # (the measured numbers live in gfunk.py; from version 41 every beat is held against them)
+        "summary": "G-funk: West Coast, laid-back, most records at 92-97 BPM - one high gliding lead (the Minimoog 'whistle', a talk box or a "
+                   "synth lead) over a short rubbery bass riff that rests, a few soft Rhodes / organ chords, the backbeat with a clap and soft "
+                   "eighth hats close to straight, with room left for a voice.",
         "bpm": (86, 100), "half": False, "swing": 0.12,
         "snare": {"bar1": [12, 36], "bar2": [12, 36]}, "clap_layer": True, "pickups": None,
         "hats": "swung_16ths", "hat_rolls": None, "kick": "boombap",
@@ -155,15 +157,19 @@ GENRE_DNA = {
         "chord_ext": 7, "crash_every_phrase": False, "texture": False,
         "layers": {"hook": 6, "verse": 4}, "double_pref": ["strings", "synth_pad", "organ_soft"], "arp_pref": ["wah_guitar", "guitar", "pluck", "marimba"], "arp_rate": 0.25,
         "traits": [
-            "80-100 BPM, laid-back, swung (behind the beat)",
-            "a high Minimoog 'whine' lead (portamento into near notes, late vibrato) or a talk box - the 90s West Coast sound",
-            "deep, warm, rubbery bass line (live-bass feel)",
-            "Rhodes / organ chords with 7ths, P-Funk colour; claps on 2 and 4",
+            "most records at 92-97 BPM, laid-back but close to straight (plain soft eighth hats, a light 16th now and then)",
+            "one high gliding lead - a Minimoog 'whine' around C5-C6 (joined notes slide, vibrato only on held notes), a talk box or a synth lead - the 90s West Coast sound",
+            "a short, warm, rubbery bass riff that lets go and rests (live-bass feel)",
+            "few soft Rhodes / organ chords with 7ths, muted guitar chops; claps on 2 and 4, about 3 to 4 kicks a bar",
+            "space: at most three melodic parts under a voice, never two gliding voices at once",
         ],
-        "avoid": ["trap hats", "808 slides", "dark drill melodies"],
+        "avoid": ["trap hats", "808 slides", "dark drill melodies", "a shrill or wobbling whistle", "a bass that never stops"],
         "checks": ["backbeat_2_4"],   # whistle_lead dropped (MooNxShaDoOW 18 Dec)
         "sources": ["https://en.wikipedia.org/wiki/G-funk", "https://www.melodigging.com/genre/g-funk",
-                    "https://www.musicradar.com/tuition/tech/how-to-make-a-dr-dre-gin-juice-style-lead-sound-211693"],
+                    "https://www.musicradar.com/tuition/tech/how-to-make-a-dr-dre-gin-juice-style-lead-sound-211693",
+                    "https://www.syntorial.com/preset-recipe/dr-dre-nuthin-but-a-g-thang-lead/", "https://flypaper.soundfly.com/?p=8093",
+                    "https://chadkiser.com/2018/10/05/conversations-with-chad-colin-wolfe-talks-making-the-chronic-with-dr-dre-working-with-2pac-mc-breed/",
+                    "https://www.modernbeats.com/hit-talk/dr-dre-nuthin-but-a-g-thang-learn-mix-production/"],
     },
     "boom bap": {
         "not_inst": ['synth_pad', 'supersaw_pad', 'supersaw_lead', 'synth_lead', 'glock', 'xylo', 'marimba', 'harp', 'choir', 'choir_aah', 'dist_lead'],   # MooNxShaDoOW 17 Dec: sounds that pull it toward another genre (his words still win)
@@ -269,7 +275,8 @@ GENRE_DNA = {
 
 
 def dna(genre: str) -> dict:
-    return GENRE_DNA.get(genre) or GENRE_DNA["trap"]
+    import tuning
+    return tuning.off_the_never_list(tuning.over("dna", genre, GENRE_DNA.get(genre) or GENRE_DNA["trap"]), genre)
 
 
 def guide_text(genre: str, d: dict = None) -> str:

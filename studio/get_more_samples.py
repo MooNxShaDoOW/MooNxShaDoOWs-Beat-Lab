@@ -12,10 +12,13 @@ import time
 import urllib.parse
 import urllib.request
 
+import checked_files
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PACK = os.path.join(HERE, "samples", "_packs", "VCSL_More")
 LIC = os.path.join(HERE, "samples", "_licences")
 REPO = "sgossner/VCSL"
+COMMIT = "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e"                        # the tested state of the library
 UA = {"User-Agent": "shadoows-studio-sample-fetcher/1.0"}
 AUDIO = (".wav", ".flac", ".ogg")
 
@@ -60,9 +63,12 @@ def get_json(url):
         return json.load(r)
 
 
+GIT = {}                                                                  # path -> git's own fingerprint of the file
+
+
 def list_files():
     """Every file of the repo with its size, in one request (falls back to walking folders if GitHub truncates it)."""
-    for branch in ("master", "main"):
+    for branch in (COMMIT,):                                              # (one fixed state of the library, the tested one)
         try:
             t = get_json(f"https://api.github.com/repos/{REPO}/git/trees/{branch}?recursive=1")
         except urllib.error.HTTPError as e:
@@ -70,6 +76,7 @@ def list_files():
                 continue
             raise
         if not t.get("truncated"):
+            GIT.update({x["path"]: x["sha"] for x in t["tree"] if x.get("type") == "blob"})
             return branch, [(x["path"], x.get("size", 0)) for x in t["tree"] if x.get("type") == "blob"]
         out = []                                                      # truncated: walk the folders one by one
 
@@ -103,11 +110,14 @@ def pick(files):
     return chosen
 
 
-def download(url, dst):
+def download(url, dst, git=""):
     tmp = dst + ".part"
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
-        shutil.copyfileobj(r, f, 1 << 20)
+        data = r.read()
+        if not git or checked_files.git_print(data) != git:
+            raise RuntimeError("not the tested file (its fingerprint is different)")
+        f.write(data)
     os.replace(tmp, dst)
 
 
@@ -120,6 +130,10 @@ def main():
               "(GitHub allows about 60 look-ups an hour without signing in - waiting an hour also helps).")
         return 1
     chosen = pick(files)
+    want = (checked_files._json(checked_files.LOCK).get("packs") or {}).get("VCSL_More") or {}
+    if checked_files.listing_print([(p, s, GIT.get(p, "")) for _t, got in chosen.values() for p, s in got]) != want.get("sha256"):
+        print("The list of files is not the one the studio was tested with, so nothing was downloaded.")
+        return 1
     missing = [w[1] for w in WANTED if w[0] not in chosen]
     todo, total, have = [], 0, 0
     print("\nInstruments to fetch (all CC0):")
@@ -147,22 +161,29 @@ def main():
             print("Nothing downloaded.")
             return 0
         failed = []
-        for i, (p, s, dst) in enumerate(todo, 1):
+
+        def one(job):
+            p, s, dst = job
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             url = f"https://raw.githubusercontent.com/{REPO}/{branch}/" + urllib.parse.quote(p)
             for attempt in range(3):
                 try:
-                    download(url, dst)
+                    download(url, dst, GIT.get(p, ""))
                     break
                 except Exception as e:
                     if attempt == 2:
                         failed.append(p)
                         print(f"\n    problem with {p}: {str(e)[:80]}")
                     time.sleep(3)
-            print(f"\r  {i}/{len(todo)} files", end="", flush=True)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(8) as ex:                                 # (one after the other these small files took a quarter of an hour)
+            for i, _ in enumerate(ex.map(one, todo), 1):
+                print(f"\r  {i}/{len(todo)} files", end="", flush=True)
         print()
         if failed:
             print(f"{len(failed)} files failed - run this again later, it only fetches what's missing.")
+        import get_free_samples
+        get_free_samples.lossless(PACK)
     os.makedirs(LIC, exist_ok=True)
     with open(os.path.join(LIC, "VCSL_More.txt"), "w", encoding="utf-8") as f:
         f.write(f"Pack: VCSL_More (folders of the Versilian Community Sample Library)\nSource: https://github.com/{REPO}\n"

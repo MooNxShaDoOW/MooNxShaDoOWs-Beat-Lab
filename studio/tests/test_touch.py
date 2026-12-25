@@ -57,7 +57,7 @@ class Touch(unittest.TestCase):
         self.assertLess(beat("lo-fi", 4, prefs={"feel": {"player": "tight"}}).touch["band_ms"], beat("lo-fi", 4, prefs={"feel": {"player": "loose"}}).touch["band_ms"])
 
     def test_phrases_turn_around(self):
-        n = sum(any("bass turns" in x for x in beat(g, i).touch["turns"]) for g in ("trap", "pop", "boom bap", "phonk") for i in range(1, 6))
+        n = sum(any("bass turns" in x for x in S.touch["turns"]) or bool(S.design.get("bass_way")) for S in (beat(g, i) for g in ("trap", "pop", "boom bap", "phonk") for i in range(1, 6)))   # (a bass with its own figure, bass_ways.py, steps into the next bar by itself)
         self.assertGreater(n, 14)
 
     def test_the_sound_opens_toward_the_hook_without_getting_louder(self):

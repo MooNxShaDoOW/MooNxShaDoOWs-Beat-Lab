@@ -67,6 +67,14 @@ def design(genre, seed, used=()):
     return d
 
 
+def driven(d, how):
+    """The Mixer's 808 drive on a built 808: more or less of its own colour. (Squashing the finished note took overtones away: dirty was the cleaner one.)"""
+    more = {"clean": -5.0, "dirty": 5.0}.get(how)
+    if not more:
+        return d
+    return dict(d, col=round(min(0.0, d["col"] + more), 2), drive=round(d["drive"] * 0.5 if more < 0 else d["drive"] * 1.4 + 0.8, 4))
+
+
 def _lp1(x, fc, kind="lp", n=2):
     a = float(np.exp(-2 * np.pi * min(fc, 0.45 * SR) / SR))
     for _ in range(n):
@@ -80,12 +88,14 @@ def _cached(key, midi, dur, vel, slide):
     return _note(dict(key), midi, dur, vel, slide)
 
 
-def note(d, midi, dur, vel=0.9, slide=None):
-    """One note (mono float32, peak about 0.9): midi 24-47, dur seconds, slide = the note it glides into."""
+def note(d, midi, dur, vel=0.9, slide=None, hold=None):
+    """One note (mono float32, peak about 0.9): midi 24-47, dur seconds, slide = the note it glides into; hold = (how long it slides, how long it stays there)."""
+    if slide is not None and hold:                                            # (version 41: it arrives while it can still be heard)
+        return _note(dict(d, decay=max(d["decay"], 1.5 * float(dur))), int(midi), float(dur), float(vel), slide, hold)
     return _cached(tuple(sorted(d.items())), int(midi), round(float(dur), 2), round(float(vel) * 25) / 25, slide).copy()
 
 
-def _note(d, midi, dur, vel, slide):
+def _note(d, midi, dur, vel, slide, hold=None):
     n = max(256, int(min(dur + 0.03, 5.0) * SR))
     t = np.arange(n) / SR
     v = min(1.0, max(0.1, float(vel)))
@@ -93,7 +103,7 @@ def _note(d, midi, dur, vel, slide):
     semi = d["drop"] * (0.6 + 0.4 * v) * np.exp(-t / (d["drop_ms"] / 1000.0))
     if slide is not None:
         g = min(0.18, dur * 0.4)
-        semi = semi + (slide - midi) * np.clip((t - (n / SR - g)) / g, 0.0, 1.0)
+        semi = semi + (slide - midi) * (np.clip((t - (n / SR - g)) / g, 0.0, 1.0) if not hold else np.clip((t - (dur - hold[1] - hold[0])) / hold[0], 0.0, 1.0))
     if d["wob"]:
         semi = semi + d["wob"] * np.sin(2 * np.pi * 2.2 * t + 6.28 * d["phase"])
     ph = 2 * np.pi * np.cumsum(f0 * 2 ** (semi / 12.0)) / SR

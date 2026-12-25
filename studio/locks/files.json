@@ -1,0 +1,62 @@
+{
+ "about": "SHA-256 fingerprints of the AI models and instrument packs the studio was tested with (checked_files.py). A pack's is of the list of its files with the SHA-256 of each; VCSL_More's is of GitHub's own list.",
+ "models": {
+  "955717e8.safetensors": "d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd",
+  "BS-Roformer-SW.ckpt": "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e",
+  "BS-Roformer-SW.yaml": "b558996f1e25eb48798bd6502505a5de94c4f966d6edfb1a0420f06cc40b501a",
+  "bs_roformer_vocals_resurrection_unwa.ckpt": "9dbfe5cb572e4ed32a15ec727d7bd06c8d7aba97509e6fda5bc008bb1e0b2dd5",
+  "config_bs_roformer_vocals_resurrection_unwa.yaml": "7d6010fdc12a4919c886b099b2567ec475ae2fa8b0acf438bd83385bc0cb31d9",
+  "deverb_bs_roformer_8_384dim_10depth.ckpt": "9c38653aaa5e49f2f7b84dd3be2b6b679e0cbea23978e6b48389ee6f0a914768",
+  "deverb_bs_roformer_8_384dim_10depth_config.yaml": "57c7d6b6742e2dc64d091892ae6fc1160410b365c39d1db9c9d1f772f3a4d8ce",
+  "facebook/audiobox-aesthetics": "a5a3c2412649cc2384ec525ffd5180ce6c4778f43bed6108e0a1303de04d014e",
+  "laion/larger_clap_general": "314eb00cce6ad68d25237b8446b659ccdb136ed4672c1bca470f142f72455026",
+  "model_bs_roformer_ep_317_sdr_12.9755.ckpt": "5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa",
+  "model_bs_roformer_ep_317_sdr_12.9755.yaml": "2bfdd16c656bd9519aba757cc4f8834b7ede675eb1e00ec4772d74ae1c41af7f"
+ },
+ "packs": {
+  "Karoryfer_Bear_Sax": {
+   "files": 143,
+   "sha256": "0b9eb4946132a9c732e4c90dc0ce7eceb7ee854a60afb453b20d3bc982733772"
+  },
+  "Karoryfer_Black_And_Blue_Basses": {
+   "files": 494,
+   "sha256": "dfc699879a88f051e1cef62be266b8b205b83c68bf34f5e7292557e228d277a6"
+  },
+  "Karoryfer_Black_And_Green_Guitars": {
+   "files": 526,
+   "sha256": "2a5646b76a59604ed8e4c521fac1e9c1404e042d9ffb12b018d70b07a3525653"
+  },
+  "Karoryfer_Emilyguitar": {
+   "files": 218,
+   "sha256": "2a83744dfd6a0cd82be3f7ee9ec03b6db3bacdf402e0188bf9ad61392114323c"
+  },
+  "Karoryfer_Fashionbass": {
+   "files": 287,
+   "sha256": "e3d946dec706f74375fcbec9675b58e8345876a710d4a19274f753838f1232b0"
+  },
+  "Karoryfer_Meatbass": {
+   "files": 266,
+   "sha256": "343ca94f7b872858545989667d39a46c6d85744f329a3008c7b568a9b3bf779d"
+  },
+  "Karoryfer_Shinyguitar": {
+   "files": 546,
+   "sha256": "b890d8b2fe199615220c7a91bf9b35a43168e66238d24c88a054f8e7f5b4ba5b"
+  },
+  "Karoryfer_Weresax": {
+   "files": 130,
+   "sha256": "b50b466d021142b39f490554c00e162b2cd7b16db458bbe7baf9284648852d39"
+  },
+  "VCSL_Keys": {
+   "files": 312,
+   "sha256": "0adc8bf52477b0e7674fd2cbe217df053eed22ae5bb628d4db01f57ebe4684f5"
+  },
+  "VCSL_More": {
+   "files": 508,
+   "sha256": "23f0f2cfe120950e3cc9acf6a056cf8251d5853cca9d9ebdf9da4ca62c2b657b"
+  },
+  "VSCO2_CE": {
+   "files": 1035,
+   "sha256": "49d2ea94dabbc093045e89704c5b3884f04d6be3a19f86e1764f9aa22ac7d6aa"
+  }
+ }
+}

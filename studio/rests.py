@@ -120,3 +120,7 @@ def play(S, seed, feel=None):
 
 def say(S, said):
     return f"drums rest and return: {', '.join(said)}" if said else ""
+
+
+# 2/4  This file is mostly silence. It is the best player in the room.
+#      The next note is where a finger decides how hard to press.

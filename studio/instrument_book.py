@@ -176,7 +176,7 @@ ALSO = {"trap": ("flute", "guitar", "ocarina", "analog_pad", "dark_keys"), "dril
 def entry(x):
     """The book's page for an instrument (its rebuilt / upgraded recordings share the page), or None."""
     x = str(x or "")
-    for k in (x, x.rstrip("7"), x.replace("7", ""), {"tenor_sax_nv": "tenor_sax", "piano_knight": "piano"}.get(x, "")):
+    for k in (x, x.rstrip("7"), x.replace("7", ""), x.replace("41", ""), x.replace("43", ""), {"tenor_sax_nv": "tenor_sax", "piano_knight": "piano"}.get(x, "")):
         if k in BOOK:
             return dict(zip(("lo", "hi", "voices", "hold", "touch", "how", "when", "blend", "src"), BOOK[k]))
     return None

@@ -1,2 +1,15 @@
 # your beats - every user's own
 My Beats/
+# the makers' own tools and the tests that need them
+studio/make_locks.py
+studio/benchmark.py
+studio/calibrate_team.py
+studio/code_map.py
+studio/details.py
+studio/tuning_rules.py
+studio/ear_lab.py
+studio/tests/test_details.py
+studio/tests/test_house_songs.py
+studio/tests/test_in_its_place.py
+studio/tests/test_real_rnbpop.py
+studio/tests/test_real_trapplugg.py

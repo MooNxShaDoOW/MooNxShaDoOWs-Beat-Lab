@@ -164,6 +164,16 @@ def plan(profile: str = "balanced") -> dict:
     return out
 
 
+def fits(seconds: float, free=None) -> float:
+    """The length this PC has the memory for: a long beat needs about 1.2 GB and 0.55 GB a minute (measured: 3.1 GB at 3:30, 6.5 GB at 10:00).
+    Never under 5:15, so it stays the kind of beat that was asked for."""
+    if free is None:
+        free = _mem_gb()[1]
+    if free is None or seconds <= 300.5 or free >= 1.2 + seconds * 0.0092:
+        return seconds
+    return min(seconds, max(315.0, (free - 1.2) / 0.0092 // 15 * 15))
+
+
 def still_room(min_free_gb: float = 2.0, max_busy: float = 0.75) -> bool:
     """A quick re-check just before starting extra work in the background (the load can change mid-beat)."""
     _total, free = _mem_gb()

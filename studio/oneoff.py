@@ -215,16 +215,35 @@ def farthest(make, hear, heard, tries, r):
     return best[1], best[2]
 
 
+def shape(x):
+    """(when its loudest part comes, how long it rings) in ms"""
+    e = np.convolve(np.abs(np.asarray(x, float)), np.ones(88) / 88, "same")[::22]   # every half millisecond
+    e = e / (e.max() + 1e-9)
+    top = int(np.argmax(e >= .8))
+    r_ = np.nonzero(e > .1)[0]
+    return top / 2, (r_[-1] - r_[0]) / 2 if len(r_) else 0.0
+
+
 def design(genre, seed, heard=None, his=None, style="", tonic=0, high=0.0):
     """Everything small that keeps coming back in a beat. heard: {part: [what the last beats' sounds were, newest first]}"""
     import maker_drums as MD
+    import tuning
     r = random.Random(f"{seed or 1}:{genre}:one-off")
     H = heard or {}
     out, ears = {}, {}
     light = min(1.0, float(high or 0) / .022)
     out["hat"], ears["hat"] = farthest(lambda: idea(r, genre, HIS.get(his), light), lambda d: ear(stroke(d)), H.get("hat") or [], 26, r)
+    #  24 Dec (Detail Check): some closed hats rang 200 ms and more - in lo-fi, jazzhop and g-funk nearly every one of these is an open hat to a listener
+    ring = float(tuning.get("hat.ring_ms", style, genre))
+    if ring < 9000:
+        for _ in range(16):
+            if shape(stroke(out["hat"]))[1] <= ring:
+                break
+            q = out["hat"] = dict(out["hat"])
+            q["len"], q["tail"], q["room"] = round(q["len"] * .8, 4), round(q["tail"] * .7, 2), round(q["room"] * .7, 2)
+        ears["hat"] = ear(stroke(out["hat"]))
     import styles
-    limit = (styles.STYLES.get(style) or {}).get("kick_len") or .6 if style else .6
+    limit = styles.at(style, genre).get("kick_len") or .6
 
     def drums():
         k = MD.design(genre, r.randint(1, 10 ** 9), tonic, (), style)
@@ -237,6 +256,10 @@ def design(genre, seed, heard=None, his=None, style="", tonic=0, high=0.0):
             q["band"] = [round(min(lo, .4 * hi)), round(hi)]
         k["snare"].update(tone=w(k["snare"]["tone"], .78, 1.4), body=w(k["snare"]["body"], .5, 1.7), wire=w(k["snare"]["wire"], .55, 1.25))
         k["clap"].update(hands=max(2, min(7, int(k["clap"]["hands"]) + r.randint(-1, 2))), gap=w(k["clap"]["gap"], .6, 1.7))
+        #  24 Dec (MooNxShaDoOW: "double drums not realistic"): six hands 20 ms apart were six claps, and the loud one came 100 ms late. A clap is one sound: 30 ms from first to last
+        q = k["clap"]
+        q["hands"] = min(tuning.count(tuning.get("clap.hands", style, genre), r), q["hands"])
+        q["gap"] = round(min(q["gap"], float(tuning.get("clap.spread_ms", style, genre)) / max(1, q["hands"] - 1)), 4)
         q = k["kick"] = dict(k["kick"])
         q.update(rec=w(q["rec"], .15, .6), drop=w(q["drop"], .6, 1.5), fall=w(q["fall"], .5, 1.9), h2=w(q["h2"], .3, 2.2), ck=w(q["ck"], .4, 1.6), top=min(8000, w(q["top"], .6, 1.5)),
                  len=min(limit, w(q["len"], .65, 1.45)))
@@ -290,13 +313,73 @@ def _air(x):
     return float(np.sqrt(np.sum(y ** 2))) + 1e-9
 
 
+def tame(x, real, up_db=0.5):
+    """24 Dec, variety 33: the claps made here had 5.6-6.8 dB more above 5 kHz than the kits' real ones (a pop beat ticked with them on every backbeat). Only that
+    fizz comes down, to `up_db` over the recording; the hands and the body stay."""
+    y, real = np.asarray(x, float), np.asarray(real, float)
+    real = real.mean(axis=1) if real.ndim > 1 else real
+    most = _air(real) * 10 ** (up_db / 20)
+    for _ in range(6):
+        a = _air(y)
+        if a <= most * 1.03:
+            break
+        y = y - (1 - max(.3, most / a)) * _filt(y, 4000.0, None, 1)
+    return y.astype(np.float32)
+
+
+#  how far a made drum may stand over the recording it is built on (dB), band by band
+BANDS = ((110, 250), (250, 1000), (1000, 2500), (2500, 5000))
+SEAT = {"kick": (5, 4, 4, 4), "snare": (4, 3, 3, 3), "clap": (3, 3, 3, 3)}
+
+
+def _in_bands(x):
+    F, f = np.abs(np.fft.rfft(x, max(32768, len(x)))) ** 2 * (32768 / max(32768, len(x))), np.fft.rfftfreq(max(32768, len(x)), 1 / SR)
+    return [10 * np.log10(F[(f >= a) & (f < b)].sum() + 1e-12) for a, b in ((30, 110), *BANDS)]
+
+
+def seat(x, real, part):
+    """Version 42. Every beat's drums are drawn as far from the last beats' as possible and were matched to the recording by their overall level alone. A snare tuned
+    high with a loud shell came out up to 14 dB over a real one between 250 and 1000 Hz, a kick up to 16: it shouted over the whole beat (312 of each, all genres).
+    A made drum keeps its colour and its pitch, but no band stands further over the real one than a player could make it. It is only ever turned down."""
+    y = np.asarray(x, float)
+    r = np.asarray(real, float)
+    r = r.mean(axis=1) if r.ndim > 1 else r
+    if part not in SEAT or y.ndim > 1 or len(y) < 64 or not np.abs(r).max() > 0:
+        return x
+    kit = _in_bands(r)
+    top = max(kit)
+    most = [max(k + c, top - 16) for k, c in zip(kit[1:], SEAT[part])]        # (a band the recording hardly has may still be heard a little)
+    n = max(32768, 2 * len(y))
+    f = np.log2(np.maximum(np.fft.rfftfreq(n, 1 / SR), 20.0))
+    at = [np.log2((a * b) ** .5) for a, b in BANDS]
+    cut = np.zeros(len(BANDS))
+    for _ in range(8):
+        over = np.array(_in_bands(y)[1:]) - most
+        if over.max() < .3:
+            break
+        step = -np.clip(over, 0, 12)
+        cut += step
+        gain = 10 ** (np.interp(f, [at[0] - 1, *at, at[-1] + 1.2], [0, *step, 0]) / 20)
+        y = np.fft.irfft(np.fft.rfft(y, n) * gain, n)[: len(y)]
+    if cut.min() > -.3:
+        return x
+    y[:20] *= np.linspace(0, 1, 20)
+    y[-min(300, len(y)):] *= np.linspace(1, 0, min(300, len(y)))
+    return y.astype(np.float32)
+
+
 def takes(d, base, n=6, level_db=0.0, maker=stroke):
     """n strokes by the same hand, as loud as `base` felt and never a taller spike: [mono float32]"""
+    import tuning
+    whole = tuning.now() >= 42                                                # matched above 1 kHz only, a tap on skin (nearly all of it below) came out up to 10 dB too loud
     base = np.asarray(base, np.float32)
+    full = lambda y: float(np.sqrt(np.sum(_filt(np.asarray(y, float), 120.0) ** 2))) + 1e-9
     out, r = [], np.random.default_rng(d["seed"] + 5)
     for i in range(n):
         x = maker(d, i)
         x = x * min(_loud(base) / _loud(x), 1.25 * _air(base) / _air(x)) * 10 ** ((level_db + r.uniform(-1.2, .6)) / 20)
+        if whole:
+            x = x * min(1.0, 1.15 * 10 ** (level_db / 20) * full(base) / full(x))
         pk = float(np.abs(base).max()) * 1.15 + 1e-9
         out.append((x * min(1.0, pk / (float(np.abs(x).max()) + 1e-9))).astype(np.float32))
     return out

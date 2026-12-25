@@ -16,7 +16,11 @@ import math
 import random
 import statistics
 
+import gfunk as GF
+
 DRAFTS = 16
+EXTRA = 12                                                  # g-funk from version 41: so many drafts more while none passes its check (gfunk.py)
+FAULT = (30.0, 3.0)                                         # what a failed g-funk check costs, and each one: more than any mark can win back
 
 SOURCES = {
     "drill": ["https://beatstorapon.com/blog/how-to-make-a-drill-beat-bpm-808s-drums/", "https://audio.com/blog/how-to-make-a-drill-beat",
@@ -25,7 +29,10 @@ SOURCES = {
     "phonk": ["https://beatstorapon.com/blog/how-to-make-a-phonk-beat/", "https://melodics.com/blog/producers-guide-to-phonk-music", "https://audio.com/blog/what-is-phonk-music"],
     "rage": ["https://musicproductionwiki.com/articles/how-to-make-rage-beats"],
     "plugg": ["https://www.reasonstudios.com/news/post/how-to-make-plugg-beats", "https://en.wikipedia.org/wiki/Plugg", "https://blog.native-instruments.com/pluggnb-music/"],
-    "g-funk": ["https://en.wikipedia.org/wiki/G-funk", "https://www.melodigging.com/genre/g-funk", "https://www.sweetwater.com/insync/?p=232564"],
+    "g-funk": ["https://en.wikipedia.org/wiki/G-funk", "https://www.melodigging.com/genre/g-funk", "https://www.sweetwater.com/insync/?p=232564",
+               "https://www.syntorial.com/preset-recipe/dr-dre-nuthin-but-a-g-thang-lead/", "https://www.musicradar.com/tuition/tech/how-to-make-a-dr-dre-gin-juice-style-lead-sound-211693",
+               "https://flypaper.soundfly.com/?p=8093", "https://chadkiser.com/2018/10/05/conversations-with-chad-colin-wolfe-talks-making-the-chronic-with-dr-dre-working-with-2pac-mc-breed/",
+               "https://www.modernbeats.com/hit-talk/dr-dre-nuthin-but-a-g-thang-learn-mix-production/", "studio/gfunk.py (measured on 9 real songs)"],
     "boom bap": ["https://beatstorapon.com/blog/how-to-make-a-boom-bap-beat/", "https://blog.native-instruments.com/what-is-boom-bap", "https://en.wikipedia.org/wiki/Boom_bap"],
     "lo-fi": ["https://audio.com/blog/how-to-make-lofi-music", "https://splice.com/blog/lo-fi-hip-hop-beat-10-minutes", "https://mixedinkey.com/captain-plugins/wiki/how-to-make-lofi-hip-hop/"],
     "hip hop": ["https://flypaper.soundfly.com/produce/the-importance-of-theme-and-variation-in-hip-hop-beat-making/", "https://blog.soundtrap.com/?p=1604"],
@@ -41,7 +48,9 @@ KNOWS = {
     "phonk": ("driving drums, distorted bass, crashes", "a short minor or Phrygian motif, repeated; one sound per job", "dark and dirty, not polished"),
     "rage": ("short hard bass, fast hats, loud and dense", "short stabs on synths, never long smooth lines", "a hypnotic synth loop; energy over harmony"),
     "plugg": ("sparse drums, few hats, crashes and rims, space", "lush soft chords under a sparkling simple melody", "dreamy and light; heavy or crowded is wrong"),
-    "g-funk": ("laid-back backbeat, a bass that is a melody, many small layers", "the lead glides, the bass talks, keys stay out of the bass's way", "smooth and funky; a dark trap mood is wrong"),
+    "g-funk": (f"snare and clap on 2 and 4, {GF.KICKS_BAR[0]:g} to {GF.KICKS_BAR[1]:g} kicks a bar, soft eighth hats close to straight, {GF.TEMPO[0]}-{GF.TEMPO[1]} BPM, at most {GF.VERSE_PARTS} parts under a voice",
+               "one gliding lead played with one hand, a short bass riff that lets go, few soft Rhodes chords, muted guitar chops",
+               "the whistle (around C5-C6), the talk box or the synth lead IS the genre; smooth and roomy, a dark trap mood is wrong"),
     "boom bap": ("kick and snare are the song: swing, ghost notes, 2 and 4", "sampled-sounding jazz and soul chords, a smooth walking bass", "few parts, all rhythm; 808 slides and hat rolls are wrong"),
     "lo-fi": ("a simple, late, swung kit that never asks for attention", "7th and 9th chords close together, a modest melody on top", "warm and small; it may repeat, but something is added or taken away every 8 bars"),
     "hip hop": ("a firm backbeat and one strong loop with small changes", "one instrument owns the theme, the others answer", "small variations matter most in a minimal beat"),
@@ -70,6 +79,28 @@ EXPERT = {
 #  variety 24: the kick plays a real line now (grooves.sentence) - what the genre needs, per bar, and the 808 that follows it
 KICKS24 = {"trap": (2, 3.6), "drill": (1.8, 3), "phonk": (2, 3.6), "rage": (2, 4), "plugg": (1.5, 2.6), "g-funk": (2.1, 3.6), "boom bap": (2.1, 3.6), "hip hop": (2.1, 3.6), "lo-fi": (1.8, 3),
            "r&b": (1.8, 3), "pop": (2.1, 4.4)}
+
+
+def expert(genre, style=""):
+    """What the team wants of this genre (and style), as tuned (tuning.py)."""
+    import tuning
+    X = tuning.over("team", genre, EXPERT.get(genre) or EXPERT["hip hop"])
+    if style:
+        import styles as STY
+        X = {**X, **STY.expert(style)}
+    return X
+
+
+def low_from(S, least):
+    """How many different bass notes are enough for this beat. A loop of two chords has two roots: every root and one note more is a bass line,
+    not a poor one (the ranges were written when nearly every loop had four chords)."""
+    roots = {(S.tonic + sc[d % 7]) % 12 for d, sc in S.chords[:max(1, S.n_bars)]}
+    return min(least, len(roots) + 1)
+
+
+def kicks(genre):
+    import tuning
+    return tuning.over("team", genre, {"kicks": KICKS24.get(genre)}).get("kicks")
 
 
 WORDS = {"lead": "melody notes per bar", "space": "silence in the melody", "hats": "hats per bar", "kicks": "kicks per bar", "bass": "bass notes per bar", "rest": "the bass rests",
@@ -113,7 +144,9 @@ def measure(S):
     count = lambda p: sum(1 for _, q, _v in S.drums if q == p)
     play = max(1.0, n - sum(nb for k, _, _b, nb in secs if k in ("intro", "outro")))
     v16 = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 16
-    hb = len({int(t / bar + 0.02) for t, q, _ in S.drums if q == "hat"}) if v16 else play   # (the timekeeper rests now: counted where it plays)
+    cym = ("hat", "ohat") if "on_beat" in ((getattr(S, "design", None) or {}).get("house") or {}) else ("hat",)   # version 41: in house the open hat keeps the time. Bars
+    #  with only open hats count too, or a beat with two closed hats in all reads as 80 hats a bar (its open hats were in the sum, their bars were not)
+    hb = len({int(t / bar + 0.02) for t, q, _ in S.drums if q in cym}) if v16 else play   # (the timekeeper rests now: counted where it plays)
     M["hats"], M["kicks"] = (count("hat") + (count("ohat") if getattr(S, "drummer", None) else 0)) / max(1.0, hb), count("kick") / play
     # the lead (or whoever carries the tune)
     tune = next((p for p in ("lead", "counter", "arp") if S.notes.get(p)), "chords")
@@ -164,12 +197,25 @@ def measure(S):
     ch = {}
     for x in S.notes.get("chords") or []:
         ch.setdefault(int(x[0] / bar + 0.03), set()).add(x[1])
-    M["ext"] = statistics.mean(len({m % 12 for m in v}) for v in ch.values()) if ch else 3.0
+    if (getattr(S, "design", None) or {}).get("keys") and ch:                 # version 41: the root the bass has belongs to the chord, whoever plays it
+        rt = {b: (S.tonic + S.chords[b][1][S.chords[b][0] % 7]) % 12 for b in ch if 0 <= b < len(S.chords)}
+        has = {int(x[0] / bar + 0.03) for x in B}
+        full = {b: {m % 12 for m in v} | ({rt[b]} if b in has and b in rt else set()) for b, v in ch.items()}
+        beds = [(int(x[0] / bar + .03), int((x[0] + x[2]) / bar - .1), x[1] % 12) for p in ("pad", "double") for x in S.notes.get(p) or []]
+        for b, v in full.items():                                             # one or two notes in a hand are meant: the harmony is what the band plays together
+            if len(v) < 3:
+                v.update(q for a, z, q in beds if a <= b <= z)
+        M["ext"] = min(5.0, statistics.mean(max(3, len(v)) if S.design["keys"]["way"] in ("line", "eighths") else len(v) for v in full.values()))
+    else:
+        M["ext"] = statistics.mean(len({m % 12 for m in v}) for v in ch.values()) if ch else 3.0
     seq = [sorted(ch[b]) for b in sorted(ch)]
     mv = [statistics.mean(min(abs(m - o) for o in a) for m in b) for a, b in zip(seq, seq[1:]) if a != b]
     M["smooth"] = _in(statistics.mean(mv), (0, 2.6)) if mv else 0.8
+    if ((getattr(S, "design", None) or {}).get("keys") or {}).get("way") == "line":
+        M["smooth"] = max(M["smooth"], .9)                                    # (a line steps and leaps: it is no voicing)
     # who plays where
-    on = lambda a, b: {p for p in MEL if any(a <= x[0] < b for x in S.notes.get(p) or [])}
+    early = .03 if ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 41 else 0.0   # (a hand comes in a hair early: its note belongs to the bar it opens)
+    on = lambda a, b: {p for p in MEL if any(a - early <= x[0] < b - early for x in S.notes.get(p) or [])}
     step = (8 if pf > 1 else 4) * bar                                         # counted 8 bars at a time: parts take turns
     cut = lambda sp: [(a + i * step, min(b, a + (i + 1) * step)) for a, b in sp for i in range(max(1, round((b - a) / step)))]
     M["hook"], M["verse"] = statistics.mean(len(on(*s)) for s in cut(hooks)), statistics.mean(len(on(*s)) for s in cut(verses))
@@ -178,18 +224,19 @@ def measure(S):
         e = sum(x[3] ** 2 * min(x[2], bar) for p in MEL for x in S.notes.get(p) or [] if inside(x[0], sp)) + sum(1.6 * x[3] ** 2 * min(x[2], bar) for x in B if inside(x[0], sp))
         return (e + sum(0.12 * v * v for t, _, v in S.drums if inside(t, sp))) / dur(sp) + 1e-9
     # (+ what the mixer always does: verses sit about 2.5 dB lower, 1.2 in the smooth genres)
-    M["lift"] = 10 * math.log10(power(hooks) / power(verses)) + (1.2 if g in ("r&b", "lo-fi") else 2.5) if at("hook") else sum(EXPERT.get(g, EXPERT["hip hop"])["lift"]) / 2
+    M["lift"] = 10 * math.log10(power(hooks) / power(verses)) + (1.2 if g in ("r&b", "lo-fi") else 2.5) if at("hook") else sum(expert(g)["lift"]) / 2
     if v16:                                                                   # fuller, not louder: the mix keeps hooks 1.5 dB over the verses
-        M["lift"] = sum(EXPERT.get(g, EXPERT["hip hop"])["lift"]) / 2 if M["hook"] >= M["verse"] else 1.0
+        M["lift"] = sum(expert(g)["lift"]) / 2 if M["hook"] >= M["verse"] else 1.0
     # every 8 bars something is added, taken away or changed
     step = 8 if pf > 1 else 4
     blk = []
+    even_ = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 41 and (getattr(S, "design", None) or {}).get("style") in ("jersey club", "milwaukee", "detroit", "crunk")   # their hats keep one speed: the other parts carry the change
     for a in range(0, n, step):
         t0, t1 = a * bar, min(n, a + step) * bar
         blk.append((on(t0, t1), tuple(sum(1 for t, q, _ in S.drums if q == p and t0 <= t < t1) for p in ("kick", "snare", "hat", "perc", "crash", "ohat")),
                     sum(1 for p in MEL for x in S.notes.get(p) or [] if t0 <= x[0] < t1)))
     ch_ = [min(1.0, 0.45 * len(a[0] ^ b[0]) + 0.12 * sum(abs(p - q) > 1 for p, q in zip(a[1], b[1])) + 0.5 * abs(a[2] - b[2]) / max(4, a[2], b[2])) for a, b in zip(blk, blk[1:])]
-    M["evolve"] = min(1.0, (0.6 * statistics.mean(ch_) + 0.4 * min(ch_)) / 0.85) if ch_ else 0.5
+    M["evolve"] = min(1.0, (0.6 * statistics.mean(ch_) + 0.4 * min(ch_)) / (0.72 if even_ else 0.85)) if ch_ else 0.5
     if len(at("hook")) >= 2:
         h1, h2 = at("hook")[0], at("hook")[-1]
         c = lambda s: [sum(1 for x in S.notes.get(p) or [] if s[0] <= x[0] < s[1]) / (s[1] - s[0]) for p in MEL]
@@ -201,6 +248,9 @@ def measure(S):
     H = sorted(t for t, p, _ in S.drums if p == "hat")
     gaps = {round((b - a) / bar * 48) for a, b in zip(H, H[1:]) if b - a < bar / 2}
     M["hats_move"] = min(1.0, len(gaps) / 5.0) if g in ("trap", "drill", "rage", "phonk", "plugg") else 0.8
+    import drillphonk as DP
+    if DP.mine(S) and (S.replay or {}).get("style") == "drift phonk":          # version 41: one steady stroke between the kicks IS its hat
+        M["hats_move"] = 0.9
     dna = getattr(S, "dna", None) or GD.dna(g) or {}
     want = {b: [s / 48 for s in (dna.get("snare") or {}).get(b, [12, 36])] for b in ("bar1", "bar2")}
     hit = tot = 0
@@ -272,6 +322,10 @@ def _core(g, style=""):
             c[b] = max(c.get(b, 0), c.get(a, 0))
         for x in D.get("not_inst") or ():
             c[x] = 0.0
+        import choirs as CH_
+        import tuning as TN_
+        if TN_.now() >= 43 and (style or g) in CH_.WHERE:                     # a choir belongs here (choirs.py)
+            c.update({x: max(c.get(x, 0), 0.85) for x in CH_.VOICES})
         _CORE[(g, style)] = c
     return _CORE[(g, style)]
 
@@ -296,17 +350,19 @@ def fresh(S, recent):
 def judge(S, recent=()):
     """Every expert's mark for a draft: {"Producer": 0-10, ..., "total": 0-10, "marks": {thing: 0-1}, "broken": [musts]}"""
     g = S.genre
-    X = EXPERT.get(g) or EXPERT["hip hop"]
+    X = expert(g)
     st_ = (getattr(S, "design", None) or {}).get("style")
     if st_:                                                                   # a style has its own ranges (styles.py)
         import styles as STY
-        X = {**X, **STY.STYLES[st_].get("expert", {})}
+        X = {**X, **STY.expert(st_)}
     if ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 24 and g in KICKS24:
-        k_ = KICKS24[g]
-        if st_ and "kicks" in STY.STYLES[st_].get("expert", {}):              # the style's own number of kicks stands; its fourth bar has one more
+        k_ = kicks(g)
+        if st_ and "kicks" in STY.expert(st_):              # the style's own number of kicks stands; its fourth bar has one more
             k_ = (X["kicks"][0], X["kicks"][1] + .3)
         X = dict(X, kicks=k_, bass=(X["bass"][0], max(X["bass"][1], k_[1])))
     M = measure(S)
+    if ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 42 and "low" in X:
+        X = dict(X, low=(low_from(S, X["low"][0]), X["low"][1]))
     marks = {k: _in(M[k], r) for k, r in X.items()}
     for k in ("steps", "memory", "smooth", "evolve", "twice", "hats_move", "backbeat", "room", "blend", "playable", "faithful"):
         marks[k] = max(0.0, min(1.0, M[k]))
@@ -332,9 +388,13 @@ def judge(S, recent=()):
         t = [(WEIGHT.get(k, 1.0), marks[k]) for k in things if k in marks]
         out[who] = round(10 * (sum(a * b for a, b in t) / sum(a for a, _ in t)) ** 1.8, 2)   # strict: "fine" everywhere is a 7, not a 9
     broken = [k for k in MUSTS.get(g, ()) if (not st_ or k in ("backbeat", "faithful")) and marks.get(k, 1.0) < 0.5]
-    bad = sum(not ok for ok, _ in getattr(S, "checks", []) or [])             # the composer's own checks
+    # a failed line of the G-funk check costs once: below, not here too
+    bad = sum(not ok for ok, t in getattr(S, "checks", []) or [] if GF.SAYS not in t)   # the composer's own checks
     out["total"] = round((out["Producer"] + out["Session Player"] + 1.3 * out["Head of Quality"]) / 3.3 - 1.5 * len(broken) - 0.8 * bad, 3)
     out["marks"], out["broken"], out["measured"] = {k: round(v, 2) for k, v in marks.items()}, broken, M
+    if GF.counts(S):                                                          # version 41: what isn't g-funk can't win against what is (gfunk.py)
+        out["paper"], out["faults"] = out["total"], [k for ok, k, _ in GF.check(S) if not ok]
+        out["total"] = round(out["total"] - (FAULT[0] + FAULT[1] * len(out["faults"]) if out["faults"] else 0.0), 3)
     return out
 
 
@@ -363,10 +423,13 @@ def _note_bad(seed, e):
 
 def meeting(make, recent=(), drafts=DRAFTS, keep=1, new_seed=None):
     """make(seed) -> a draft. Writes `drafts` of them, lets the experts judge, returns the best `keep` [(S, seed, verdict)], different
-    from each other. S.team = what was said (for the report)."""
+    from each other. S.team = what was said (for the report).
+    G-funk from version 41: while too few drafts pass its check (gfunk.py), up to EXTRA more are written; then the best one plays and the report says what is missing."""
     new_seed = new_seed or (lambda: random.randint(1, 2147483647))
     pool, bad = [], None
-    for _ in range(max(1, int(drafts))):
+
+    def write():
+        nonlocal bad
         seed = new_seed()
         try:
             S = make(seed)
@@ -375,8 +438,15 @@ def meeting(make, recent=(), drafts=DRAFTS, keep=1, new_seed=None):
         except Exception as e:                                                # one draft that can't be written is thrown away, not the meeting
             bad = e
             _note_bad(seed, e)
+    for _ in range(max(1, int(drafts))):
+        write()
     if not pool:
         raise bad
+    more = 0
+    if any("faults" in v for _, _, v in pool):
+        while more < EXTRA and sum(not v.get("faults") for _, _, v in pool) < max(1, keep):
+            write()
+            more += 1
     pool.sort(key=lambda t: -t[2]["total"])
     picked = []
     while pool and len(picked) < max(1, keep):
@@ -388,13 +458,13 @@ def meeting(make, recent=(), drafts=DRAFTS, keep=1, new_seed=None):
             if q[0].inst.get("lead") == t[0].inst.get("lead"):
                 q[2]["total"] -= 0.3
         pool.sort(key=lambda t: -t[2]["total"])
-    al = sorted([t[2]["total"] for t in picked + pool])
+    al = sorted([t[2].get("paper", t[2]["total"]) for t in picked + pool])
     for S, _, v in picked:
-        say(S, v, int(drafts), al)
+        say(S, v, int(drafts) + more, al, more)
     return picked
 
 
-def say(S, v, n, totals):
+def say(S, v, n, totals, more=0):
     """The meeting in the report's words, put with the producer's checks."""
     k = KNOWS.get(S.genre) or KNOWS["hip hop"]
     m = v["marks"]
@@ -404,7 +474,14 @@ def say(S, v, n, totals):
         weak = [x for x in things if m.get(x, 1) < 0.55]
         lines.append((True, f"{who} {v[who]:.1f}/10 ({S.genre}: {knows}) - best: {', '.join(WORDS[x] for x in t[:3])}"
                             + (f"; could be better: {', '.join(WORDS[x] for x in weak[:3])}" if weak else "")))
-    lines.append((True, f"the team wrote {n} drafts and played the one they agreed on ({v['total']:.1f}/10 on paper; the drafts ran from {totals[0]:.1f} to {totals[-1]:.1f})"))
+    lines.append((True, f"the team wrote {n} drafts and played the one they agreed on ({v.get('paper', v['total']):.1f}/10 on paper; the drafts ran from {totals[0]:.1f} to {totals[-1]:.1f})"))
+    if "faults" in v:
+        import session_player as SP
+        lines[-1] = (True, lines[-1][1] + (f"; {more} of them extra, to find one that passes the G-funk check" if more else "")
+                     + (f"; none is right in everything, this one still misses: {', '.join(GF.NAMES[x] for x in v['faults'])}" if v["faults"] else ""))
+        lines.append((True, "how g-funk is played: " + "; ".join(SP.gfunk_way(S))))
+        if not any(GF.SAYS in t for _, t in getattr(S, "checks", []) or []):    # (producer_review put it there when the draft was written)
+            S.checks = list(getattr(S, "checks", []) or []) + GF.report(S)
     for x in v["broken"]:
         lines.append((False, f"genre DNA - {WORDS[x]}"))
     S.team = {"drafts": n, "verdict": {a: b for a, b in v.items() if a != "measured"}, "range": [totals[0], totals[-1]]}

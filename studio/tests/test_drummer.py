@@ -26,13 +26,35 @@ class Drummer(unittest.TestCase):
             share, alone, n = 0.0, 0, 0
             for sd in range(1, 13):
                 s = make(g, sd)
-                small, hats = bars_of(s, SMALL), bars_of(s, ("hat", "ohat"))
+                even = s.design.get("hand") if g == "g-funk" else None         # a steady tambourine or shaker (version 41) is no odd hit: checked below
+                small, hats = bars_of(s, [p for p in SMALL if not (even and p == "perc")]), bars_of(s, ("hat", "ohat") + (("perc",) if even == "shaker" else ()))   # (steady eighths on a shaker keep the time as well)
                 share += len(small) / s.n_bars / 12
                 alone, n = alone + len(small - hats), n + len(small)
             self.assertLess(share, 0.35, g)
             self.assertLess(alone / max(1, n), 0.2, g)
         old = make("drill", 3, variety=16)                                     # what he heard: nearly every bar - and it still re-plays like that
         self.assertGreater(len(bars_of(old, ("rim",))) / old.n_bars, 0.7)
+
+    def test_a_steady_hand_is_steady(self):
+        """The tambourine only with the clap, the shaker only on eighths, and nearly the same number in every bar it plays."""
+        seen = set()
+        for sd in range(1, 17):
+            s = make("g-funk", sd)
+            kind = s.design.get("hand")
+            if not kind:
+                continue
+            seen.add(kind)
+            steps = {4, 12} if kind == "tambourine" else set(range(0, 16, 2))
+            bars = {}
+            for t, p, _ in s.drums:
+                if p == "perc":
+                    x = t / s.bar_s * 16
+                    self.assertLess(abs(x - round(x)), .2, (sd, kind))
+                    self.assertIn(round(x) % 16, steps, (sd, kind))
+                    bars[round(x) // 16] = bars.get(round(x) // 16, 0) + 1
+            full = sum(n >= len(steps) - 1 for n in bars.values())
+            self.assertGreaterEqual(full / len(bars), .9, (sd, kind))
+        self.assertEqual(seen, {"tambourine", "shaker"})
 
     def test_two_hands(self):
         for g, sd, s in self.beats(5):

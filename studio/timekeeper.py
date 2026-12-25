@@ -32,7 +32,8 @@ FOR = {   # what keeps time in each genre (weights)
     "crunk": dict(kit=3, shank=2, tip=1), "uk drill": dict(tip=3, paper=2, kit=2), "ny drill": dict(tip=3, paper=2, finger=1), "drift phonk": dict(kit=3, shank=2, chick=1), "brazilian phonk": dict(shaker=3, kit=2, tamb=2),
     "pluggnb": dict(paper=3, finger=2, shaker=2, tip=1), "dark plugg": dict(paper=3, tip=2, chick=2), "jazz rap": dict(brush=3, loose=2, kit=2, tip=1), "jazzhop": dict(brush=4, loose=2, shaker=1),
     "new orleans bounce": dict(shaker=2, tamb=3, kit=2), "neo soul": dict(brush=2, tip=3, shaker=2, finger=1), "trap soul": dict(paper=3, tip=3, finger=1), "new jack swing": dict(kit=3, tamb=2, shank=2),
-    "synth-pop": dict(kit=3, tamb=2, shaker=2), "dance pop": dict(shaker=3, kit=2, tamb=2)}
+    "synth-pop": dict(kit=3, tamb=2, shaker=2), "dance pop": dict(shaker=3, kit=2, tamb=2),
+    "house": dict(kit=3, tip=2, shaker=2, tamb=1), "deep house": dict(shaker=3, tip=2, brush=1, chick=1), "tech house": dict(kit=3, paper=2, shaker=2), "afro house": dict(shaker=5, tip=1)}
 #  where it plays (share of beats): rests = out for the first bars of every phrase; late = comes in halfway through a verse; hooks = verses without it;
 #  trade = verses keep only the beats; thin = one phrase in two
 PLACES = {"trap": dict(rests=3, late=3, thin=2, trade=2), "drill": dict(rests=3, late=3, thin=2, trade=2), "rage": dict(rests=3, late=2, thin=2),

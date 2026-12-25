@@ -23,7 +23,7 @@ SAYS = {"alone": "the melody alone", "drums": "the drums alone", "stop": "a shor
 
 
 # ---------------------------------------------------------------- 1. a natural length
-def natural(secs, fb, duration, slack=16.0):
+def natural(secs, fb, duration, slack=16.0, longest=None):
     """Sections in counted bars with lengths people play: verses 8 / 12 / 16 / 20, bridges 2 / 4 / 8, outros 2 / 4 - as close to `duration` as that gets."""
     near4 = lambda n, top: sorted({max(4, n // 4 * 4), min(top, max(4, -(-n // 4) * 4)), min(top, max(4, n // 4 * 4 + 4)), max(4, n // 4 * 4 - 4)})
     vmax = max(8, int(48.0 / fb) // 4 * 4)
@@ -31,7 +31,7 @@ def natural(secs, fb, duration, slack=16.0):
     for nm, n in secs:
         k = nm.rstrip("0123456789")
         if k == "verse":
-            opts.append([x for x in near4(n, max(vmax, n // 4 * 4)) if x >= min(8, n)] or [8])
+            opts.append([x for x in near4(n, max(vmax, n // 4 * 4)) if x >= min(8, n) and x <= (longest or x)] or [longest or 8])   # (longest: from 120 BPM on 48 seconds were 24 bars)
         elif k == "bridge":
             opts.append([x for x in (2, 4, 8) if x * fb <= 23.0 and abs(x - n) <= 4] or [4])
         elif k == "outro":
@@ -55,6 +55,43 @@ def natural(secs, fb, duration, slack=16.0):
     return [(nm, x) for (nm, _), x in zip(secs, best[1])] if best else secs
 
 
+LONGEST, HOOKS_UNTIL = 600.0, 300.0                                          # seconds: the longest beat; past the second number a beat has no hooks
+
+
+def _whole(secs, fb):
+    """Many sections (a long beat): each one to the nearest length people play."""
+    near = {"verse": (4, 8, 12, 16, 20, 24), "bridge": (2, 4, 8), "outro": (2, 4), "intro": (2, 4, 6, 8)}
+    return [(nm, min(near[k], key=lambda x: (abs(x - n), x)) if (k := nm.rstrip("0123456789")) in near else n) for nm, n in secs]
+
+
+def around(secs, fb, duration, longest=None, bridge=None):
+    """Version 47: a length somebody asks for is a mark to land near, not one to hit (about a tenth either way). Lengths people play come first; only
+    when a short song would run far over do its hooks and verses take their next smaller size, all hooks alike, and then a bridge may go (never one that was asked for)."""
+    kinds = [nm.rstrip("0123456789") for nm, _ in secs]
+    secs = [(nm, min((4, 8, 12, 16, 20, 24), key=lambda s: (abs(s - n), s)) if nm.startswith("hook") else n) for nm, n in secs]   # (no hook of 10 bars)
+    out = natural(secs, fb, duration, longest=longest) if len(secs) <= 10 else _whole(secs, fb)
+    room = max(8.0, 0.1 * duration)
+    if sum(n for _, n in out) * fb - duration <= room or "hook" not in kinds or len(secs) > 10:
+        return out
+    first, gap = (30.0, 40.0) if duration >= 150 else (24.0, 28.0)            # (two minutes: the hook comes sooner and comes back sooner)
+    hk = next(n for (_, n), k in zip(out, kinds) if k == "hook")
+    best = None
+    for h in sorted({hk, 12 if hk > 12 else hk, 8 if hk > 8 else hk}, reverse=True):
+        if h * fb < 14.0:
+            continue
+        opts = [[h] if k == "hook" else sorted({x for x in (8, 12, 16, 20) if x <= max(8, n)} | ({n} if n < 8 else set()) | ({4} if "hook" in kinds[:i] and 4 * fb >= 14.0 and duration < 150 else set())) if k == "verse" else [x for x in (2, 4, 8) if x <= max(2, n)] + ([0] if k == "bridge" and duration < 150 and not bridge else [])
+                for i, ((_, n), k) in enumerate(zip(out, kinds))]
+        for c in itertools.product(*opts):
+            at = [sum(c[:i]) * fb for i, k in enumerate(kinds) if k == "hook"]
+            if at[0] < first - .01 or any(b - a < gap - .01 for a, b in zip(at, at[1:])):
+                continue
+            off = abs(sum(c) * fb - duration)
+            cost = max(0.0, off - room / 2) * 2 + off * .2 + sum(abs(x - n) for x, (_, n) in zip(c, out)) + 6.0 * (hk - h) / 4 + sum(4 for x, k in zip(c, kinds) if k == "bridge" and not x)
+            if best is None or cost < best[0]:
+                best = (cost, c)
+    return [(nm, x) for (nm, _), x in zip(out, best[1]) if x] if best else out
+
+
 # ---------------------------------------------------------------- 2. the hook's own sound, verses that fill up
 def _on(S, p, t0, t1):
     return any(t0 - .03 <= n[0] < t1 - .03 for n in S.notes.get(p) or [])
@@ -72,7 +109,7 @@ def own_sound(S, seed, named=()):
         return None
     r = random.Random(f"{seed or 1}:own-sound")
     bed = ((S.design or {}).get("carry") or {}).get("bed")
-    can = [p for p in SOFT if _on(S, p, *h) and S.inst.get(p) and str(S.inst[p]).rstrip("7") not in named and sum(_on(S, q, *h) for q in MEL) >= 3
+    can = [p for p in SOFT if not (p == "arp" and (S.design or {}).get("figure")) and _on(S, p, *h) and S.inst.get(p) and str(S.inst[p]).rstrip("7") not in named and sum(_on(S, q, *h) for q in MEL) >= 3
            and S.inst.get(p) not in {S.inst.get(q) for q in MEL if q != p}]    # (the same instrument in another part would give it away)
     if not can:
         return None
@@ -211,6 +248,44 @@ def ending(S):
     S.design["ends"] = True
 
 
+def drift(S, seed, named=()):
+    """Version 47: a long beat (background music, no hooks) keeps moving. From one verse to the next one or two parts rest and others come back, never the
+    same set twice in a row; the chords, the bass and the drums carry on, and an instrument somebody named rests only when nothing else can."""
+    if S.duration <= HOOKS_UNTIL or any(k.startswith("hook") for k, _, _ in S.sections):
+        return 0
+    r, T, before, used, out = random.Random(f"{seed or 1}:drift"), S.bar_s, None, {}, 0
+    for i, (k, b, n) in enumerate([s for s in S.sections if s[0].startswith("verse")]):
+        t = (b * T, (b + n) * T)
+        here = [p for p in MEL if _on(S, p, *t)]
+        ways = [()]
+        if len(here) >= 2:
+            rest = [p for p in here if p != "chords"]
+            most = min(2, len(here) - (1 if "chords" in here and len(here) == 2 else 2))   # (two parts at least, or the chords by themselves)
+            ways += [c for m in range(1, most + 1) for c in itertools.combinations(rest, m)]
+        def cost(c):
+            left = tuple(p for p in here if p not in c)
+            return (left == before) * 50 + used.get(left, 0) * 6 + (3 if i % 3 == 0 else 1) * len(c) + 8 * sum(str(S.inst.get(p)).rstrip("7") in named for p in c) + r.random()
+        c = ways[0] if i == 0 else min(ways, key=cost)                        # (the first verse plays it all: what the beat is made of)
+        for p in c:
+            _cut(S, p, *t)
+            out += 1
+        before = tuple(p for p in here if p not in c)
+        used[before] = used.get(before, 0) + 1
+    if out:
+        S.design["drift"] = out
+    return out
+
+
+def stops_at(mix, sr, end, L):
+    """Version 44: where the file ends, in samples - a quarter second after the last chord has died away (50 dB under the loudest moment), not after a fixed time:
+    a piano that is played short left up to two seconds of nothing. Never before the last bar is over, never later than L."""
+    import numpy as np
+    a, peak = int(end * sr), float(np.abs(mix[:L]).max()) + 1e-9
+    on = np.flatnonzero(np.abs(mix[a:L]).max(1) > peak * 10 ** (-50 / 20)) if L > a else []
+    last = a + (int(on[-1]) if len(on) else 0)
+    return min(L, max(a + int(.4 * sr), last + int(.25 * sr)))
+
+
 def say(S):
     d, b = S.design or {}, []
     if d.get("hook_sound"):
@@ -218,6 +293,8 @@ def say(S):
         b.append(f"the {C.NAMES_EN.get(S.inst.get(d['hook_sound']), str(S.inst.get(d['hook_sound'])).replace('_', ' '))} is only heard in the hooks")
     if d.get("into"):
         b.append("into the hooks: " + ", ".join(SAYS[w] for w in d["into"]))
+    if d.get("drift"):
+        b.append("a long beat without hooks: instruments rest and come back from verse to verse")
     if d.get("ends"):
         b.append(f"{int(S.duration) // 60}:{int(S.duration) % 60:02d} long, every section at its natural length")
     return "the story: " + "; ".join(b) if b else ""

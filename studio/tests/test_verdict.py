@@ -56,6 +56,49 @@ class TeamRespectsMixer(unittest.TestCase):
         self.assertLessEqual(remix["Engineer"], before["Engineer"])   # remixes: Mixer choices never apply
 
 
+@unittest.skipIf(C is None or not hasattr(C, "normal_of"), "critic not importable here")
+class TheTeamStaysWithinReason(unittest.TestCase):
+    """Every member asks for what is normal in the genre, not for the most of it."""
+    NAME = "GFunk_94BPM_Am_Hook1@46s.mp3"
+
+    def hear(self, verse=0.39, hook=0.45, genre="g-funk", name=None, **k):
+        ev = {"problems": [], "works": [], "lines": [], "verdict": "GOOD", "mix": {"mid_verse": verse, "mid_hook": hook, "movement_db": k.pop("move", 2.5), "high": 0.03}, "aspects": {}}
+        r = dict({"composed": True, "level_lo": -15.5, "drums_stem": True, "steadiness": 0.3, "hook_lift_db": 1.2, "intro_sec": 5, "duration": 160, "hooks": [46, 108], "ticks": {}, "fade_db": 6,
+                  "phase": 0.5, "lufs": -14, "true_peak": -2.2, "lra": 5, "dna": {"genre": genre}}, **k)
+        return {t[0]: t for t in C._panel(ev, r, "beat", name or self.NAME)}
+
+    def test_room_for_vocals_has_two_sides(self):
+        good, busy, bare = self.hear(), self.hear(verse=0.9, hook=0.9), self.hear(verse=0.10, hook=0.45)
+        for who in ("Singer", "Rapper"):
+            self.assertGreater(good[who][1], busy[who][1], who)
+            self.assertGreater(good[who][1], bare[who][1], who)
+            self.assertFalse([t for k, t in good[who][3] if k == "-"], who)
+
+    def test_emptier_is_not_better(self):
+        self.assertLessEqual(self.hear(verse=0.2, hook=0.3)["Singer"][1], self.hear()["Singer"][1])
+
+    def test_a_fuller_hook_is_enough(self):
+        level, loud = self.hear(), self.hear(hook_lift_db=7.0)
+        for who in ("Producer", "Listener", "DJ"):
+            self.assertFalse([t for k, t in level[who][3] if k == "-"], who)
+            self.assertGreaterEqual(level[who][1], loud[who][1], who)
+
+    def test_a_genre_keeps_its_own_tempo_and_kick(self):
+        fast = self.hear(genre="drill", name="Drill_144BPM_Am.mp3")
+        self.assertFalse([t for k, t in fast["Singer"][3] if k == "-" and "BPM" in t])
+        self.assertFalse([t for k, t in self.hear(genre="pop", kick_pattern="every beat", name="Pop_120BPM_C.mp3")["Rapper"][3] if k == "-" and "kick" in t])
+
+    def test_the_numbers_stay_sane(self):
+        for g in ("", "g-funk", "boom bap", "trap", "plugg", "pop", "no such genre"):
+            n = C.normal_of(g)
+            self.assertTrue(0.62 <= n["busy"] <= 0.82 and 0.8 <= n["still"] <= 2.0 and n["jumpy"] >= 9 and 0.06 <= n["harsh"] <= 0.10, (g, n))
+
+    def test_real_faults_still_count(self):
+        clean, bad = self.hear(), self.hear(clicks=2, phase=0.0, true_peak=0.5)
+        self.assertGreater(clean["Engineer"][1], bad["Engineer"][1] + 3)
+        self.assertLess(self.hear(ticks={"rate": 5, "spike_db": 30, "out_db": -10})["Listener"][1], clean["Listener"][1])
+
+
 class OurOwnChoicesAreNotFaults(unittest.TestCase):
     """23 Dec: the first v1.4 beat on his PC got 6.5 for 'too quiet' (-14 is the level we chose) and 'the drums drift' (two
     planned half-time switches, every hit written on one tempo)."""

@@ -59,6 +59,7 @@ const MX_EXTRAS = ["chops", "scratch", "cowbell", "groove"];
 const MX_EXTRA_EDIT = [["chops", "Vocal chops"], ["scratch", "DJ scratches"], ["cowbell", "Cowbell ticks"]];
 const MX_ALL_DEFAULTS = {hooks: [2, 3], verse_bars: [8, 16], length: 210, bpm: null, intro: "on", outro: "on", bridge: "sometimes"};   // 'All genres'
 const MX_KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].flatMap(k => [k + "m", k]);
+const MX_HOOKS_UNTIL = 300, MX_LONG_SAYS = "Over 5:00 a beat plays without hooks - hooks don't work in a beat this long.";   // the same number as HOOKS_UNTIL in story.py
 const mxL = (s, ...a) => (window.t ? t(s, ...a) : s.replace(/\{(\d)\}/g, (m, i) => a[i]));
 const mxPart = p => (MX_PARTS.find(x => x[0] === p) || [p, p])[1];
 const mxKind = role => role === "kit" ? "kit" : role === "808" ? "808" : role === "bass" ? "bass" : MX_DRUM_IDS.includes(role) ? "drum" : "inst";
@@ -82,6 +83,7 @@ function mxOpen(beat) {
   if (typeof show === "function") show("mixer");   // show() loads the Mixer
 }
 async function mxLoad() {
+  await mxFlush();   // a change made a moment ago is saved first: the reload below would replace it
   const g = MX.genre === "all" ? "trap" : MX.genre;
   const d = await api(`/api/mixer/genre?g=${encodeURIComponent(g)}`);
   if (!d.ok) { $("#mx").innerHTML = `<p class="sub">${esc(d.why || mxL("The studio is still starting - try again in a moment."))}</p>`; return; }
@@ -178,11 +180,15 @@ function mxGenreHTML() {
   const len = R.length || D.length || 210;
   const bpm = Array.isArray(R.bpm) ? R.bpm : (R.bpm ? [R.bpm, R.bpm] : null);
   const dBpm = D.bpm ? rng(D.bpm) : mxL("each genre's own");
+  const noHooks = len > MX_HOOKS_UNTIL;   // a long beat: hooks are off, whatever was picked (the pick comes back under 5:00)
+  const hookSeg = noHooks ? `<div class="mx-seg">${[[0, "No hook"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]].map(([v, l]) => `<button class="chip ${v ? "" : "on"}" disabled>${mxL(l)}</button>`).join("")}</div>`
+    : seg("hooks", [[0, "No hook"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]]);
   const rules = `
-    <div class="mx-row"><label>${mxL("Hooks")}</label>${seg("hooks", [[0, "No hook"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]])}</div>
+    <div class="mx-row"><label>${mxL("Hooks")}</label>${hookSeg}</div>
     <div class="mx-row"><label>${mxL("Verse length")}</label>${seg("verse_bars", [[8, "8 bars"], [12, "12 bars"], [16, "16 bars"], [24, "24 bars"]])}</div>
-    <div class="mx-row"><label>${mxL("Song length")}</label><div class="mx-seg">${dflBtn("length", !R.length, mmss(D.length || 210))}
-      <input type="range" min="120" max="300" step="15" value="${len}" data-mxlen><b class="mx-val ${R.length ? "" : "dim"}">${mmss(len)}</b></div></div>
+    <div class="mx-row"><label>${mxL("Song length")}</label><div class="mx-seg">${dflBtn("length", !R.length, "~" + mmss(D.length || 210))}
+      <input type="range" min="120" max="600" step="15" value="${len}" data-mxlen><b class="mx-val ${R.length ? "" : "dim"}">~${mmss(len)}</b></div></div>
+    ${noHooks ? `<div class="mx-row"><label></label><span class="sub mx-warn" role="status">⚠ ${mxL(MX_LONG_SAYS)}</span></div>` : ""}
     <div class="mx-row"><label>${mxL("Tempo (BPM)")}</label><div class="mx-seg">${dflBtn("bpm", !bpm, dBpm)}
       <input type="number" min="50" max="200" class="mx-num" data-mxbpm="0" value="${bpm ? bpm[0] : ""}" placeholder="${D.bpm ? D.bpm[0] : mxL("from")}"><span class="sub">-</span>
       <input type="number" min="50" max="200" class="mx-num" data-mxbpm="1" value="${bpm ? bpm[1] : ""}" placeholder="${D.bpm ? D.bpm[1] : mxL("to")}"></div></div>
@@ -223,6 +229,7 @@ function mxPresetHTML() {
     ${P.undo ? `<button class="ghost sm" data-mxpundo>${mxL("Undo load")}</button>` : ""}</div>`;
 }
 async function mxPreset(action, name, text) {
+  await mxFlush();
   const r = await api("/api/mixer/preset", {action, name: name || "", text: text || ""});
   if (!r.ok) { toast(mxL("Couldn't do that") + (r.why ? ": " + r.why : "")); return null; }
   MX.pre = r; MX.cfg = r.settings || MX.cfg; MX.naming = false; MX.sure = "";
@@ -360,13 +367,20 @@ function mxChanges() {
 
 // ---------------------------------------------------------------- events
 function mxSave() {   // the genre settings save themselves a moment after the last change
+  const T = mxTarget();
+  clearTimeout(MX.saveT);   // what changed and where is noted now: by the time it is sent another genre may be open
+  MX.toSave = {genre: MX.genre, inst: T.inst || {}, volume: T.volume || {}, mute: T.mute || [], rules: T.rules || {}, feel: T.feel || {}};
+  MX.saveT = setTimeout(mxFlush, 450);
+}
+function mxFlush() {   // sends the waiting change, one save after the other; done when all of them are written
   clearTimeout(MX.saveT);
-  MX.saveT = setTimeout(async () => {
-    const T = mxTarget();
-    const r = await api("/api/mixer/save", {genre: MX.genre, inst: T.inst || {}, volume: T.volume || {}, mute: T.mute || [], rules: T.rules || {}, feel: T.feel || {}});
-    if (r.ok) { MX.cfg = r.settings; if (MX.pre) { MX.pre.custom = true; if (MX.pre.active) MX.pre.changed = true; const b = $(".mx-pre-n"); if (b) b.textContent = MX.pre.active ? mxL("{0} (changed)", MX.pre.active) : mxL("Your own settings (not saved)"); const sv = $("[data-mxpnew]"); if (sv) sv.disabled = false; } toast(mxL("Saved - your next {0} beats use it", MX.genre === "all" ? mxL("beats") : MX.genre)); }
+  const d = MX.toSave; MX.toSave = null;
+  if (d) MX.saving = (MX.saving || Promise.resolve()).then(async () => {
+    const r = await api("/api/mixer/save", d);
+    if (r.ok) { if (!MX.toSave) MX.cfg = r.settings; if (MX.pre) { MX.pre.custom = true; if (MX.pre.active) MX.pre.changed = true; const b = $(".mx-pre-n"); if (b) b.textContent = MX.pre.active ? mxL("{0} (changed)", MX.pre.active) : mxL("Your own settings (not saved)"); const sv = $("[data-mxpnew]"); if (sv) sv.disabled = false; } toast(mxL("Saved - your next {0} beats use it", d.genre === "all" ? mxL("beats") : d.genre)); }
     else toast(mxL("Couldn't save") + (r.why ? ": " + r.why : ""));
-  }, 450);
+  });
+  return MX.saving || Promise.resolve();
 }
 function mxWire(el) {
   const on = (sel, ev, fn) => el.querySelectorAll(sel).forEach(x => x.addEventListener(ev, fn));
@@ -436,12 +450,14 @@ function mxWire(el) {
     if (!Object.keys(T.feel).length) delete T.feel;
     mxDraw(); mxSave();
   });
-  on("[data-mxlen]", "input", e => { e.currentTarget.parentElement.querySelector(".mx-val").textContent = mmss(+e.currentTarget.value); });
-  on("[data-mxlen]", "change", e => { const T = mxTarget(); T.rules = T.rules || {}; T.rules.length = +e.currentTarget.value; mxDraw(); mxSave(); });
+  on("[data-mxlen]", "input", e => { e.currentTarget.parentElement.querySelector(".mx-val").textContent = "~" + mmss(+e.currentTarget.value); });
+  on("[data-mxlen]", "change", e => { const T = mxTarget(); T.rules = T.rules || {}; const was = T.rules.length || 0; T.rules.length = +e.currentTarget.value; if (T.rules.length > MX_HOOKS_UNTIL && was <= MX_HOOKS_UNTIL) toast(mxL(MX_LONG_SAYS), 5000); mxDraw(); mxSave(); });
   on("[data-mxbpm]", "change", () => {
     const a = +el.querySelector('[data-mxbpm="0"]').value, b = +el.querySelector('[data-mxbpm="1"]').value;
     const T = mxTarget(); T.rules = T.rules || {};
-    if (a >= 50 && a <= 200) T.rules.bpm = b >= 50 && b <= 200 && b !== a ? [Math.min(a, b), Math.max(a, b)] : a; else delete T.rules.bpm;
+    const ok = [a, b].filter(x => x >= 50 && x <= 200);   // one box is enough, either one
+    if ([a, b].some(x => x && !ok.includes(x))) toast(mxL("A tempo is between 50 and 200 BPM"));
+    if (ok.length) T.rules.bpm = ok.length > 1 && a !== b ? [Math.min(a, b), Math.max(a, b)] : ok[0]; else delete T.rules.bpm;
     mxDraw(); mxSave();
   });
   on("[data-mxkey]", "change", e => { const T = mxTarget(); T.rules = T.rules || {}; if (e.currentTarget.value) T.rules.key = e.currentTarget.value; else delete T.rules.key; mxDraw(); mxSave(); });
@@ -449,6 +465,7 @@ function mxWire(el) {
     const g = e.currentTarget.dataset.mxreset;
     if (MX.sure !== g) { MX.sure = g; mxDraw(); return; }
     MX.sure = "";
+    await mxFlush();
     const r = await api("/api/mixer/reset", {genre: g});
     if (r.ok) { MX.cfg = r.settings; toast(mxL("Back to the studio's defaults")); const pr = await api("/api/mixer/presets"); MX.pre = pr && pr.ok ? pr : MX.pre; }
     mxDraw();

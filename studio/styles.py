@@ -55,7 +55,7 @@ STYLES = {
         expert=dict(kicks=(2.6, 4.4), bass=(2, 4.4), hats=(3, 8)), chords_how=("stabs", "pulse", "held"), tone="open", low=.68, kick_len=.24,
         sources=["https://deepcutmagazine.com/milwaukee-lowend-scene-report/", "https://thesoundatlas.org/discover/lowend", "https://www.powmag.net/p/a-guide-to-the-best-of-2020s-milwaukee-rap"]),
     "chicago drill": dict(
-        parent="drill", words=r"chicago(?:\s*drill)?|chi(?:raq|town)(?:\s*drill)?|chief keef|young chop",
+        parent="drill", words=r"chicago(?!\s*house)(?:\s*drill)?|chi(?:raq|town)(?:\s*drill)?|chief keef|young chop",
         say="Chicago drill: slow and heavy like trap - the snare on 3 in every bar, a long booming 808, brass, bells and choir, crashes",
         kick=None, ways={"eighths": 4, "gallop": 1, "triplets": 1.5},
         dna=dict(bpm=(122, 140), snare={"bar1": [24], "bar2": [24]}, pickups=None, hats="trap_8ths", hat_rolls="every_2nd_bar_and_phrase_end", crash_every_phrase=True,
@@ -220,6 +220,64 @@ STYLES = {
         dna=dict(bpm=(115, 130), not_inst=["flute", "pan_flute", "ocarina", "clarinet", "alto_sax", "tenor_sax", "harp", "celesta", "music_box", "xylo", "horn"], lead_pref=["pluck", "synth_lead", "piano", "bell"], chords_pref=["synth_pad", "piano", "supersaw_pad", "pluck"], double_pref=["synth_pad", "strings", "supersaw_pad"], open_hat=True),
         expert=dict(hats=(3, 11), kicks=(2.6, 4.6), verse=(1, 2)), dens=("medium", "full"), chords_how=("pulse", "stabs", "pulse"), tone="open", low=.55, kick_len=.18,
         sources=["https://orphiq.com/resources/types-of-pop-music", "https://beatkey.pages.dev/how-to-make-pop-music", "https://musicradar.com/tutorials/music-production-tutorials/how-to-write-a-dance-pop-hit"]),
+    # 25 Dec: house, four of its families; what they share (feet, open hats, swing, bass) is in house.py
+    # sixteenths = how far they lean back; basslines = (16th, steps over the root, length in 16ths, strength); hands = (16th of two bars, strength): all in reach of details.py
+    "house": dict(
+        parent="pop", words=r"(?:(?:classic|piano|chicago|french|disco|soulful|vocal|garage|jackin'?|90s|acid|future|progressive|tropical|electro)\s+)?house(?:\s+music)?",
+        say="House: a kick on every beat, claps on 2 and 4, the open hat between the kicks, piano and organ stabs, a bass that bounces around the kick",
+        kick=[(0, 4, 8, 12, 16, 20, 24, 28)], ways={"sixteenths": 3, "gallop": 2, "eighths": 1}, bass=("moog_bass", "fm_bass", "bass_guitar"), stab=((0, 3, 6, 10), (2, 6, 10, 14), (0, 3, 6, 11, 14), (2, 5, 8, 11), (0, 6, 9, 14), (3, 6, 11, 14)),
+        dna=dict(bpm=(118, 128), chord_ext=7, not_inst=["ocarina", "pan_flute", "clarinet", "alto_sax", "harp", "celesta", "music_box", "xylo", "horn", "harpsichord", "flute", "tenor_sax"], lead_pref=["organ", "piano", "synth_lead", "pluck"], chords_pref=["fm_piano", "piano", "organ"],
+                 double_pref=["strings", "synth_pad", "organ_soft"], checks=[]),
+        expert=dict(hats=(3, 12), kicks=(3.4, 5), bass=(3, 7), verse=(1, 3), ext=(3, 5), lead=(1, 4), hook=(3, 6), rest=(.05, 1)), dens=("medium", "full"), chords_how=("stabs", "stabs", "stabs", "pulse"), tone="open", low=.55, kick_len=.2,
+        sixteenths=(0.16, 0.3), open_at=(2, 6, 10, 14), open_level=0.62, push=.6, hand_sounds=('conga', 'bongos', 'tambourine'),
+        basslines=(((2, 0, 1.6, 0.9), (6, 0, 1.6, 0.85), (10, 0, 1.6, 0.9), (14, 12, 1.2, 0.8)),
+                   ((2, 0, 1.2, 0.9), (3, 12, 0.8, 0.65), (6, 0, 1.6, 0.9), (10, 0, 1.2, 0.85), (13, 7, 0.8, 0.7), (14, 12, 1.2, 0.8)),
+                   ((0, 0, 1.4, 0.85), (3, 0, 1.2, 0.8), (6, 12, 1.2, 0.8), (10, 0, 1.6, 0.9), (14, 7, 1.2, 0.75)),
+                   ((2, 0, 1.4, 0.9), (6, 12, 1.0, 0.75), (7, 0, 0.9, 0.8), (11, 0, 1.0, 0.8), (14, 0, 1.4, 0.85)),
+                   ((2, 0, 3.0, 0.9), (6, 0, 1.4, 0.8), (9, 7, 0.9, 0.7), (10, 12, 1.4, 0.8), (14, 0, 1.4, 0.8))),
+        hands=(((3, 0.4), (6, 0.35), (14, 0.45), (19, 0.4), (22, 0.35), (29, 0.45)), ()),
+        sources=["https://www.musicradar.com/news/beat-building-how-to-make-classic-house", "https://www.attackmagazine.com/technique/beat-dissected/90s-house/", "https://blog.native-instruments.com/90s-house-music/"]),
+    "deep house": dict(
+        parent="pop", words=r"(?:deep|melodic|organic|jazz|lo-?fi)\s+house",
+        say="Deep house: warm and unhurried - jazzy electric piano chords, soft pads, a round bass that leaves holes, over a soft kick on every beat",
+        kick=[(0, 4, 8, 12, 16, 20, 24, 28)], ways={"eighths": 2, "sixteenths": 2, "lope": 1}, bass=("moog_bass", "bass_guitar", "fm_bass"), stab=((2, 9), (3, 10), (2, 5, 11), (0, 6, 11), (2, 14), (0, 3, 10)),
+        dna=dict(bpm=(118, 124), chord_ext=9, not_inst=["ocarina", "pan_flute", "clarinet", "alto_sax", "harp", "celesta", "music_box", "xylo", "horn", "harpsichord"], lead_pref=["epiano", "organ", "pluck", "tenor_sax"], chords_pref=["epiano", "epiano_soft", "analog_pad", "organ_soft"],
+                 double_pref=["analog_pad", "strings", "synth_pad"], checks=[]),
+        expert=dict(hats=(2, 11), kicks=(3.4, 5), bass=(2.4, 5), verse=(1, 3), ext=(3.4, 5), lead=(.8, 3.5), hook=(3, 5), rest=(.05, 1)), dens=("sparse", "medium"), chords_how=("stabs", "held", "stabs"), tone="warm", low=.58, kick_len=.22,
+        sixteenths=(0.12, 0.28), open_at=(2, 6, 10, 14), open_level=0.5, push=.6, hand_sounds=('conga', 'shaker'),
+        basslines=(((0, 0, 2.6, 0.85), (3, 0, 1.6, 0.75), (10, 0, 2.4, 0.85), (14, 7, 1.4, 0.7)),
+                   ((2, 0, 3.0, 0.85), (6, 7, 1.4, 0.7), (11, 0, 2.6, 0.8)),
+                   ((0, 0, 1.6, 0.85), (6, 0, 2.4, 0.8), (9, 12, 1.0, 0.65), (14, 0, 1.6, 0.75)),
+                   ((3, 0, 2.6, 0.85), (7, 0, 1.4, 0.7), (10, 7, 1.6, 0.75), (14, 12, 1.2, 0.65))),
+        hands=((), ((7, 0.35), (14, 0.3), (23, 0.35))),
+        sources=["https://www.attackmagazine.com/technique/beat-dissected/dusted-deep-house/", "https://www.edmprod.com/what-is-deep-house/", "https://violetrecording.com/house-music-subgenres/"]),
+    "tech house": dict(
+        parent="pop", words=r"(?:tech|bass|minimal)\s*-?\s*house",
+        say="Tech house: a short rolling bass is the tune, tight drums and hand percussion, hardly any chords",
+        kick=[(0, 4, 8, 12, 16, 20, 24, 28)], ways={"sixteenths": 3, "gallop": 2, "offs": 1}, bass=("fm_bass", "moog_bass", "reese"), stab=((6, 14), (3, 11), (6,), (2, 10), (11, 14)),
+        dna=dict(bpm=(123, 130), chord_ext=0, not_inst=["ocarina", "pan_flute", "clarinet", "alto_sax", "harp", "celesta", "music_box", "xylo", "horn", "harpsichord", "flute", "tenor_sax", "strings_pizz"], lead_pref=["pluck", "synth_lead", "square_lead"], chords_pref=["analog_pad", "synth_pad", "dark_keys"],
+                 double_pref=["synth_pad", "analog_pad"], motif_notes={"hook": (3, 5), "verse": (2, 3)}, checks=[]),
+        expert=dict(hats=(3, 12), kicks=(3.4, 5), bass=(4, 8.4), verse=(1, 2), lead=(.6, 3), hook=(2, 5), low=(2, 8), rest=(.05, 1)), dens=("sparse", "medium"), chords_how=("stabs", "held"), tone="dark", low=.62, kick_len=.18,
+        sixteenths=(0.06, 0.16), open_at=(2, 6, 10, 14), open_level=0.58, push=.6, hand_sounds=('bongos', 'conga'),
+        basslines=(((2, 0, 0.8, 0.9), (3, 0, 0.8, 0.7), (6, 0, 0.8, 0.9), (7, 12, 0.7, 0.7), (10, 0, 0.8, 0.9), (11, 0, 0.8, 0.7), (14, 0, 0.8, 0.9), (15, 12, 0.7, 0.65)),
+                   ((2, 0, 0.9, 0.9), (5, 0, 0.8, 0.75), (6, 12, 0.7, 0.75), (10, 0, 0.9, 0.9), (13, 0, 0.8, 0.75), (14, 7, 0.7, 0.7)),
+                   ((1, 0, 0.8, 0.75), (2, 0, 0.8, 0.9), (6, 0, 0.8, 0.85), (9, 0, 0.8, 0.75), (10, 12, 0.7, 0.8), (14, 0, 0.8, 0.9)),
+                   ((2, 0, 0.8, 0.9), (3, 12, 0.7, 0.7), (7, 0, 0.8, 0.8), (10, 0, 0.8, 0.9), (11, 0, 0.8, 0.7), (15, 0, 0.8, 0.8))),
+        hands=(((3, 0.5), (11, 0.5), (14, 0.4), (19, 0.5), (27, 0.5), (30, 0.45)), ((6, 0.45), (7, 0.35), (22, 0.45), (29, 0.5))),
+        sources=["https://violetrecording.com/types-of-house-music/", "https://www.haolingsheng.com/music-production/house-music-subgenres-guide.html", "https://violetrecording.com/house-music-subgenres/"]),
+    "afro house": dict(
+        parent="pop", words=r"afro\s*-?\s*(?:house|tech)|tribal\s+house",
+        say="Afro house: congas and shakers in threes over a kick on every beat, a long rolling bass, deep pads and a small wooden melody",
+        kick=[(0, 4, 8, 12, 16, 20, 24, 28)], ways={"sixteenths": 4, "eighths": 1}, bass=("moog_bass", "fm_bass", "bass_guitar"), stab=((0, 6, 11), (3, 11), (0, 11), (3, 6, 14)),
+        dna=dict(bpm=(118, 124), chord_ext=7, not_inst=["ocarina", "clarinet", "alto_sax", "harp", "celesta", "music_box", "horn", "harpsichord", "supersaw_lead"], lead_pref=["kalimba", "marimba", "pluck", "flute"], chords_pref=["analog_pad", "epiano", "synth_pad"],
+                 double_pref=["analog_pad", "choir", "strings"], checks=[]),
+        expert=dict(hats=(3, 14), kicks=(3.4, 5), bass=(2.6, 6), verse=(1, 3), lead=(.8, 4.5), hook=(3, 6), rest=(.05, 1)), dens=("medium", "full"), chords_how=("held", "stabs", "held"), tone="warm", low=.58, kick_len=.2,
+        sixteenths=(0.04, 0.12), open_at=(2, 6, 10, 14), open_level=0.46, push=.6, hand_sounds=('conga', 'bongos'),
+        basslines=(((0, 0, 2.6, 0.85), (3, 0, 2.6, 0.8), (6, 7, 2.0, 0.75), (11, 0, 2.4, 0.8), (14, 0, 1.6, 0.75)),
+                   ((2, 0, 3.6, 0.85), (6, 0, 1.6, 0.75), (9, 0, 2.6, 0.8), (14, 7, 1.6, 0.7)),
+                   ((0, 0, 1.6, 0.85), (6, 0, 3.6, 0.8), (12, 12, 1.4, 0.65), (14, 0, 1.6, 0.75))),
+        hands=(((3, 0.7), (6, 0.55), (11, 0.7), (14, 0.5), (19, 0.7), (22, 0.55), (26, 0.45), (27, 0.7), (30, 0.5)), ((0, 0.4), (3, 0.7), (6, 0.7), (10, 0.5), (16, 0.4), (19, 0.7), (22, 0.7), (28, 0.5), (30, 0.6)), ((2, 0.45), (5, 0.6), (8, 0.45), (11, 0.7), (14, 0.6), (18, 0.45), (21, 0.6), (24, 0.45), (27, 0.7))),
+        sources=["https://blog.native-instruments.com/afro-house-production-101/", "https://orphiq.com/resources/what-is-afro-house", "https://violetrecording.com/types-of-house-music/"]),
 }
 # no style of their own yet: said, not hidden -> (its closest genre, what it's called)
 NEAREST = {r"griselda": ("boom bap", "Griselda"), r"grime": ("drill", "grime"), r"baton rouge": ("trap", "Baton Rouge"), r"florida": ("trap", "Florida"), r"\bglo\b|glo-?fi": ("trap", "glo"),
@@ -255,37 +313,71 @@ def dna(genre, style) -> dict:
     d["not_inst"] = [x for x in d.get("not_inst") or [] if x not in (st["dna"].get("lead_pref") or []) + (st["dna"].get("chords_pref") or [])]
     d["summary"], d["style"], d["sources"] = st["say"], style, st["sources"]
     d["traits"] = [st["say"]]
-    return d
+    import tuning
+    return tuning.off_the_never_list(tuning.over("dna", style, d), style, genre)
 
 
-def groove(G, style, seed, simpler=None):
-    """The style's own kick line and hat movement in this beat's groove (grooves.py wrote the rest)."""
+def at(style, genre="") -> dict:
+    """A style as this version of the studio knows it (tuning.py). With a genre: what was set for the genre itself lies under it, so a genre can have its own
+    kick lines, hats, snares ... too (24 Dec); a style's own always win."""
+    import tuning
+    own = STYLES.get(style or "") or {}
+    if genre:
+        own = {**tuning.over("style", genre, {}), **own}
+    return tuning.over("style", style, own) if style else own
+
+
+def expert(style) -> dict:
+    """The team's ranges for a style (on top of its genre's)."""
+    import tuning
+    return tuning.over("team", style, (STYLES.get(style or "") or {}).get("expert") or {})
+
+
+def _unlike(first, lines, seed, last):
+    """Version 41: a style's line steps aside when the last beats had it, or one close to it. The dice knew nothing of them: two beats in three played a line
+    again that was used within the last eight (measured on seven styles)."""
+    import random
+    import tuning
+    old = [set(((x or {}).get("groove") or {}).get("kick") or ()) for x in list(last or ())[:8]]
+    if tuning.now() < 41 or not any(old):
+        return first
+    far = {tuple(k): max(len(set(k) & o) / max(1, len(set(k) | o)) * .93 ** j for j, o in enumerate(old) if o) for k in lines}
+    far = {k: v for k, v in far.items() if set(k) not in old} or far          # (the very same line only when there is no other)
+    best = min(far.values())
+    can = [k for k in far if far[k] <= best + .08]                            # (the ones about as far away take turns)
+    return first if first in can else random.Random(f"{seed or 1}:unlike").choice(can)
+
+
+def groove(G, style, seed, simpler=None, st=None, last=()):
+    """The style's own kick line and hat movement in this beat's groove (grooves.py wrote the rest). last: the design of the last beats, newest first."""
     import random
     import grooves as GV
-    st = STYLES.get(style or "")
+    st = at(style) if st is None else st
     if not st:
         return G
     r = random.Random(f"{seed or 1}:style")
     if st.get("kick"):
-        G["kick"] = tuple(r.choice(st["kick"]))
+        G["kick"] = _unlike(tuple(r.choice(st["kick"])), st["kick"], seed, last)
         fixed = style.startswith("jersey")
         # Jersey: the verse keeps the five kicks in its first bar and answers with a thinner second one - room for a voice,
         # and the hook steps up when the whole line lands (23 Dec: its verses measured as loud as its hooks)
         G["kick_verse"] = tuple(x for x in G["kick"] if x not in (20, 27)) if fixed else simpler(r, G["kick"]) if simpler else G["kick"]
         if fixed and G.get("fill") in ("kicks", "hole"):
             G["fill"] = "none"
+    if st.get("stab"):                                                        # (house: the chords are half of the rhythm)
+        G["stab"] = r.choice(st["stab"])
     if st.get("ways"):
         G["way"] = r.choices(list(st["ways"]), list(st["ways"].values()))[0]
         h = list(GV.WAYS[G["way"]])
         if len(h) >= 6 and r.random() < .6:
             h.remove(r.choice([x for x in h if x % 24]))
         G["hats"] = tuple(h)
-        if not st["dna"].get("hat_rolls"):
+        if "dna" in st and not st["dna"].get("hat_rolls"):
             G["rolls"] = []
     return G
 
 
-def low(style) -> float:
+def low(style, genre="") -> float:
     """How much of the sound may sit under 120 Hz when the style has its own answer (0 = the genre's references decide). Five kicks in a bar are low end
     themselves: aimed at trap's 74%, Jersey club ended at 76-85% and one beat drowned (23 Dec)."""
-    return float((STYLES.get(style or "") or {}).get("low") or 0)
+    return float(at(style, genre).get("low") or 0)

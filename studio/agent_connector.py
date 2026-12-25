@@ -20,7 +20,7 @@ from mcp.server.mcpserver import MCPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXE = os.path.join(HERE, "app", "ShaDoOWs Studio.exe")
-PORTS = [int(os.environ["BEATLAB_PORT"])] if os.environ.get("BEATLAB_PORT", "").isdigit() else range(8765, 8800)   # the app takes the next free one
+PORTS = [int(os.environ["BEATLAB_PORT"])] if os.environ.get("BEATLAB_PORT", "").isdigit() else range(8765, 8790)   # the app takes the next free one
 _PORT = {"n": 0}
 _MINE = []           # the requests this agent sent, as the window shows them (stop_job stops only these on its own)
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))       # never through a proxy: it's this PC
@@ -395,7 +395,7 @@ def make_beat(genre: str, moods: list[str] | None = None, instruments: list[str]
               leave_out: list[str] | None = None) -> dict:
     """Makes 1-3 new beats, then call wait_for_beats. Only genre is needed: a genre (trap, r&b ...) or a style (detroit, uk drill, neo soul ... see
     list_choices). Leave out what the user didn't ask for - the team then chooses, which gives the most variety.
-    bpm 60-180; key 'F minor' / 'C#m'; length_seconds 120-300; hooks 0-3 (0 = none, e.g. background for a video); verse_bars 8, 12, 16 or 24;
+    bpm 60-180; key 'F minor' / 'C#m'; length_seconds 120-600 (the beat lands near it; over 300 it has no hooks); hooks 0-3 (0 = none, e.g. background for a video); verse_bars 8, 12, 16 or 24;
     leave_out: drums, hi-hats, 808, bass, melody, pad, arp, chords, intro, outro, bridge, producer tag, piano ...; best_quality: 3 tries, the best kept (3x longer)."""
     c = _choices()
     have = {s["name"]: gn for gn, ss in (c.get("styles") or {}).items() for s in ss}
@@ -411,8 +411,8 @@ def make_beat(genre: str, moods: list[str] | None = None, instruments: list[str]
     k = _oneline(key, 12)
     if k and not re.fullmatch(r"(?i)[A-G](#|b)?\s*(m|min|minor|maj|major)?", k):
         raise BeatLabError("Write the key like 'F minor', 'C#m' or 'A major'.")
-    if length_seconds and not 120 <= int(length_seconds) <= 300:
-        raise BeatLabError("A beat is 120 to 300 seconds long.")
+    if length_seconds and not 120 <= int(length_seconds) <= 600:
+        raise BeatLabError("A beat is 120 to 600 seconds long.")
     if not -1 <= int(hooks) <= 3:
         raise BeatLabError("hooks is 0, 1, 2 or 3 (-1 = the team decides).")
     if verse_bars and int(verse_bars) not in (8, 12, 16, 24):

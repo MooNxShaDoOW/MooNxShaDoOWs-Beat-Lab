@@ -54,6 +54,21 @@ def _separator(out_dir):
     return Separator(output_dir=out_dir, model_file_dir=MODEL_DIR, output_format="WAV", log_level=40)
 
 
+def _load_checked(s, model):
+    """Loads a model only when its files are the tested ones (checked_files.py). One that isn't on the list is never downloaded; a model somebody put here by hand still works."""
+    import checked_files as CF
+    here = os.path.isfile(os.path.join(MODEL_DIR, model))
+    if CF.known(model):
+        s.download_model_files(model)                                     # (only what is missing; nothing is opened yet)
+        CF.model(os.path.join(MODEL_DIR, model))
+        for f in os.listdir(MODEL_DIR):
+            if f.endswith((".yaml", ".yml")) and CF.known(f):
+                CF.model(os.path.join(MODEL_DIR, f))
+    elif not here:
+        raise RuntimeError(f"{model} has no fingerprint in locks/files.json, so it isn't downloaded")
+    s.load_model(model_filename=model)
+
+
 def stems(in_wav, out_dir, model):
     import numpy as np
     import soundfile as sf
@@ -61,7 +76,7 @@ def stems(in_wav, out_dir, model):
     work = tempfile.mkdtemp(prefix="sep_", dir=out_dir)
     try:
         s = _separator(work)
-        s.load_model(model_filename=model)
+        _load_checked(s, model)
         files = [f if os.path.isabs(f) else os.path.join(work, f) for f in s.separate(in_wav)]
         parts = {}
         for f in files:
@@ -95,7 +110,7 @@ def split_all(in_audio, out_dir, model, dvb_model=""):
     work = tempfile.mkdtemp(prefix="sep_", dir=out_dir)
     try:
         s = _separator(work)
-        s.load_model(model_filename=model)
+        _load_checked(s, model)
         files = [f if os.path.isabs(f) else os.path.join(work, f) for f in s.separate(in_audio)]
         out, other = {}, None
         os.makedirs(os.path.join(out_dir, "details"), exist_ok=True)
@@ -135,7 +150,7 @@ def dereverb(in_wav, out_wav, model):
     work = tempfile.mkdtemp(prefix="dvb_", dir=os.path.dirname(os.path.abspath(out_wav)))
     try:
         s = _separator(work)
-        s.load_model(model_filename=model)
+        _load_checked(s, model)
         files = [f if os.path.isabs(f) else os.path.join(work, f) for f in s.separate(in_wav)]
         names = {f: _stem_name(f).replace(" ", "").replace("-", "") for f in files}
         dry = [f for f, n in names.items() if n in ("noreverb", "dry", "noecho")] or \
@@ -153,7 +168,7 @@ def vocal_only(in_wav, out_wav, model):
     work = tempfile.mkdtemp(prefix="voc_", dir=os.path.dirname(os.path.abspath(out_wav)))
     try:
         s = _separator(work)
-        s.load_model(model_filename=model)
+        _load_checked(s, model)
         files = [f if os.path.isabs(f) else os.path.join(work, f) for f in s.separate(in_wav)]
         names = {f: _stem_name(f).replace(" ", "").replace("-", "") for f in files}
         voc = [f for f, n in names.items() if "vocal" in n and "instrument" not in n and not n.startswith("no")]

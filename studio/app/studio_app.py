@@ -29,7 +29,7 @@ if sys.stdout is None or sys.stderr is None:   # started hidden (pythonw, no con
 STUDIO_DIR = os.path.dirname(APP_DIR)
 UI_DIR = os.path.join(APP_DIR, "ui")
 SETTINGS_FILE = os.path.join(APP_DIR, "app_settings.json")
-VERSION = "1.5"
+VERSION = "1.6"
 REPO = "MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab"
 UPDATE_FILE = os.path.join(APP_DIR, "update.json")
 sys.path.insert(0, STUDIO_DIR)
@@ -429,7 +429,7 @@ def parse_result(text: str) -> dict:
     ok = t.startswith("SUCCESS") or any(x.get("file") for x in takes)
     # 21 Dec: the studio's warnings ("WARNING (tell the user): ...") never reached the card - now they're shown above it
     warn = [re.sub(r"^WARNING(?: \(tell the user\))?:\s*", "", ln.strip()) for ln in t.splitlines() if ln.strip().startswith("WARNING")]
-    out = {"ok": ok, "error": t.startswith("ERROR"), "takes": [x for x in takes if x], "text": t, "warn": warn}
+    out = {"ok": ok, "error": not ok and bool(re.search(r"(?m)^ERROR", t)), "takes": [x for x in takes if x], "text": t, "warn": warn}
     m = re.search(r"(?m)^export_folder: (.+)$", t)                            # Pro export: its own small card
     if ok and m:
         num = lambda k: int((re.search(rf"(?m)^{k}: (\d+)", t) or [0, 0])[1])
@@ -1034,6 +1034,8 @@ def _inst_catalog(gi, offered) -> dict:
 
 def _open_path(p: str) -> bool:
     """Opens a report / the beats folder with its Windows app. Only paths inside the studio's own folders."""
+    if not str(p or "").strip():   # 25 Dec: a blank path became the folder the app runs from, and Explorer opened it
+        return False
     P = _paths()
     p = os.path.abspath(p)
     allowed = [os.path.abspath(P.BEATS_DIR), os.path.abspath(P.LOG_DIR), os.path.abspath(STUDIO_DIR)]

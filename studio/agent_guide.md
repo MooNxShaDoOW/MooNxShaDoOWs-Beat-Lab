@@ -15,6 +15,7 @@ Beat Lab composes a beat note by note, plays it on recorded instruments, masters
 |---|---|
 | "a sad trap beat to sing on" | `make_beat("trap", moods=["sad"])`, then `adjust_beat(["space for vocals"])` if the Singer scores under 7 |
 | "background music for my video, 2 minutes" | `make_beat("lo-fi", moods=["chill"], hooks=0, length_seconds=120, leave_out=["producer tag"])` |
+| "an hour of studying, something long in the background" | `make_beat("lo-fi", length_seconds=600)` - 10 minutes is the longest; over 300 seconds a beat plays without hooks |
 | "something like Detroit / UK drill / neo soul" | `make_beat("detroit")` - a style works like a genre |
 | "short verses, get to the hook fast" | `make_beat("trap", verse_bars=8, hook_early=True)` |
 | "no drums, I'll add mine" | `make_beat("boom bap", leave_out=["drums"])`, or `export_beat(what=["stems", "midi"])` of a finished one |

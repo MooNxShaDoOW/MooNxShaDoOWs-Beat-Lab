@@ -32,8 +32,10 @@ if not exist runtime mkdir runtime
 rem tar -m: Windows' tar can fail on restoring file dates although the files are fine - so success is judged
 rem by uv.exe being there, not by tar's exit code
 if not exist "runtime\uv.exe" (
-  "%SystemRoot%\System32\curl.exe" -L --fail --retry 3 --silent --show-error -o "runtime\uv.zip" "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
+  "%SystemRoot%\System32\curl.exe" -L --fail --retry 3 --silent --show-error -o "runtime\uv.zip" "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip"
   if errorlevel 1 goto net
+  "%SystemRoot%\System32\certutil.exe" -hashfile "runtime\uv.zip" SHA256 | "%SystemRoot%\System32\findstr.exe" /i /c:"4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f" >nul
+  if errorlevel 1 goto wrongfile
   "%SystemRoot%\System32\tar.exe" -m -xf "runtime\uv.zip" -C runtime
   if not exist "runtime\uv.exe" goto net
   del "runtime\uv.zip"
@@ -70,6 +72,13 @@ exit /b 0
 echo.
 echo This Windows is missing curl and tar - they come with Windows 10 version 1803 or newer and Windows 11.
 echo Update Windows (Settings, Windows Update), then double-click Setup again.
+pause
+exit /b 1
+:wrongfile
+del "runtime\uv.zip" >nul 2>nul
+echo.
+echo The downloaded setup tool is not the expected file (its SHA-256 fingerprint is different), so nothing of it was used.
+echo Usually the download was damaged: double-click Setup.bat again. If it keeps happening, please report it on GitHub.
 pause
 exit /b 1
 :net

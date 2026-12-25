@@ -44,6 +44,36 @@ class Styles(unittest.TestCase):
                         ("jazzy lofi beat", "jazzhop"), ("jazzy hip hop beat", "jazz rap"), ("nola bounce", "new orleans bounce"), ("synthwave beat", "synth-pop"), ("a bouncy trap beat", ""), ("a dark drill beat", ""), ("a beat like https://youtu.be/detroit1234", ""), ("a jerky rhythm", ""), ("make a trap beat", "")):
             self.assertEqual(ST.find(t), want, t)
 
+    def test_house(self):
+        """25 Dec: house. The foot plays every beat (verses too), the open hat sits between, the bass plays around the kick, a remix word doesn't reach it."""
+        for t, want in (("chicago house beat", "house"), ("make a house beat", "house"), ("deep house", "deep house"), ("tech-house beat", "tech house"), ("afro house", "afro house"), ("chicago drill", "chicago drill")):
+            self.assertEqual(ST.find(t), want)
+        import house as H
+        for st in H.STYLES:
+            for i in range(4):
+                S = beat("pop", i * 7 + 1, style=st)
+                s16, off, all_, full, bars = S.bar_s / 16, 0, 0, 0, 0
+                self.assertFalse(any("half-time" in m or "flip" in m for m in S.moves))
+                for name, b0, nb in S.sections:
+                    if name.startswith(("hook", "verse")):
+                        for b in range(b0 + (1 if name.startswith("hook") else 0), b0 + nb - 1):
+                            k = {round((d[0] / S.bar_s - b) * 16) for d in S.drums if d[1] == "kick" and b - .02 <= d[0] / S.bar_s < b + .98}
+                            whole = {0, 4, 8, 12} <= k
+                            bars, full = bars + 1, full + whole
+                            if name.startswith("hook"):
+                                self.assertTrue(whole, (st, i, name, b, k))
+                        if name.startswith("hook"):
+                            o = {round((d[0] / S.bar_s - b0 - 1) * 16) for d in S.drums if d[1] == "ohat" and b0 + .98 <= d[0] / S.bar_s < b0 + 1.98}
+                            self.assertEqual(o, {2, 6, 10, 14}, (st, i, name))
+                self.assertGreater(full / bars, .85, (st, i))                 # (a verse may drop its kick for a bar at a turn: that is house too)
+                for n in S.notes["bass"]:
+                    all_ += 1
+                    off += round(n[0] / s16) % 4 != 0
+                self.assertGreater(off / all_, .6, (st, i))
+                self.assertTrue(118 <= S.bpm <= 130)
+                a, b = beat("pop", i * 7 + 1, style=st), S
+                self.assertEqual(sorted(a.drums), sorted(b.drums))
+
     def test_a_style_plays_its_own_way(self):
         for i in range(5):
             S = beat("trap", i, style="jersey club")
@@ -132,6 +162,9 @@ class Drums(unittest.TestCase):
                 hist.insert(0, row(S))
                 sn[S.design["snares"]["name"]] += 1
                 hats.add(str(S.design["groove"].get("drill") or S.design["groove"]["hats"]))
+                if g == "rage":                                               # plain eighths in most of them, as on the records: the rolls, accents and open hats differ
+                    b = next(b0 for n, b0, _ in S.sections if n == "hook1")
+                    hats.add(str([(round((t / S.bar_s - b) * 48), p, round(v, 1)) for t, p, v in S.drums if p in ("hat", "ohat") and b - .01 <= t / S.bar_s < b + 3.99]))
                 main = S.dna.get("snare") or {"bar1": [12, 36], "bar2": [12, 36]}
                 b = next(b0 for n, b0, _ in S.sections if n == "hook1") + 4
                 at = {round((t / S.bar_s - b) * 48) for t, p, _ in S.drums if p in ("snare", "clap") and b - .01 <= t / S.bar_s < b + .99}
@@ -155,6 +188,72 @@ class Drums(unittest.TestCase):
 
     def test_strict_drums_are_plain(self):
         self.assertEqual(G.snares("trap", 4, [[24], [24]], {"drums": "strict"})["adds"], {})
+
+
+
+class TwoStylesOfTheirOwn(unittest.TestCase):
+    """Version 43: jazzhop stands on boom bap drums and plays phrases, modern west coast is a short riff over a plain hat."""
+    @classmethod
+    def setUpClass(cls):
+        cls.made = {}
+        for g, st in (("lo-fi", "jazzhop"), ("hip hop", "modern west coast")):
+            rec = cls.made[st] = []
+            for i in range(14):
+                rec.insert(0, beat(g, i * 31 + 2, [row(x) for x in rec[:6]], style=st, variety=43))
+
+    def test_more_kicks_than_lofi(self):
+        for S in self.made["jazzhop"]:
+            self.assertTrue(6 <= len(S.design["groove"]["kick"]) <= 9, S.design["groove"]["kick"])
+        C.TUNE_.use(42)
+        self.addCleanup(C.TUNE_.use)
+        self.assertEqual(G.size("lo-fi", "jazzhop"), G.LINE["lo-fi"])
+
+    def test_the_west_coast_hat_is_plain(self):
+        for S in self.made["modern west coast"]:
+            self.assertTrue(len(S.design["groove"]["hats"]) <= 6 and all(x % 6 == 0 for x in S.design["groove"]["hats"]), S.design["groove"]["hats"])
+
+    def test_the_melody_sits_where_its_player_sings(self):
+        import instrument_book as IB
+        for st, made in self.made.items():
+            for S in made:
+                e, up = IB.entry(S.inst["lead"]), S.design["oct"].get("lead", 0)
+                ns = [n[1] + up for n in S.notes["lead"]]
+                if e and ns:
+                    at = (float(np.median(ns)) - e["lo"]) / (e["hi"] - e["lo"])
+                    self.assertTrue((.25 if st == "jazzhop" else .05) <= at <= .92, (st, S.inst["lead"], at))
+
+    def test_a_passing_bass_note_stays_short(self):
+        for S in self.made["modern west coast"]:
+            for t, m, d, *_ in S.notes["bass"]:
+                b = min(int((t + .03) / S.bar_s), S.n_bars - 1)
+                if d > .35 * 60 / S.felt:
+                    self.assertIn(m % 12, C.chord_notes(S.chords[b][1], S.tonic, S.chords[b][0], 7)[0])
+
+    def test_the_lead_changes(self):
+        for st, made in self.made.items():
+            who = [S.inst["lead"] for S in made]
+            self.assertGreaterEqual(len(set(who)), 4, (st, who))
+
+
+class Beds43(unittest.TestCase):
+    """Version 43: no leftover pad in every second beat of a style."""
+
+    def beds(self, g, st, v):
+        rec, out = [], []
+        for i in range(16):
+            S = beat(g, i * 31 + 2, [row(x) for x in rec[:6]], style=st, variety=v)
+            rec.insert(0, S)
+            out.append(S.inst.get("pad"))
+        return out
+
+    def test_the_pipe_organ_is_a_guest(self):
+        self.assertLessEqual(self.beds("drill", "uk drill", 43).count("pipe_organ"), 3)
+        self.assertGreaterEqual(self.beds("drill", "uk drill", 42).count("pipe_organ"), 5)
+
+    def test_jazz_rap_has_more_than_strings(self):
+        b = self.beds("boom bap", "jazz rap", 43)
+        self.assertGreaterEqual(b.count("organ_soft"), 3, b)
+        self.assertGreaterEqual(b.count("strings"), 3, b)
 
 
 if __name__ == "__main__":

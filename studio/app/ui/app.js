@@ -69,9 +69,9 @@ async function run(text, from = "create") {
   text = String(text || "").trim();
   if (!text) { toast("Pick what to make first"); return false; }
   if (/<link>|<genre>|<instruments>|<change>/.test(text)) { toast("Paste the YouTube link first"); return false; }
-  origin = from === "mod" ? "create" : from;   // a change from the chooser / library: shown and queued like a new request
   const r = await api("/api/run", {text, queue: from === "create" || from === "mod"});
   if (!r.ok) { toast(r.why === "busy" ? "The studio is busy - try again when it's done" : (r.why || "Couldn't start")); return false; }
+  origin = from === "mod" ? "create" : from;   // a change from the chooser / library: shown and queued like a new request (refused = the running job keeps its place)
   if (r.waiting) toast("Got it - it starts by itself as soon as the engine is ready");
   else if (r.queued) toast(`Queued #${r.queued} - it starts right after the current job`);
   else if (from === "create" || from === "mod") { $("#results").innerHTML = ""; $("#next").classList.add("hidden"); }
@@ -123,7 +123,7 @@ function render(s) {
   const q = s.queue || [];
   $("#queue").classList.toggle("hidden", !q.length);
   $("#q-list").innerHTML = q.map((t, i) => `<li><span>${esc(t)}</span><button data-qi="${i}" title="Remove from the queue">×</button></li>`).join("");
-  $$("#q-list [data-qi]").forEach(b => b.onclick = async () => { await api("/api/queue", {remove: +b.dataset.qi}); poll(); });
+  $$("#q-list [data-qi]").forEach(b => b.onclick = async () => { await api("/api/queue", {remove_text: q[+b.dataset.qi]}); poll(); });   // by its words: the line may have moved on
   // the newest FINISHED job - also when a queued request already started right after it
   const fin = (s.last && s.last.n > shownN && s.last.card) ? s.last
             : (!s.running && s.card && s.n > shownN ? {n: s.n, card: s.card, removed: s.removed} : null);
@@ -131,9 +131,9 @@ function render(s) {
     shownN = fin.n;
     if (origin === "health") $("#health-out").textContent = fin.card.text;
     else { renderResult(fin.card); suggestNext(fin.card); }
-    const rm = fin.removed || [], stoppedJob = /^STOPPED/.test((fin.card && fin.card.text) || "") || rm.length;
+    const rm = fin.removed || [], stoppedJob = /^STOPPED/m.test((fin.card && fin.card.text) || "") || rm.length;
     if (wasRunning && stoppedJob) toast(rm.length ? `Stopped - the unfinished beat was deleted${rm.length > 1 ? ` (${rm.length})` : ""}` : "Stopped");
-    else if (wasRunning) { done(fin.card); if (s.running) toast(`Done - now making: ${s.text}`); }
+    else if (wasRunning) { done(fin.card); if (s.running && !fin.card.error) toast(`Done - now making: ${s.text}`); }
     loadBeats();
   }
   wasRunning = !!s.running;
@@ -154,8 +154,8 @@ function chime() {
   } catch (e) {}
 }
 function done(card) {
-  const tk = (card.takes || [])[0], msg = card.export ? t("Export is ready") : tk ? `${fileName(tk.file) || "Done"} · Head of Quality ${tk.hoq ?? "-"}/10` : "Done";
-  if (SET.chime !== "off") chime();
+  const tk = (card.takes || [])[0], msg = card.error ? t("Couldn't do that") : card.export ? t("Export is ready") : tk ? `${fileName(tk.file) || "Done"} · Head of Quality ${tk.hoq ?? "-"}/10` : "Done";
+  if (SET.chime !== "off" && !card.error) chime();
   if (SET.notify !== "off" && document.hidden && "Notification" in window) {
     const go = () => new Notification("MooNxShaDoOW's Beat Lab", {body: msg, icon: "/ui/icon.png", silent: true});
     if (Notification.permission === "granted") go(); else if (Notification.permission !== "denied") Notification.requestPermission().then(p => p === "granted" && go());
@@ -279,7 +279,7 @@ async function readReport(name) {
   $("#modal-body").innerHTML = `<h2>${esc(name)}</h2><pre class="mono" style="margin-top:12px;max-height:70vh">${esc(r.text || "No report found for this file.")}</pre>`;
 }
 $("#modal-x").onclick = () => { if (!$("#modal").classList.contains("locked")) $("#modal").classList.add("hidden"); };
-$("#modal").onclick = e => { if (e.target.id === "modal") $("#modal").classList.add("hidden"); };
+$("#modal").onclick = e => { if (e.target.id === "modal" && !$("#modal").classList.contains("locked")) $("#modal").classList.add("hidden"); };
 
 // ---------------------------------------------------------------- waveforms (computed once on the PC, cached)
 const PEAKS = {};
@@ -417,7 +417,7 @@ function runMod(label, q, b) {
 }
 function whichBeat(label, q, lastName, onSent) {
   const last = BEATS.find(b => b.name === lastName);
-  if (!last || BEATS.length < 2) return run(q, "next").then(ok => { if (ok !== false && onSent) onSent(); return ok; });   // nothing to choose from: the last beat
+  if (!last || BEATS.length < 2) return run(q, "mod").then(ok => { if (ok !== false && onSent) onSent(); return ok; });   // nothing to choose from: the last beat
   const go = b => { runMod(label, q, b); if (onSent) onSent(); };   // picked = sent (the Create page then starts fresh); closed = nothing lost
   $("#modal-body").innerHTML = `<h2>${esc(t(label))}</h2><p class="sub">${t("Which beat?")}</p>
     <button class="pick-last" id="pk-last">${IC.play}<span><b>${t("Your last beat")}</b><small>${esc(niceName(last, last.name))} · ${esc(when(last))}</small></span></button>
@@ -525,7 +525,7 @@ function when(b) {
 }
 function drawRatings() {
   const un = BEATS.filter(b => b.mine == null && b.report).slice(0, 20);
-  const el = $("#unrated"); el.innerHTML = un.map(row).join("") || `<div class="empty glass">${t("Everything is rated. Nice.")}</div>`; wire(el);
+  const el = $("#unrated"); el.innerHTML = un.map(row).join("") || `<div class="empty glass">${t(BEATS.length ? "Everything is rated. Nice." : "No beats shown")}</div>`; wire(el);
   const rated = BEATS.filter(b => b.mine != null), pct = BEATS.length ? Math.round(rated.length / BEATS.length * 100) : 0;
   $("#cal-box").innerHTML = `<div class="cal"><div class="cal-ring" style="--v:${pct}"><b>${rated.length}</b><small>${t("rated")}</small></div>
     <div><b>${t("{0} of the {1} beats", rated.length, BEATS.length)}</b> ${t("here carry your score.")}<div class="sub">${t("Rate as you listen - the team's weights update with every score. It gets steady at about 30.")}</div></div></div>`;
@@ -664,7 +664,7 @@ $("#run-selftest").onclick = () => run("self test", "health");
 const ACCENTS = {violet: ["#8b5cf6", "#22d3ee"], sunset: ["#f97316", "#ec4899"], lime: ["#84cc16", "#22d3ee"], ice: ["#60a5fa", "#a78bfa"], gold: ["#f59e0b", "#fde68a"]};
 async function setSetting(d) {
   const r = await api("/api/settings", d);
-  if (r.ok === false) { toast(t(r.why && /folder/.test(r.why) ? "That folder couldn't be used" : "Couldn't start")); applySettings(); return false; }
+  if (r.ok === false) { toast(t(!r.why ? "Couldn't save" : /folder/.test(r.why) ? "That folder couldn't be used" : r.why)); applySettings(); return false; }
   SET = r.settings || {...SET, ...d}; applySettings(); toast(t("Saved")); return true;
 }
 function seg(id, opts, key) {
@@ -836,7 +836,7 @@ const host = m => { try { HOST && HOST.postMessage(m); } catch (e) {} };
 let lastBusy = null, lastProg = "";
 function titleJob(s) {
   const run = !!s.running;
-  if (run !== lastBusy) { host("busy:" + (run ? 1 : 0)); if (lastBusy && !run && !/^STOPPED/.test((s.card && s.card.text) || "")) host("done"); lastBusy = run; }
+  if (run !== lastBusy) { host("busy:" + (run ? 1 : 0)); if (lastBusy && !run && !/^STOPPED/m.test((s.card && s.card.text) || "")) host("done"); lastBusy = run; }
   const chip = $("#tb-job"); if (!chip) return;
   chip.classList.toggle("hidden", !run);
   let prog = "off";

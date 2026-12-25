@@ -146,7 +146,7 @@ def _bass_back(inputs, mix_, mix_wav: str, work_dir: str, want: float) -> None:
     db, new = 0.0, os.path.join(work_dir, "bass_back.wav")
     for _ in range(3):
         step = 10 * np.log10((want / (1 - want)) / max(1e-3, now / max(1e-3, 1 - now)))
-        nxt = max(-3.0, min(3.0, db + step))
+        nxt = max(-float(_ADAPT.get("bass_room") or 3.0), min(3.0, db + step))
         if abs(nxt - db) < 0.2:
             break
         db = nxt
@@ -155,8 +155,24 @@ def _bass_back(inputs, mix_, mix_wav: str, work_dir: str, want: float) -> None:
         now = share()
         if abs(now - want) < 0.02:
             break
-    _STAGE["bass_back"] = {"before": round(first, 3), "after": round(now, 3), "want": round(want, 3), "db": round(db, 1)}
-    _FIXES_PRE.append(f"the bass's low end {db:+.1f} dB: the mix had moved it from the record it aims at ({first * 100:.0f}% -> {now * 100:.0f}%, aim {want * 100:.0f}%)")
+    kick_db = 0.0
+    if _ADAPT.get("bass_room", 3.0) > 3.0 and now - want > 0.04:              # variety 34: still heavy - then it was the kick's deep end all along (four on the floor)
+        d, sr = sf.read(inputs[0], dtype="float32", always_2d=True)
+        deep = sosfiltfilt(butter(2, 110.0, "lp", fs=sr, output="sos"), d, axis=0).astype("float32")
+        nd, nb_ = os.path.join(work_dir, "kick_back.wav"), new if db else inputs[1]
+        for _ in range(3):
+            step = 10 * np.log10((want / (1 - want)) / max(1e-3, now / max(1e-3, 1 - now)))
+            nxt = max(-6.0, min(0.0, kick_db + step))
+            if abs(nxt - kick_db) < 0.2:
+                break
+            kick_db = nxt
+            sf.write(nd, d + deep * (10 ** (kick_db / 20) - 1), sr, subtype="FLOAT")
+            mix_([nd, nb_, inputs[2]])
+            now = share()
+            if abs(now - want) < 0.03:
+                break
+    _STAGE["bass_back"] = {"before": round(first, 3), "after": round(now, 3), "want": round(want, 3), "db": round(db, 1), **({"kick_db": round(kick_db, 1)} if kick_db else {})}
+    _FIXES_PRE.append(f"the bass's low end {db:+.1f} dB{f', the kick' + chr(39) + 's {kick_db:+.1f} dB' if kick_db else ''}: the mix had moved it from the record it aims at ({first * 100:.0f}% -> {now * 100:.0f}%, aim {want * 100:.0f}%)")
 
 
 def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_dir: str, bus_gain: str = "") -> None:
@@ -164,11 +180,14 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
     Measure it: loudness, clicks/pops, phase. Pass 2: exact gain to the target loudness + only the repairs
     that are needed (de-click, phase-safe width) + limiter -> one MP3 encode."""
     _stop_point()
+    if _ADAPT.get("composed") and _ADAPT.get("even_db"):                      # the same gain on every lane, in the filters' own floating point: nothing clips
+        fc = re.sub(r"\[(\d):a\]", rf"[\1:a]volume={float(_ADAPT['even_db']):.2f}dB,", fc)
     m = re.search(r"loudnorm=I=(-?[\d.]+)", fc)
     target = float(_mix_profile().get("lufs", -11.0))   # per genre: dance -10, hip hop -11, jazz/acoustic -14 (dynamics matter)
     fc_mix = re.sub(r",loudnorm=[^\[]*?\[out\]", "," + (bus_gain + "," if bus_gain else "") + _master_bands()
                     + ("anull[out]" if _ADAPT.get("composed") and _ADAPT.get("punchy_master") else "alimiter=limit=0.97:level=false[out]"), fc)
     mix_wav = os.path.join(work_dir, "mix_pass1.wav")
+    base_ = fc_mix
     def mix_(files):
         cmd = [FFMPEG, "-y", "-v", "error"]
         for p in files:
@@ -176,6 +195,19 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
         subprocess.run(cmd + ["-filter_complex", fc_mix, "-map", "[out]", "-c:a", "pcm_f32le", mix_wav], check=True, capture_output=True)
     mix_(inputs)
     _stop_point()
+    if _ADAPT.get("composed") and _ADAPT.get("wide_aim") and len(inputs) == 3:
+        want_, db_, was_ = float(_ADAPT["wide_aim"]), 0.0, 0.0                # version 46: the instruments step forward, out of the drums' shadow (a pop record's
+        for _ in range(3):                                                  # drums stick out less than ours did, and they are what stands in the middle)
+            now_ = float(_tc.mix_profile(mix_wav, FFMPEG).get("width") or 0)
+            was_ = was_ or now_
+            if now_ <= 0 or now_ >= want_ - 0.02 or db_ >= float(_ADAPT.get("forward") or 3.0) - 0.05:
+                break
+            db_ = min(float(_ADAPT.get("forward") or 3.0), db_ + max(0.5, 24 * float(np.log10(want_ / now_))))
+            fc_mix = re.sub(r"(weights=[\d.]+ [\d.]+ )([\d.]+)", lambda q_: q_[1] + f"{float(q_[2]) * 10 ** (db_ / 20):.3f}", base_, count=1)
+            mix_(inputs)
+        if db_:
+            _STAGE["forward"] = {"db": round(db_, 1), "width_was": round(was_, 3)}
+            _FIXES_PRE.append(f"the instruments {db_:+.1f} dB: the drums stood in front of them, and the beat came out narrower than its record")
     if _ADAPT.get("composed") and _ADAPT.get("bass_aim") and len(inputs) == 3:
         try:
             _bass_back(inputs, mix_, mix_wav, work_dir, float(_ADAPT["bass_aim"]))
@@ -689,6 +721,23 @@ def _saturate_808(bass_w: str) -> None:
     os.replace(tmp, bass_w)
 
 
+# Version 43: how high the bass may sound in the master, Hz. The chains cut every bass at 210-280 Hz: right for the sub under an 808, but it took the strings,
+# the growl and the fingers from every other bass, and from the 808 the harmonics blended in above for phones.
+BASS_TOP = {"808": 1000}
+BASS_TOP_REST = 3500
+
+
+def _bass_top(S) -> int:
+    """This beat's bass top, or 0: a beat of version 42 or older keeps the master it was made with."""
+    if ((getattr(S, "replay", None) or {}).get("variety") or 1) < 43:
+        return 0
+    return BASS_TOP.get(S.inst.get("bass"), BASS_TOP_REST)
+
+
+def _open_bass(fc: str, top: int) -> str:
+    return re.sub(r"(\[1:a\][^;]*?lowpass=f=)\d+", rf"\g<1>{int(top)}", fc, count=1) if top else fc
+
+
 def _fx_pick(seed) -> set:
     """Which DJ touches this beat gets (23 Dec: every beat had all of them, the same way): none to two."""
     r_ = random.Random(f"{seed or 1}:touches")
@@ -1083,7 +1132,8 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
                         _STAGE["sample_808_skipped"] = r8["skipped"]
                 except Exception as e:
                     _warn(f"signature 808 skipped ({str(e)[-80:]})")
-            if is_hiphop and not _ADAPT.get("clean_fx"):
+            top_ = int(_ADAPT.get("bass_top") or 0)
+            if is_hiphop and not _ADAPT.get("clean_fx") and top_ in (0, BASS_TOP["808"]):   # (any other bass has harmonics of its own, and now they are heard)
                 try:
                     _saturate_808(bass_w)
                     _STAGE["sat_808"] = True
@@ -1177,7 +1227,7 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
             is_oriental = bool(re.search(r"(?i)\b(oud|qanun|ney|darbuka|riqq|buzuq|mirwas|arabic|khaleeji|oriental|tarab|maqam)\b", tags_blob))
             is_trap = bool(re.search(r"(?i)\b(slavic|balalaika|domra|bayan|accordion|trap|drill|hip\s*hop|rap|808|g-funk|reese)\b", tags_blob))
             fc = ORIENTAL_TRAP_FC if (is_oriental and is_trap) else ORIENTAL_FC if is_oriental else TRAP_FC if is_trap else DEFAULT_FC
-            fc = _punch(fc)
+            fc = _punch(_open_bass(fc, top_))
             if _rp is not None and bpm and not _ADAPT.get("composed") and not _ADAPT.get("no_tag"):
                 try:   # MooNxShaDoOW's producer tag: ends where the beat drops in (the drums get 6+ dB louder on a bar line)
                     tg_, tgn_ = _rp.load_tag(os.path.join(STUDIO_DIR, "samples"))

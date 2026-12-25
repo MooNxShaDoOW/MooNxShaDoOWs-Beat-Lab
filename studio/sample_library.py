@@ -96,7 +96,11 @@ class Library:
         with _BUILD_LOCK:
             try:
                 import studio_synth
-                return studio_synth.build(self.built)
+                made = studio_synth.build(self.built)
+                if made:
+                    import instruments
+                    instruments.look_again()
+                return made
             except Exception:
                 return 0
 

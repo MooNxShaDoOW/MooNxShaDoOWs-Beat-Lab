@@ -90,11 +90,16 @@ FOR = {
     "new jack swing": (("punch", "knock", "clean"), ("crack", "fat", "bright"), ("wide", "crowd", "tight")),
     "synth-pop":    (("punch", "clean", "tight"), ("fat", "bright", "noise"), ("wide", "crowd")),
     "dance pop":    (("clean", "punch", "tight"), ("bright", "crack"), ("wide", "tight", "crowd")),
+    "house":        (("punch", "clean", "knock"), ("crack", "bright", "tight"), ("wide", "crowd", "eight")),
+    "deep house":   (("round", "deep", "thump"), ("soft", "dry", "tight"), ("snap", "eight", "dusty")),
+    "tech house":   (("punch", "clip", "tight"), ("tight", "crack"), ("tight", "snap", "wide")),
+    "afro house":   (("deep", "round", "punch"), ("dry", "tight", "soft"), ("snap", "tight", "eight")),
 }
 #  the open hat: how long it rings (s) and how bright it is (Hz) - always soft on top
 OPEN = {"trap": ((.07, .20), (5200, 8500)), "drill": ((.06, .16), (4800, 7500)), "phonk": ((.12, .30), (4500, 7500)), "rage": ((.08, .20), (5500, 9000)), "plugg": ((.06, .18), (5000, 8000)),
         "g-funk": ((.12, .28), (4800, 7500)), "boom bap": ((.14, .34), (4000, 6500)), "lo-fi": ((.12, .30), (3200, 5200)), "hip hop": ((.12, .30), (4300, 7000)), "r&b": ((.10, .24), (4200, 6800)),
-        "pop": ((.10, .26), (5500, 9000)), "jersey club": ((.08, .18), (5200, 8000)), "detroit": ((.05, .12), (4500, 7000)), "memphis rap": ((.14, .30), (3600, 5800)), "jerk": ((.05, .14), (5000, 8000))}
+        "pop": ((.10, .26), (5500, 9000)), "jersey club": ((.08, .18), (5200, 8000)), "detroit": ((.05, .12), (4500, 7000)), "memphis rap": ((.14, .30), (3600, 5800)), "jerk": ((.05, .14), (5000, 8000)),
+        "house": ((.10, .20), (5000, 8000)), "deep house": ((.07, .14), (4200, 6500)), "tech house": ((.07, .15), (5000, 8000)), "afro house": ((.06, .13), (4200, 6800))}
 SPREAD = {"drop": .3, "fall": .3, "len": .25, "h2": .4, "drive": .35, "ck": .4, "top": .25, "rec": .2, "tone": .12, "body": .25, "wire": .25, "gap": .25}
 
 
@@ -102,6 +107,9 @@ def design(genre, seed, tonic=0, last=(), style="") -> dict:
     """This beat's kick, snare and clap. last: the 'drumkit' of the genre's last beats."""
     r = random.Random(f"{seed or 1}:drum-maker")
     pools = FOR.get(style) or FOR.get(genre) or FOR["hip hop"]
+    import tuning
+    if genre == "g-funk" and not style and tuning.now() >= 40:                # 25 Dec, 90s West Coast: a low thump with a snap on top, a fat snare under a clap (two producers' breakdowns)
+        pools = (("punch", "thump", "deep", "knock"), ("fat", "crack"), ("crowd", "eight", "wide"))
     out = {}
     for part, kinds, pool in (("kick", KICK, pools[0]), ("snare", SNARE, pools[1]), ("clap", CLAP, pools[2])):
         used = [((x or {}).get(part) or {}).get("name") for x in list(last)[: max(1, len(pool) - 1)]]
@@ -117,9 +125,9 @@ def design(genre, seed, tonic=0, last=(), style="") -> dict:
         d["rec"] = min(.85, d["rec"])
         d["name"], d["seed"] = name, r.randint(1, 10 ** 6)
         out[part] = d
-    if style:                                                                 # a line of many kicks needs a short one: a half-second boom five times a bar was mud (23 Dec)
+    if True:                                                                  # a line of many kicks needs a short one: a half-second boom five times a bar was mud (23 Dec)
         import styles
-        out["kick"]["len"] = min(out["kick"]["len"], (styles.STYLES.get(style) or {}).get("kick_len") or 9)
+        out["kick"]["len"] = min(out["kick"]["len"], styles.at(style, genre).get("kick_len") or 9)
     ln, lp = OPEN.get(style) or OPEN.get(genre) or OPEN["hip hop"]
     out["ohat"] = {"len": round(r.uniform(*ln), 3), "lp": round(r.uniform(*lp)), "pitch": round(r.uniform(-3, 2), 2), "att": round(r.uniform(.5, 3), 2)}
     return out

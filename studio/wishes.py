@@ -21,7 +21,7 @@ FAMILY = {"piano": ("piano", "grand_piano", "upright_piano", "dark_keys", "fm_pi
 NO = r"(?:without|with no|with zero|no|minus|remove|leave out|skip)"
 LINK = r"(\s*(?:,|and|or|nor|&|\+)\s*(?:no\s+|without\s+|any\s+|a\s+|an\s+|the\s+)*)"
 NUM = {"one": 1, "a": 1, "single": 1, "two": 2, "three": 3, "four": 4, "half": 0.5}
-MIN_LEN, MAX_LEN = 120.0, 300.0
+MIN_LEN, MAX_LEN = 120.0, 600.0
 ROLES = ("chords", "lead", "counter", "pad", "double", "arp")
 
 
@@ -115,7 +115,7 @@ def read(text, words=None) -> dict:
         if ln and 1 <= ln <= 7200:
             use = max(MIN_LEN, min(MAX_LEN, ln))
             pf["rules"]["length"] = use
-            said.append(f"{int(use) // 60}:{int(use) % 60:02d} long" + ("" if use == ln else f" (you asked for {int(ln) // 60}:{int(ln) % 60:02d}; beats go from 2:00 to 5:00)"))
+            said.append(f"{int(use) // 60}:{int(use) % 60:02d} long" + ("" if use == ln else f" (you asked for {int(ln) // 60}:{int(ln) % 60:02d}; beats go from 2:00 to 10:00)"))
             t = t[:m.start()] + " " + t[m.end():]
     if not said:
         return {"prefs": {}, "text": str(text or ""), "said": []}

@@ -68,5 +68,37 @@ class OneOff(unittest.TestCase):
         self.assertIsNone(S.design.get("enters"))
 
 
+
+class NoFizz(unittest.TestCase):
+    def test_a_made_clap_is_no_brighter_than_a_real_one(self):
+        import numpy as np
+        import oneoff as O
+        r = np.random.default_rng(1)
+        t = np.arange(8000) / 44100
+        real = O._filt(r.standard_normal(8000), 900, 3000, 1) * np.exp(-t / .03)
+        x = O._filt(r.standard_normal(8000), 1000, 9000, 1) * np.exp(-t / .06)
+        y = O.tame(x, real)
+        self.assertLessEqual(O._air(y), 1.1 * O._air(real))
+        self.assertGreater(O._loud(y), .3 * O._loud(x))
+        self.assertTrue(np.allclose(O.tame(real, real), real, atol=1e-6))
+
+
+class BothEars(unittest.TestCase):
+    """25 Dec (MooNxShaDoOW: "make sure sound support headsets so no left channel only sound")."""
+    def test_a_note_that_leans(self):
+        import numpy as np
+        import composer as C
+        t = np.arange(66150) / 44100
+        w = np.sin(2 * np.pi * 440 * t) * np.exp(-2 * t)
+        for a, b in ((1, .1), (.1, 1), (1, 0.4), (1, 0), (0, 1), (1, .01)):
+            x = np.stack([a * w, b * w], 1).astype(np.float32)
+            y = C.both_ears(x, 3.0)
+            e, f = (x ** 2).sum(0), (y ** 2).sum(0)
+            self.assertLessEqual(abs(10 * np.log10(f[0] / f[1])), 3.1)
+            self.assertAlmostEqual(10 * np.log10(f.sum() / e.sum()), 0, delta=.7)    # about as loud as it was
+        x = np.stack([w, .9 * w], 1).astype(np.float32)
+        self.assertIs(C.both_ears(x, 3.0), x)                                 # nothing to do: not touched
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -32,7 +32,7 @@ class TaskbarList { }
 
 class StudioWindow : Form
 {
-    static int Port = 8765;   // 19 Dec: another program on 8765? the studio takes the next free port (8766-8799)
+    static int Port = 8765;   // 19 Dec: another program on 8765? the studio takes the next free port (8766-8789)
     static string Url = "http://127.0.0.1:" + Port + "/";
 
     static bool PortFree(int p)
@@ -260,7 +260,7 @@ class StudioWindow : Form
         if (Up()) return;                                   // the studio is already running (on 8765)
         if (!PortFree(Port))                               // something else holds 8765: use the next free port
         {
-            for (int p = 8766; p < 8800; p++)
+            for (int p = 8766; p < 8790; p++)          // (8790 and up belong to other programs)
             {
                 Port = p; Url = "http://127.0.0.1:" + p + "/";
                 if (Up()) return;                          // the studio already runs on this one

@@ -69,6 +69,7 @@ CLAP_SR = 48000
 WIN_SEC = 10
 
 _LOCK = threading.Lock()
+FLOOR_STYLES = ("dance pop", "synth-pop", "drift phonk", "brazilian phonk", "jersey club", "house", "deep house", "tech house", "afro house")                      # a kick on every beat is what these styles are
 _STATE = {"model": None, "proc": None, "error": None, "text_cache": {}}
 
 sys.path.insert(0, STUDIO_DIR)
@@ -122,6 +123,9 @@ def _load():
         return _STATE["model"], _STATE["proc"]
 
 
+MODEL_AT = {"laion/larger_clap_general": "ada0c23a36c4e8582805bb38fec3905903f18b41"}
+
+
 def _load_one(mid, prefer_fp16=True):
     import torch
     from transformers import ClapModel, ClapProcessor, ClapConfig
@@ -132,7 +136,7 @@ def _load_one(mid, prefer_fp16=True):
         try:            # start): Setup already downloaded the model - use the copy on disk, ask the internet only without one
             return fn(*a, cache_dir=MODEL_DIR, local_files_only=True)
         except Exception:
-            return fn(*a, cache_dir=MODEL_DIR)
+            return fn(*a, cache_dir=MODEL_DIR, **({"revision": MODEL_AT[mid]} if mid in MODEL_AT else {}))   # one fixed version
     proc = _get(ClapProcessor.from_pretrained, mid)
     cfg = _get(ClapConfig.from_pretrained, mid)
     model = ClapModel(cfg)
@@ -140,7 +144,8 @@ def _load_one(mid, prefer_fp16=True):
         from safetensors.torch import load_file                          # stored in half precision, computed in full
         sd = {k: (v.float() if v.is_floating_point() else v) for k, v in load_file(FP16_FILE).items()}
     else:
-        sd = torch.load(_get(hf_hub_download, mid, "pytorch_model.bin"), map_location="cpu", weights_only=True)
+        import checked_files
+        sd = torch.load(checked_files.model(_get(hf_hub_download, mid, "pytorch_model.bin"), mid), map_location="cpu", weights_only=True)
     res = model.load_state_dict(sd, strict=False)
     missing = [k for k in res.missing_keys if not k.endswith("position_ids")]
     if len(missing) > 5:
@@ -618,6 +623,16 @@ def genre_mix_target(genre):
             out["bass"] = _sty.low(_STATE["style"])
     except Exception:
         pass
+    try:   # a style with five measured songs of its own is compared with those: house was "heavier than the pop references", and it should be
+        import aims as _aims
+        import styles as _sty
+        s_ = _STATE.get("style") or ""
+        R = _aims.style_refs(s_) if (_sty.STYLES.get(s_) or {}).get("parent") == g else []
+        if len(R) >= 5:
+            out.update({k: float(np.median([x["profile"][k] for x in R])) for k in ("bass", "width", "punch_db", "high")})
+            out["of"] = s_
+    except Exception:
+        pass
     return out
 
 
@@ -858,6 +873,13 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
                 floor_w = min(0.22, 0.75 * float(gt_w))
         except Exception:
             pass
+        try:   # a style is as wide as its own records: a neo soul beat at 0.18 was "narrow", and so is the middle one of the real songs
+            import aims as _aims
+            own_ = [float(x["profile"]["width"]) for x in _aims.style_refs(_STATE.get("style") or "")] if mode == "beat" and _STATE.get("style") else []
+            if len(own_) >= 5:
+                floor_w = min(floor_w, 0.85 * float(np.median(own_)))
+        except Exception:
+            pass
         if w < floor_w:   # typical releases measure ~0.2-0.45 (median ~0.2)
             problems.append(("narrow", f"SMALL / NARROW - stereo width {w:.2f} (typical releases ~0.2-0.45"
                                        + (f"; the upload is {ref_w:.2f} - the goal is to beat it)" if ref_w is not None else ")")
@@ -934,11 +956,11 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             score += W["genre"] * (1.0 - (rank - 1) / len(g)) + W["genre"] * g[want]
             _bm = re.search(r"_(\d{2,3})BPM_", name)
             house_tempo = bool(_bm and 110 <= int(_bm.group(1)) <= 135)   # a kick on every beat only reads as house here
-            if FAMILY.get(want) == "hiphop" and r.get("kick_pattern") == "every beat" and house_tempo:
+            if FAMILY.get(want) == "hiphop" and r.get("kick_pattern") == "every beat" and house_tempo and _STATE.get("style") not in FLOOR_STYLES:
                 problems.append(("vibe", f"WRONG GROOVE - the kick hits on every beat (house / four-on-the-floor feel), "
                                          f"but {want} needs a half-time hip-hop groove."))
                 tips.append("Change my last beat -> Another take (the studio also remakes it automatically)")
-            elif FAMILY.get(want) == "hiphop" and house_tempo and 0.25 <= float(r.get("kick_beat") or 0) <= 0.4:
+            elif FAMILY.get(want) == "hiphop" and house_tempo and _STATE.get("style") not in FLOOR_STYLES and 0.25 <= float(r.get("kick_beat") or 0) <= 0.4:
                 problems.append(("groove_lean", f"GROOVE LEANS HOUSE - the kick lands on many beats "
                                                 f"(every-beat score {float(r.get('kick_beat')):.2f}; half-time hip-hop is under 0.25)."))
             elif FAMILY.get(want) == "hiphop" and r.get("kick_pattern") == "half-time":
@@ -1149,7 +1171,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             target, what = _ref_profile(ref_path, ffmpeg), "the original"
         else:
             gt_ = genre_mix_target(genre_hint)
-            target, what = (gt_, f"the {genre_hint.strip().lower()} references") if gt_ else (taste_profile(), "a clean modern mix")
+            target, what = (gt_, f"the {gt_.get('of') or genre_hint.strip().lower()} references") if gt_ else (taste_profile(), "a clean modern mix")
         notes, big = _mix_notes(bp, target, what)
         if notes:
             lines.append(f"mix vs {what}: " + "; ".join(notes))
@@ -1175,7 +1197,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
                                        "high end; hats / crackle / rims tick instead of 'tss'."))
             tips.append("Mixer -> Volumes -> Hi-hats down, or Sound & feel -> Hi-hat rolls: Off")
         lift = r.get("hook_lift_db") if mode not in ("swap", "restyle") else None   # remixes: the song's own form
-        if lift is not None and lift < 1.5:
+        if lift is not None and lift < (0.5 if mode == "beat" and r.get("composed") else 1.5):
             problems.append(("flat_hooks", f"HOOKS DON'T LIFT - only {lift:+.1f} dB over the verses; the hook doesn't feel special."))
     uc_ = (_STATE.get("user_choices") or {}) if mode == "beat" else {}
     if uc_:   # his Mixer settings: shown, never counted against the beat
@@ -1228,6 +1250,46 @@ def _dna_ref(r):
         return d, None
 
 
+_NORMAL = {}
+
+
+def normal_of(genre):
+    """What is normal in a genre, from its own measured songs (logs/genre_library.json), so nobody on the team asks for more than the real records do.
+      busy    the voice range (300 Hz - 3 kHz) is fuller than on the genre's fullest songs, and those have their singer in it
+      still   less movement than this is flat for the genre          jumpy  more than this is uneven
+      harsh   more top end than this is harsh for it
+    A genre with too few songs gets the general numbers."""
+    if genre in _NORMAL:
+        return _NORMAL[genre]
+    out = {"busy": 0.72, "still": 2.0, "jumpy": 9.0, "harsh": 0.06}
+    try:
+        import aims
+        R = aims.refs(genre) if genre else []
+        if len(R) >= 5:
+            f = np.array(aims.BANDS, float)
+            v = []
+            for x in R:
+                p = 10 ** (np.array(x["curve"], float) / 10) * f              # third octaves: the higher, the wider
+                v.append(p[(f >= 315) & (f < 3000)].sum() / p.sum())
+            m = [y["movement_db"] for y in (x.get("profile_beat") or x["profile"] for x in R) if isinstance(y.get("movement_db"), (int, float))]
+            out["busy"] = float(np.clip(np.percentile(v, 90) + 0.08, 0.62, 0.82))
+            out["harsh"] = float(np.clip(np.percentile([x["profile"]["high"] for x in R], 90) + 0.01, 0.06, 0.10))
+            if len(m) >= 5:
+                out["still"] = float(np.clip(0.7 * np.median(m), 0.8, 2.0))
+                out["jumpy"] = float(max(9.0, np.percentile(m, 90)))
+    except Exception:
+        pass
+    _NORMAL[genre] = out
+    return out
+
+
+def _voice_room(verse, hook, busy):
+    """Room for the vocals, seen from both sides (Singer and Rapper): 'busy' = the beat fights the words, 'empty' = too little beat left under them, 'good'."""
+    if verse > busy:
+        return "busy"
+    return "empty" if verse < 0.12 or (hook and verse < 0.30 and verse < 0.5 * hook) else "good"
+
+
 def _panel(ev, r, mode, name):
     """The studio TEAM: seven professionals hear the same track, each judging what their job cares about, from the
     measured numbers and the listening model. Returns [(role, score/10, summary, [(kind, note)])]; kind is
@@ -1272,12 +1334,19 @@ def _panel(ev, r, mode, name):
         summ = (bad[0] if bad and sc < 7 else good[0] if good else bad[0] if bad else default)
         return (name_, _clamp10(sc), summ[:1].upper() + summ[1:] + ".", [(k, t) for k, t, _ in notes])
     team = []
+    G_ = ((r.get("dna") or {}).get("genre") or "") if mode == "beat" else ""
+    N_ = normal_of(G_)
+    made = mode == "beat" and bool(r.get("composed"))   # written note by note: its hooks get fuller, not much louder, and that is right
+    Dn_ = _dna_ref(r)[1] if mode == "beat" else None
+    home = bool(bpm and Dn_ and Dn_.get("bpm") and any(Dn_["bpm"][0] - 2 <= x <= Dn_["bpm"][1] + 2 for x in (bpm, bpm * 2, bpm / 2)))   # a tempo its genre or style really has
 
     # PRODUCER - arrangement, sound choices, does it match the brief
     n = []
     if lift is not None:
         lw_ = float(_STATE.get("lift_want") or 3.0)   # this genre's target (khaleeji / jazz lift less than EDM)
-        n.append(own("flat_hooks", ("+", f"hooks are arranged to lift +{lift:.1f} dB over the verses", 1.0) if lift >= lw_ - 0.05 else
+        n.append(("+", f"the hooks are fuller than the verses without getting much louder ({lift:+.1f} dB)", 1.0) if made and 0.5 <= lift <= 5 else
+                 ("-", f"the hooks jump out too loud ({lift:+.1f} dB)", -0.5) if made and lift > 5 else
+                 own("flat_hooks", ("+", f"hooks are arranged to lift +{lift:.1f} dB over the verses", 1.0) if lift >= lw_ - 0.05 else
                  ("-", f"hooks barely lift (+{lift:.1f} dB) - the arrangement doesn't change enough", -1.5)))
     if close_ref:
         n.append(("+", "sounds like the song you linked", 1.0))
@@ -1310,7 +1379,10 @@ def _panel(ev, r, mode, name):
         if not miss:
             n.append(("+", f"carries the {dres['genre']} DNA ({dres['ok']}/{dres['n']} defining traits)", 0.8))
         for m_ in miss[:2]:
-            n.append(("-", f"{dres['genre']} DNA missing: {m_}", -0.7))
+            n.append(("-", m_ if m_.startswith("G-funk check: ") else f"{dres['genre']} DNA missing: {m_}", -0.7))
+        for p_ in dres.get("passed") or []:                                   # version 41: what g-funk is, checked on the notes (gfunk.py)
+            if p_.startswith("G-funk check: passed"):
+                n.append(("+", p_, 0.0))
     elif D_ is not None and not remix:
         n.append((">", f"{dres['genre']} DNA to aim for: {D_['traits'][1] if len(D_['traits']) > 1 else D_['traits'][0]}", 0))
     if clicky_:   # MooNxShaDoOW 17 Dec: what he hates most - every ear that would notice it says so
@@ -1320,7 +1392,9 @@ def _panel(ev, r, mode, name):
     # LISTENER - an ordinary person on headphones
     n = []
     if lift is not None:
-        n.append(own("flat_hooks", ("+", "the hook clearly hits when it comes in", 1.5) if lift >= 3 else
+        n.append(("+", "I hear the hook come in, and I don't have to turn it down", 1.0) if made and 0.5 <= lift <= 5 else
+                 ("-", f"the hook is so much louder that I reach for the volume ({lift:+.1f} dB)", -0.5) if made and lift > 5 else
+                 own("flat_hooks", ("+", "the hook clearly hits when it comes in", 1.5) if lift >= 3 else
                  ("-", "I didn't notice when the hook started", -1.5) if lift < 1.5 else ("+", "the hook lifts a little", 0.3)))
     if asp.get("energy") is not None:
         ge_ = _STATE.get("genre_energy") if ev.get("mode") == "beat" else None   # (measured against the genre's own records when they're there)
@@ -1328,7 +1402,7 @@ def _panel(ev, r, mode, name):
                  ("-", "feels low-energy", -1.0) if asp["energy"] < (0.35 if ge_ is None else max(0.05, ge_ - 0.15)) else ("+", "steady energy", 0.0))
     if move is not None:
         n.append(own("energy" if "energy" in uc else "flat_hooks",
-                     ("-", f"it stays the same all the way through (only {move:.1f} dB of movement)", -1.0) if move < 2.0 else
+                     ("-", f"it stays the same all the way through (only {move:.1f} dB of movement)", -1.0) if move < N_["still"] else
                      ("+", "it moves - sections feel different", 0.5) if move >= 3.5 else ("+", "some variation between sections", 0.0)))
     if intro is not None and h1 and 25 < intro < h1 - 4:
         n.append(("-", f"I wait {intro:.0f}s before it really starts", -1.5))
@@ -1348,9 +1422,14 @@ def _panel(ev, r, mode, name):
     if mv is not None:
         where = f" in verse 1 ({mm(max(3, intro or 0))}-{mm(h1)})" if mid_v is not None and h1 else ""
         # calibrated: typical beats 46-69%, busiest generated beats 75-78% (share of the non-bass sound)
-        if mv < 0.30:
+        room = _voice_room(mv, mid_h if mid_v is not None else None, N_["busy"]) if mode == "beat" else ""
+        if room == "good":
+            n.append(("+", f"clear room for my voice{where}, and the beat still stands on its own ({mv * 100:.0f}% in the vocal range)", 1.0))
+        elif room == "empty":
+            n.append(("-", f"the beat falls away under me{where} - only {mv * 100:.0f}% is left in the vocal range, I need something to sing on", -0.8))
+        elif mv < 0.30:
             n.append(("+", f"lots of space where my voice sits{where} - only {mv * 100:.0f}% of the non-bass sound is in 300 Hz-3 kHz", 1.5))
-        elif mv > 0.72:
+        elif mv > (N_["busy"] if room else 0.72):
             n.append(own("busy", ("-", f"the melody is busy where my voice sits{where} ({mv * 100:.0f}% of the non-bass sound) - we'd fight", -1.5)))
             if "busy" not in uc:
                 n.append((">", "Change my last beat -> Emptier verses, or Mixer -> Sound & feel -> Melody: Sparse", 0))
@@ -1358,10 +1437,10 @@ def _panel(ev, r, mode, name):
             n.append(("+", f"normal space for a voice{where} ({mv * 100:.0f}% in the vocal range)", 0.3))
     if mid_v is not None and mid_h is not None and mid_h > mid_v + 0.05:
         n.append(("+", "the hook opens up behind the chorus while verses stay clear - ideal for a sung hook", 0.5))
-    if lift is not None and lift >= 3:
+    if lift is not None and lift >= (0.5 if made else 3):
         n.append(("+", f"a clear lift at {mm(h1)} to sing the chorus into" if h1 else "a clear chorus lift", 1.0))
     if felt:
-        n.append(own("tempo", ("+", f"{felt:.0f} BPM is a comfortable singing tempo", 0.5) if 60 <= felt <= 110 else
+        n.append(own("tempo", ("+", f"{felt:.0f} BPM is a comfortable singing tempo", 0.5) if 60 <= felt <= 110 or home else
                  ("-", f"{felt:.0f} BPM is awkward to sing over", -0.5)))
     if "muddy" in tags:
         n.append(("-", "the low end is muddy - it would mask my lower notes", -1.0))
@@ -1402,6 +1481,8 @@ def _panel(ev, r, mode, name):
     if felt:
         if 70 <= felt <= 100:
             n.append(("+", f"{felt:.0f} BPM felt - comfortable for most flows", 1.0))
+        elif felt > 110 and home:
+            n.append(("+", f"{felt:.0f} BPM felt - fast, as this style is", 0.0))
         elif felt > 110:
             n.append(own("tempo", ("-", f"{felt:.0f} BPM felt - needs a fast flow", -0.5)))
         else:
@@ -1410,11 +1491,17 @@ def _panel(ev, r, mode, name):
     if kp == "half-time":
         n.append(("+", "half-time bounce - the kick leaves space between hits", 0.5))
     elif kp == "every beat":
-        if _STATE.get("style") in ("dance pop", "synth-pop", "drift phonk"):   # that IS the style he asked for
+        if _STATE.get("style") in FLOOR_STYLES or G_ in ("house", "pop"):   # that IS the style he asked for
             n.append(("+", "kick on every beat - on purpose: that's what this style is", 0.0))
         else:
             n.append(("-", "kick on every beat - feels more like dance music than rap", -1.0))
-    if mv is not None and mv > 0.72:
+    if mv is not None and mode == "beat":
+        room = _voice_room(mv, mid_h if mid_v is not None else None, N_["busy"])
+        if room == "good":
+            n.append(("+", "room for the vocals without losing the groove", 0.5))
+        elif room == "empty":
+            n.append(("-", "the verse is too bare - there's no groove left to ride", -0.8))
+    if mv is not None and mv > (N_["busy"] if mode == "beat" else 0.72):
         n.append(own("busy", ("-", f"busy melody under the verses ({mv * 100:.0f}% in the vocal range) competes with the words", -1.0)))
     if h1 and felt:
         bars = int(round((h1 - max(0, intro or 0)) / (240.0 / felt)))
@@ -1465,6 +1552,8 @@ def _panel(ev, r, mode, name):
     if intro is not None:
         if intro >= 6:
             n.append(("+", f"{intro:.0f}s intro to mix in on", 0.5))
+        elif intro >= 3 and mode == "beat":
+            n.append(("+", f"a short intro ({intro:.0f}s) - enough to count in on", 0.2))
         elif remix:
             n.append(("+", "keeps the original's intro - DJs who play the song already know where it starts", 0.0))
         elif "intro filter" in dj_fx:
@@ -1477,11 +1566,11 @@ def _panel(ev, r, mode, name):
     if fd is not None:
         n.append(own("outro_off", ("+", "clean outro to mix out of", 0.5) if (fd >= 4 or "outro filter" in dj_fx) else ("-", "ends abruptly - hard to mix out", -0.5)))
     if lift is not None:
-        n.append(own("flat_hooks", ("+", f"real drops at the hooks (+{lift:.1f} dB)", 1.0) if lift >= 4 else
+        n.append(("+", "the hooks are easy to hear coming", 0.3) if made and lift >= 0.5 else own("flat_hooks", ("+", f"real drops at the hooks (+{lift:.1f} dB)", 1.0) if lift >= 4 else
                  ("-", "drops are small - the crowd won't feel the switch", -0.5) if lift < 2 else ("+", "noticeable drops", 0.3)))
     if move is not None:
-        n.append(own("energy" if "energy" in uc else "flat_hooks", ("+", f"good energy curve ({move:.1f} dB from quiet to loud parts)", 0.5) if 3 <= move <= 9 else
-                 ("-", "flat energy curve", -1.0) if move < 2 else
+        n.append(own("energy" if "energy" in uc else "flat_hooks", ("+", f"good energy curve ({move:.1f} dB from quiet to loud parts)", 0.5) if min(3.0, 1.5 * N_["still"]) <= move <= N_["jumpy"] else
+                 ("-", "flat energy curve", -1.0) if move < N_["still"] else
                  ("+", f"modest energy curve ({move:.1f} dB)", 0.0) if move < 3 else ("-", f"energy jumps a lot ({move:.1f} dB)", -0.3)))
     dres, D_ = _dna_ref(r)
     if D_ is not None and bpm:
@@ -1500,6 +1589,8 @@ def _panel(ev, r, mode, name):
                  ("-", f"loudness {lu:.1f} LUFS is off target ({lo_lu:.1f} to -8.5)", -2.0))
     if tp is not None:
         n.append(("+", f"no clipping (true peak {tp:.1f} dBTP)", 0.5) if tp <= -0.3 else ("-", f"peaks too hot ({tp:.1f} dBTP)", -2.0))
+    for who_, by_ in (r.get("stands_out") or [])[:3]:                         # one instrument out of line spoils a beat (in_place.py)
+        n.append(("-", f"the {who_} stands out too far (by {by_:g} dB)", -1.0 if by_ < 3 else -2.0))
     if r.get("clicks"):
         n.append(("-", f"{r['clicks']} click(s)/pop(s)", -3.0))
     else:
@@ -1508,10 +1599,11 @@ def _panel(ev, r, mode, name):
     if ph is not None:
         n.append(own("phase", ("+", f"mono-safe (phase {ph:.2f})", 0.3) if ph >= 0.3 else ("-", f"phase {ph:.2f} - parts cancel on phone speakers", -2.0)))
     if lra is not None:
-        n.append(("+", f"dynamic range {lra:.0f} LU - breathes", 0.3) if 4 <= lra <= 14 else
+        n.append(("+", f"dynamic range {lra:.0f} LU - steady, as a loop-based beat is", 0.0) if made and 2.5 <= lra < 4 else
+                 ("+", f"dynamic range {lra:.0f} LU - breathes", 0.3) if 4 <= lra <= 14 else
                  ("-", f"dynamic range {lra:.0f} LU - {'squashed' if lra < 4 else 'very uneven levels'}", -0.5))
     hs = mix.get("high")
-    if hs is not None and hs > 0.06:
+    if hs is not None and hs > N_["harsh"]:
         n.append(("-", f"top end may be harsh ({hs * 100:.1f}% above 4 kHz)", -0.5))
     if "clarity" in tags and _STATE.get("composed"):   # real samples, no AI audio: 'best quality' changes nothing here
         n.append(("-", "the top end sounds rough (bright hats / harsh highs) - the instruments' highs need taming", -0.5))

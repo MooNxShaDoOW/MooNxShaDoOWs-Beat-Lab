@@ -691,6 +691,11 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
             except Exception:
                 T_ = {}
         all_heard, all_body = heard, body
+        plays_bass = next((v for v in lineup_ if "bass" in v or v in ("808", "reese")), "")   # the bass by its own name: a bass guitar was reported as "808 bass" and "sub bass"
+        if plays_bass:
+            import genre_instruments as gi_
+            first_ = next((c for c in core if _is_bass_part(c)), None)
+            core = [c for c in core if not _is_bass_part(c) or c == first_]
         for c in core:
             how_ = ""
             heard, body = all_heard, all_body
@@ -731,6 +736,8 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
                     continue
             share = 1.0 - len(miss) / len(heard)
             ok = share >= SIG_MIN_SHARE
+            if plays_bass and _is_bass_part(c):
+                c = str(gi_.NAMES.get(plays_bass) or plays_bass.replace("43", "")).lower().replace("_", " ")
             where = (" - missing at " + ", ".join(_mmss(t) for t in miss[:5]) + (" ..." if len(miss) > 5 else "")) if miss else ""
             out["lines"].append(f"{'OK    ' if ok else 'MISSED'} Instrument Specialist: {c} heard in {share * 100:.0f}% of the sections{how_}{where}")
             if not ok:

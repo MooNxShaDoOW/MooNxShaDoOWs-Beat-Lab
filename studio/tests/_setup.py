@@ -3,9 +3,11 @@
 The heavy libraries (torch, librosa, the AI models, the MCP server ...) are replaced by empty stand-ins, so the tests
 check the studio's own logic - forms, routing, rules, the composer's choices - in seconds. Import this first.
 """
+import atexit
 import importlib.abc
 import importlib.machinery
 import os
+import shutil
 import sys
 import tempfile
 import types
@@ -24,6 +26,11 @@ if STUDIO not in sys.path:
 # the studio must never touch the real folders of whoever runs the tests
 _TMP = tempfile.mkdtemp(prefix="beatlab_tests_")
 os.environ["BEATLAB_DATA"] = _TMP   # beats + logs of the test run live here, never in the real studio
+# 25 Dec: ... and a temp folder of its own: the studio's clean-up after a job deleted the work folder of a beat that was being mastered beside the tests
+tempfile.tempdir = os.path.join(_TMP, "temp")
+os.makedirs(tempfile.tempdir)
+os.environ["TEMP"] = os.environ["TMP"] = tempfile.tempdir
+atexit.register(shutil.rmtree, _TMP, ignore_errors=True)
 
 HEAVY = ("librosa", "torch", "torchaudio", "demucs", "yt_dlp", "pyloudnorm", "essentia", "audio_separator",
          "transformers", "laion_clap", "pedalboard", "soundfile", "safetensors", "tensorflow")
@@ -86,6 +93,23 @@ for _k in [k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "
     os.environ.pop(_k)                        # a proxy on this PC would be a way out
 socket.socket.connect = _only_here(_connect, 1)
 socket.create_connection = _only_here(_create, 0)
+
+
+import subprocess  # noqa: E402
+OPENED = []   # what the tests asked Windows to open
+
+
+class _NoWindows(subprocess.Popen):
+    """No test opens a real window (Explorer, a player, Word)."""
+    def __new__(cls, args, *a, **k):
+        if os.path.basename(str(args if isinstance(args, str) else args[0]).split(" ")[0]).lower() in ("explorer", "explorer.exe"):
+            OPENED.append(args)
+            return mock.MagicMock()
+        return super().__new__(cls)
+
+
+subprocess.Popen = _NoWindows
+os.startfile = lambda p, *a, **k: OPENED.append(p)
 
 
 def studio():

@@ -11,6 +11,7 @@ Sets the studio up on a fresh Windows PC with an NVIDIA graphics card, inside it
 Re-running it is safe: every finished step is checked and skipped. Nothing outside the studio folder is changed
 (the only exceptions: the shortcut on your Desktop / Start menu and the entry in Windows' Installed apps).
 Credits for the instruments, AI models and tools it downloads: CREDITS.md."""
+import hashlib
 import json
 import os
 import re
@@ -35,20 +36,22 @@ def python_dir(rt=RT) -> str:
     return os.path.join(rt, "uv_python")
 
 
+# hardlink: the three environments use the same PyTorch, and Windows keeps one copy of it for all (about 6 GB less). A drive that can't link (exFAT) gets copies.
 ENV = dict(os.environ, UV_PYTHON_INSTALL_DIR=python_dir(), UV_CACHE_DIR=os.path.join(RT, "uv_cache"),
-           UV_LINK_MODE="copy", UV_NATIVE_TLS="1", PYTHONUTF8="1", HF_HUB_DISABLE_SYMLINKS_WARNING="1",
+           UV_LINK_MODE="hardlink", UV_NATIVE_TLS="1", PYTHONUTF8="1", HF_HUB_DISABLE_SYMLINKS_WARNING="1",
            PATH=os.path.join(RT, "ffmpeg") + os.pathsep + os.environ.get("PATH", ""))   # the separator looks ffmpeg up by name
-FFMPEG_URL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
-
-# what the code really imports (the creator's PC carries far more from older setups)
-MAIN_PKGS = ["numpy==1.26.4", "scipy==1.17.1", "soundfile==0.13.1", "librosa==0.11.0", "transformers==4.50.0",
-             "huggingface_hub[hf_xet]==0.36.2", "safetensors==0.8.0", "mcp==2.3.0", "demucs==4.1.0", "yt-dlp==2026.12.12",
-             "yt-dlp-ejs==0.9.0", "certifi", "packaging", "anyio", "setuptools>=70,<81"]
-SEP_PKGS = ["audio-separator", "onnxruntime", "soundfile", "numpy", "scipy"]
-AES_PKGS = ["audiobox_aesthetics", "soundfile", "requests", "huggingface_hub[hf_xet]"]
+# 25 Dec 2026: every download is one exact version, checked against its SHA-256 fingerprint before anything in it runs (a review found that this one
+# didn't). Newer versions come with a new release of the Beat Lab, tested together. The fingerprints: ffmpeg from gyan.dev, Node.js from its signed release notes (nodejs.org),
+# PyTorch from download.pytorch.org, everything else from PyPI (locks\\*.txt).
+FFMPEG = ("9.1", "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+          "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd")
+NODE = ("26.15.1", "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip", "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e")
 # PyTorch for the GPU: the build that matches the driver (cu132 = what the creator runs; cu126 for older drivers)
-TORCH = {"cu132": ["torch==2.15.0", "torchaudio==2.11.1"], "cu126": ["torch", "torchaudio"]}
-EXTRA_TORCH = {".venv": ["torchcodec"]}   # only the main environment decodes audio with it
+TORCH = {"cu132": [("torch==2.15.0+cu132", "6a8508e286b91dfd4cd47a1063f62d8d303e7178426ffbff79f074ca822fd926"),
+                   ("torchaudio==2.11.1+cu132", "c3a9228e74828810bc7afcf6cc3df5bd8f6557ba07fc73d14d66c981b221b3ab")],
+         "cu126": [("torch==2.14.1+cu126", "4cff57ddd28c8bdf8bf2fc473f149c1b5f0063b1a6bd57593288e0bf18459adb"),
+                   ("torchaudio==2.11.0+cu126", "bb5f58154b78c618006716d1eebbe38a161149e6b46f88a0b1b12ce6ede0acd3")]}
+LOCKS = {".venv": "studio.txt", ".sep_venv": "separator.txt", ".aes_venv": "second_ear.txt"}
 
 
 def say(t=""):
@@ -151,6 +154,25 @@ def fetch(url, dst, label, hook=None):
         raise RuntimeError(f"{label}: " + (r.stderr or r.stdout).strip()[-160:])
 
 
+def sha256(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for b in iter(lambda: fh.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def fetch_checked(url, dst, label, want, hook=None):
+    """fetch(), then the fingerprint. A file that isn't exactly the expected one is thrown away and nothing of it is used."""
+    fetch(url, dst, label, hook)
+    got = sha256(dst)
+    if got != want:
+        os.remove(dst)
+        raise RuntimeError(f"{label}: the downloaded file isn't the expected one (fingerprint {got[:12]}..., expected {want[:12]}...) - nothing of it was used. "
+                           "Usually the download was damaged: run Setup again.")
+    say(f"  {label}: fingerprint checked")
+
+
 def get_node():
     """A portable Node.js (just node.exe, in runtime\\node - nothing is installed into Windows): yt-dlp needs a JavaScript
     runtime to download from YouTube (remixes, 'Beat like a song'). 19 Dec: friends' PCs had none."""
@@ -161,19 +183,10 @@ def get_node():
         return True
     os.makedirs(dst, exist_ok=True)
     z = os.path.join(RT, "node.zip")
-    try:
-        with urllib.request.urlopen("https://nodejs.org/dist/index.json", timeout=60) as r:
-            rel = json.load(r)
-        v = next(x["version"] for x in rel if x.get("lts") and "win-x64-zip" in (x.get("files") or []))
-    except Exception as e:
-        if _cert_problem(e):
-            v = "v22.12.0"   # a known LTS build when the index can't be read here (the zip itself goes through curl)
-        else:
-            say(f"  Node.js: couldn't read the version list ({str(e)[:80]}) - YouTube downloads may be limited; run Setup again later")
-            return False
+    v, url, want = NODE
     say(f"  downloading Node.js {v} (about 30 MB) - YouTube downloads need it...")
     try:
-        fetch(f"https://nodejs.org/dist/{v}/node-{v}-win-x64.zip", z, "Node.js")
+        fetch_checked(url, z, "Node.js", want)
         with zipfile.ZipFile(z) as zf:
             n = next(n for n in zf.namelist() if n.endswith("/node.exe"))
             with zf.open(n) as src, open(exe, "wb") as out:
@@ -195,7 +208,7 @@ def get_ffmpeg():
         return
     os.makedirs(dst, exist_ok=True)
     z = os.path.join(RT, "ffmpeg.zip")
-    say("  downloading ffmpeg (about 200 MB)...")
+    say(f"  downloading ffmpeg {FFMPEG[0]} (about 110 MB)...")
     last = [-1]
 
     def hook(blocks, bs, total):   # a progress line every 5% - the setup window turns it into its small bar
@@ -204,7 +217,10 @@ def get_ffmpeg():
             if pct // 5 != last[0]:
                 last[0] = pct // 5
                 say(f"  ffmpeg: {blocks * bs // 2**20} MB of {total // 2**20} MB ({pct}%)")
-    fetch(FFMPEG_URL, z, "ffmpeg", hook)
+    try:
+        fetch_checked(FFMPEG[1], z, "ffmpeg", FFMPEG[2], hook)
+    except Exception as e:
+        fail(f"ffmpeg didn't download: {str(e)[:260]}")
     with zipfile.ZipFile(z) as zf:
         for n in zf.namelist():
             b = os.path.basename(n)
@@ -217,19 +233,22 @@ def get_ffmpeg():
 
 
 # ---------------------------------------------------------------- 3. the Python environments
-def venv(name: str, pkgs: list, cu: str, log: str):
+def venv(name: str, cu: str, log: str):
     py = os.path.join(S, name, "Scripts", "python.exe")
     if not os.path.isfile(py):
         if run([UV, "venv", os.path.join(S, name), "--python", "3.11"], log) != 0:
             fail(f"couldn't create the {name} environment - see {log}")
     idx = f"https://download.pytorch.org/whl/{cu}"
     what = {".venv": "the studio", ".sep_venv": "the vocal separator", ".aes_venv": "the second ear"}.get(name, name)
-    say(f"  {what}: downloading PyTorch for your GPU (about 2.5 GB - the longest wait; details in logs\\install_log.txt)...")
-    if run([UV, "pip", "install", "--python", py, *TORCH[cu], *EXTRA_TORCH.get(name, []), "--index-url", idx, "--extra-index-url", "https://pypi.org/simple",
-            "--index-strategy", "unsafe-best-match"], log) != 0:
+    say(f"  {what}: PyTorch for your GPU " + ("(downloading about 2.1 GB - the longest wait; details in logs\\install_log.txt)..." if name == ".venv" else "(the same files, shared - no second download)..."))
+    want = os.path.join(RT, f"torch_{cu}.txt")
+    with open(want, "w", encoding="utf-8") as fh:
+        fh.writelines(f"{p} --hash=sha256:{h}\n" for p, h in TORCH[cu])
+    exact = [UV, "pip", "install", "--python", py, "--no-deps", "--require-hashes"]   # the lists are complete, so nothing else can slip in
+    if run([*exact, "-r", want, "--index-url", idx], log) != 0:                # PyTorch: only from pytorch.org
         fail(f"PyTorch for the GPU didn't install in {name} - see {log}")
     say(f"  {what}: installing its packages...")
-    if run([UV, "pip", "install", "--python", py, *pkgs, "--extra-index-url", idx, "--index-strategy", "unsafe-best-match"], log) != 0:
+    if run([*exact, "-r", os.path.join(S, "locks", LOCKS[name]), "--index-url", "https://pypi.org/simple"], log) != 0:   # the rest: only from PyPI
         fail(f"the packages of {name} didn't install - see {log}")
     gpu = subprocess.run([py, "-c", "import torch; print(torch.cuda.is_available())"], capture_output=True, text=True, env=ENV)
     if "True" not in (gpu.stdout or ""):
@@ -243,7 +262,7 @@ def register():
         import winreg
         k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\MooNxShaDoOWsBeatLab")
         pyw = os.path.join(S, ".venv", "Scripts", "pythonw.exe")
-        for n, v in (("DisplayName", "MooNxShaDoOW's Beat Lab"), ("Publisher", "MooNxShaDoOW"), ("DisplayVersion", "1.0"),
+        for n, v in (("DisplayName", "MooNxShaDoOW's Beat Lab"), ("Publisher", "MooNxShaDoOW"), ("DisplayVersion", app_version()),
                      ("InstallLocation", S), ("DisplayIcon", os.path.join(S, "app", "app.ico")),
                      ("UninstallString", f'"{pyw}" "{os.path.join(S, "uninstall.py")}"'),
                      ("ModifyPath", f'"{pyw}" "{os.path.join(S, "setup_gui.py")}"'),
@@ -256,12 +275,21 @@ def register():
         say(f"  couldn't add it to Installed apps ({e}) - uninstall.bat in the folder still works")
 
 
+def app_version() -> str:
+    """The version in app/studio_app.py (Windows shows it under Installed apps)."""
+    try:
+        with open(os.path.join(S, "app", "studio_app.py"), encoding="utf-8") as fh:
+            return re.search(r'(?m)^VERSION = "([\d.]+)"', fh.read()).group(1)
+    except Exception:
+        return "1"
+
+
 def main():
     os.makedirs(os.path.join(S, "logs"), exist_ok=True)
     log = os.path.join(S, "logs", "install_log.txt")
     st = state()
     T = 7
-    say("MooNxShaDoOW's Beat Lab - installer. Takes 20-60 minutes the first time (about 12 GB of downloads).")
+    say("MooNxShaDoOW's Beat Lab - installer. Takes 20-60 minutes the first time (about 9 GB of downloads).")
     say("You can close this window at any point - running it again continues where it stopped.")
 
     step(1, T, "Your graphics card")
@@ -269,8 +297,9 @@ def main():
     done("gpu", gpu)
     free = shutil.disk_usage(S).free / 1024 ** 3
     say(f"  free space on this drive: {free:.0f} GB")
-    if free < 25:
-        fail(f"only {free:.0f} GB free here - the studio needs about 25 GB. Free some space, or run Setup again and pick another drive (Install to -> Change...).")
+    need = 25 if os.path.isfile(os.path.join(RT, "python_dir.txt")) else 18   # (a FAT32 / exFAT drive can't share files: three full copies of PyTorch)
+    if free < need:
+        fail(f"only {free:.0f} GB free here - the studio needs about {need} GB while it installs (about 8.5 GB afterwards). Free some space, or run Setup again and pick another drive (Install to -> Change...).")
 
     step(2, T, "ffmpeg (audio tools) and Node.js (for YouTube)")
     get_ffmpeg()
@@ -292,9 +321,9 @@ def main():
     json.dump(cfg, open(cfg_p, "w", encoding="utf-8"), indent=1)
 
     step(3, T, "Python environments (PyTorch for your GPU + the studio's packages)")
-    for name, pkgs in ((".venv", MAIN_PKGS), (".sep_venv", SEP_PKGS), (".aes_venv", AES_PKGS)):
+    for name in LOCKS:
         if st.get("venv" + name) != gpu["torch"]:
-            venv(name, pkgs, gpu["torch"], log)
+            venv(name, gpu["torch"], log)
             done("venv" + name, gpu["torch"])
         else:
             say(f"  {name}: already installed")
@@ -320,7 +349,7 @@ def main():
     else:
         say("  already downloaded")
     if not state().get("demucs"):   # the back-up stem splitter's weights, now - not in the middle of someone's first remix
-        if run([py, "-c", "from demucs.pretrained import get_model; get_model('htdemucs'); print('demucs htdemucs: ready')"], cwd=S) == 0:
+        if run([py, "-c", "import glob, os, checked_files as c; from huggingface_hub import constants as k; from demucs.pretrained import get_model; get_model('htdemucs'); f = glob.glob(os.path.join(k.HF_HUB_CACHE, 'models--adefossez--HTDemucs', 'snapshots', '*', '955717e8.safetensors')); [c.model(p) for p in f]; assert f; print('demucs htdemucs: ready, fingerprint checked')"], cwd=S) == 0:
             done("demucs")
         else:
             say("  the back-up stem splitter didn't download - it downloads by itself the first time it's needed.")
@@ -346,10 +375,17 @@ def main():
                 fail(f"{tool} didn't finish - check the internet connection and run again.")
         done("samples")
         done("samples_19dec")
-    elif not st.get("samples_19dec"):   # 19 Dec: more CC0 instruments (ocarina, pipe organ, harpsichord, ...) - only what's new
-        if run([py, "get_more_samples.py", "--yes"], cwd=S) != 0:
-            fail("get_more_samples.py didn't finish - check the internet connection and run again.")
-        done("samples_19dec")
+        done("samples_25dec")
+    elif not st.get("samples_19dec") or not st.get("samples_25dec"):
+        if not st.get("samples_19dec"):   # 19 Dec: more CC0 instruments (ocarina, pipe organ, harpsichord, ...) - only what's new
+            if run([py, "get_more_samples.py", "--yes"], cwd=S) != 0:
+                fail("get_more_samples.py didn't finish - check the internet connection and run again.")
+            done("samples_19dec")
+        if not st.get("samples_25dec"):   # 25 Dec: the baritone sax plays better recordings of a pack that is already here
+            if run([py, "get_free_samples.py", "--yes"], cwd=S) == 0:
+                done("samples_25dec")
+            else:
+                say("  the baritone sax's better recordings couldn't be fetched - it keeps its old sound until Setup runs again")
     else:
         say("  already here")
 
@@ -361,10 +397,10 @@ def main():
     register()
 
     step(7, T, "Final check")
-    rc = run(["cmd", "/c", os.path.join(S, "run_tests.bat"), "nopause"], cwd=S)
+    rc = run([py, "quick_check.py"], cwd=S)
     say("\n" + ("  ALL DONE. Open MooNxShaDoOW's Beat Lab from the Desktop shortcut. The first start builds the studio's own "
                 "synth sounds (a minute or two)." if rc == 0 else
-                "  Installed, but some tests failed - send a screenshot of this window."))
+                "  Installed, but something isn't right yet (see above). Run Setup again; if it stays, send a screenshot of this window."))
     say("  Credits - the free instruments, AI models and tools the Beat Lab is built on: CREDITS.md")
     done("finished", time.strftime("%Y-%m-%d %H:%M"))
 

@@ -2,6 +2,45 @@
 
 What changed in every version of MooNxShaDoOW's Beat Lab, newest first. (Notes of older versions describe the app as it was then.)
 
+## What's new in v1.6 (December 25)
+
+- **Closer to the real records than v1.5**: measured against well-known songs, the clear differences went from 102 to 37 (over the 35 genres and styles both versions have).
+  30 came closer, 4 stayed the same, 1 moved slightly away (crunk). It measures the writing, not the sound.
+- **G-funk by its own rules**: a new whistle for every beat with a plan for when it plays, a bass figure that rests, a wah guitar or clavinet figure over the keys,
+  soft voices that answer the lead in the hook, small licks at the end of eight bars, and verses with room for a rapper that still grow.
+- **297 measured songs come with the studio** (numbers only, never the audio), so every style starts with something to learn from.
+- **The Mixer keeps its word**: a sound set to "Always" is kept for its part, any instrument can join any genre, changes are no longer lost when you switch genre
+  quickly, "hat rolls: on" works in every style, and 808 drive goes the right way on 808s made for the beat.
+- **Clearer messages**: a full disk or a locked folder is said before any work starts, and a stopped or failed job is no longer called "Done".
+- **Less repeating**: bass figures, drum ideas and house grooves of your last beats are remembered now, so a new beat stays clear of them.
+- **House**: four new styles under pop - house, deep house, tech house and afro house. A kick that never stops, open hats between the kicks, swing, and a bass that plays around the kick.
+- **G-funk sounds like the 90s West Coast again**: the sliding synth whine leads, a clap lies on the snare, fatter drums.
+- **Chords: each genre has its own book of loops** (200 in all; some genres had only three). Chords are often held for two bars, the way many real beats
+  do it, and a new beat stays away from the loops of your last ones.
+- **Each style has its own chords**: pluggnB sits on smooth ninths, Detroit on a short dark loop, jazz rap on jazz turns - they used to share their genre's.
+- **The melody is written for the chords.** It used to be picked first and then bent to fit - in drill about a quarter of the hook's notes were changed.
+  Now the tune that wins is the tune you hear.
+- **Pop sounds like people playing.** Its melodies ran at twice the speed anybody sings, and its kick stumbled like a rap kick played too fast. Tunes in fast
+  beats now move in eighths, the kick is steady, and a heavy kick no longer drowns the rest.
+- **Pop is wider.** A pop guitar is played twice, one take on each side, the way records do it, and the instruments step out from behind the drums.
+- **One drummer, not two.** Some beats had claps made of six hits spread over a tenth of a second, and pop's shaker echoed itself. A clap is one sound again.
+- **Styles learn from real songs**: the studio can measure well-known songs of each style (say "learn the styles"). Only numbers are kept, never the audio.
+- **Drums closer to the records**: pluggnB, dark plugg, UK drill, New York drill, Chicago drill, modern West Coast, new jack swing, jazz rap and neo soul have kick lines drawn
+  from several real songs each, never from one.
+- **Drift phonk at its real speed** (about 118 BPM, like the well-known tracks), and a song now has to prove its own tempo before a style learns from it.
+- **Closed hats stay closed** (some rang on like open ones), and plugg and lo-fi melodies no longer run faster than anyone sings.
+- **Song length is a mark to aim for.** The beat lands near the length you pick, and every section keeps a natural size. Short beats used to run up to 37 seconds over.
+- **Beats up to 10 minutes** for videos and background music. Over 5:00 the hooks switch off (the Mixer tells you), and instruments rest and come back so it keeps moving.
+- **Fairer judging**: Brazilian phonk and Jersey club are no longer marked down for the steady kick those styles are built on.
+- **Made for headsets too**: some instruments and the room echo leaned into one ear for a moment. Now no moment of a beat is more than about 3 dB louder on one side.
+- **Calmer claps.** Claps made for a beat had about 6 dB more fizz than real recorded ones, and in some beats they ticked. They now stay as bright as the real ones.
+- **Choirs where they belong**: a genre that really uses a choir may now bring one, behind the other instruments.
+- **Half the size**: about 8.5 GB installed (it was 16) and 9 GB to download (it was 12). The three parts that use PyTorch share one copy of it, only the recordings the studio plays are downloaded, and they are stored lossless: the same sound to the last bit.
+- **Every download is checked**: programs, packages, AI models and instruments each have a fingerprint, compared before anything is opened. A damaged or changed file is set aside and never used.
+- Setup ends with a check of a few seconds: the program loads, every instrument is there, every genre writes a beat.
+- **A safer Setup**: every download (tools, PyTorch and all packages) is now one exact, tested version and is checked against its SHA-256 fingerprint before anything in it runs.
+- The bass no longer clashes with the jazz "ii" chord in minor beats. Beats you made before still play exactly the same.
+
 ## What's new in v1.5 (December 24)
 
 The biggest change to the sound so far.

@@ -12,7 +12,9 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
     if lim_:
         return _finish(lim_)
     force_cover = False   # the AI 'cover' engine is retired
-    os.makedirs(BEATS_DIR, exist_ok=True)
+    bad_ = _folder_trouble()
+    if bad_:
+        return _finish(bad_)
     real_src, title = _resolve_song(song_query_or_file)
     _LAST_SRC["path"] = real_src
     real_dur = float(librosa.get_duration(path=real_src))
@@ -937,6 +939,9 @@ def revise_track(file: str = "latest", request: str = "", track: str = "", chang
     file is kept. request: the user's words, e.g. 'darker', 'more bass', 'emptier verses' / 'space for my vocals',
     'bigger hooks', 'louder'. Saves '<name>_rev.mp3' and reports the team's score before and after."""
     _WARNINGS.clear()
+    bad_ = _folder_trouble()
+    if bad_:
+        return _finish(bad_)
     want = str(_first_filled(request, changes) or "").lower()
     found = [fp for _, fps in _find_beats(_first_filled(file, track) or "latest") for fp in fps]
     if not found:

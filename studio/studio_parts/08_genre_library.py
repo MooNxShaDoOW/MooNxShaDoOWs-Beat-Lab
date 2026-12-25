@@ -856,3 +856,123 @@ def _example_anchors() -> dict:
         out.setdefault(g, []).extend(_ref_emb(r) for r in _good(v) if _ref_emb(r))
         # (relearn_refs_no_vocals.bat measured them without the rapper: a beat is compared with beats, 17 Dec)
     return out
+
+
+# ---------------------------------------------------------------- real songs for the STYLES (24 Dec; style_refs.py has the list and the ears)
+STYLE_LIB_FILE = os.path.join(LOG_DIR, "style_library.json")
+_STYLE_LEARN = {"running": False, "done": 0, "total": 0, "now": "", "note": ""}
+
+
+def _style_lib(own: bool = False) -> dict:
+    """The styles' songs: those that came with the studio and those measured here. own: only the ones measured here."""
+    import style_refs as SR_
+    return SR_._read(STYLE_LIB_FILE) if own else SR_.load(STYLE_LIB_FILE)
+
+
+def _style_lib_save(style: str, q: str, ref: dict = None, why: str = "") -> None:
+    lib = _style_lib(own=True)
+    v = lib.setdefault(style, {"refs": [], "failed": {}})
+    v.setdefault("failed", {})
+    if ref:
+        v["refs"] = [r for r in v["refs"] if r.get("q") != q] + [ref]
+        v["failed"].pop(q, None)
+    else:
+        v["failed"][q] = {"n": (v["failed"].get(q) or {}).get("n", 0) + 1, "why": why[-120:]}
+    tmp = STYLE_LIB_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        _json.dump(lib, fh)
+    os.replace(tmp, STYLE_LIB_FILE)
+
+
+def _learn_style_song(style: str, q: str) -> dict:
+    """One real song: fetched, taken apart, measured, thrown away."""
+    import style_refs as SR_
+    path, title = _download_yt_audio(q, trim_intro=False, song_check=False)
+    work = tempfile.mkdtemp(prefix="style_song_")
+    try:
+        mp3 = shutil.move(path, os.path.join(work, "song.mp3"))
+        for x in (os.path.splitext(path)[0] + ".title.txt", os.path.splitext(path)[0] + "_query.txt"):
+            if os.path.exists(x):
+                os.remove(x)
+        with GPU_LOCK:                                                        # (a beat he asks for waits for this one song at most)
+            ref = _measure_ref(mp3, q, title)
+            _run_demucs("htdemucs", "cuda", work, mp3)
+        d = os.path.join(work, "htdemucs", "song")
+        load = lambda n: sf.read(os.path.join(d, n + ".wav"), dtype="float32", always_2d=True)[0]
+        drums = load("drums")
+        ref["rhythm"] = SR_.rhythm(drums.mean(axis=1)[int(10 * 44100):int(190 * 44100)], *SR_.felt_range(style), SR_.backbeat(style),
+                                     low=load("bass").mean(axis=1)[int(10 * 44100):int(190 * 44100)], eight=SR_.eight(style))
+        back = os.path.join(work, "beat.wav")                                 # the song without its singer: that is what a beat is compared with
+        sf.write(back, drums + load("bass") + load("other"), 44100, subtype="FLOAT")
+        prof = _tc.mix_profile(back, FFMPEG)
+        ref["profile_beat"] = {k: round(float(v), 4) for k, v in prof.items() if k in ("bass", "high", "width", "lufs", "punch_db", "movement_db")}
+        ref["curve_beat"] = _tc.spectral_curve(back, FFMPEG)
+        try:
+            with GPU_LOCK:
+                ref["instruments"] = _cr.instruments_of(os.path.join(d, "other.wav"), FFMPEG) if _cr is not None else {}
+        except Exception:
+            pass
+        try:
+            import remix_composer as RC_
+            bp = RC_.song_blueprint({"drums": os.path.join(d, "drums.wav"), "bass": os.path.join(d, "bass.wav"), "harmony_all": os.path.join(d, "other.wav"), "vocals": os.path.join(d, "vocals.wav")},
+                                    ref["rhythm"]["bpm"], _detect_key(*librosa.load(os.path.join(d, "other.wav"), sr=22050, mono=True, duration=150)))
+            ref["harmony"] = {k: bp[k] for k in ("minor", "per") if k in bp}
+            if bp.get("prog"):
+                ref["harmony"]["chords"] = len(set(bp["prog"]))               # how many chords, how long each - not which song has which
+        except Exception:
+            pass
+        ref["t"] = int(time.time())
+        return ref
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _learn_styles(start: bool = True) -> str:
+    """Learns the styles from real songs in the background; -> where it stands."""
+    import style_refs as SR_
+    left = SR_.todo(_style_lib())
+    if start and left and not _STYLE_LEARN["running"]:
+        _STYLE_LEARN.update(running=True, done=0, total=len(left), now="", note="")
+
+        def run():
+            import speed as SP_
+            blocked = 0
+            try:
+                for st, q in left:
+                    _STYLE_LEARN["now"] = f"{q} ({st})"
+                    while _CALIB.get("running") or SP_.gpu_taken():           # a game, or the studio's own work: theirs first
+                        _STYLE_LEARN["note"] = "waiting - the graphics card is in use"
+                        time.sleep(20)
+                    _STYLE_LEARN["note"] = ""
+                    SP_.cool_down(120)
+                    try:
+                        _style_lib_save(st, q, _learn_style_song(st, q))
+                        blocked = 0
+                    except Exception as e:
+                        why = str(e)
+                        if re.search(r"(?i)sign in|not a bot|429|blocking", why):
+                            blocked += 1
+                            if blocked >= 3:                                  # YouTube says no: stop asking
+                                _STYLE_LEARN["note"] = "stopped: YouTube is blocking downloads right now - ask again later"
+                                return
+                        else:
+                            _style_lib_save(st, q, None, why)
+                    _STYLE_LEARN["done"] += 1
+                    time.sleep(6)
+            finally:
+                _STYLE_LEARN["running"], _STYLE_LEARN["now"] = False, ""
+        threading.Thread(target=run, daemon=True).start()
+    lib = _style_lib()
+    n = sum(len(v.get("refs") or []) for v in lib.values())
+    L = [f"STYLES: {n} real songs measured for {sum(bool(v.get('refs')) for v in lib.values())} styles (only numbers are kept, never the audio)"]
+    if _STYLE_LEARN["running"]:
+        L.append(f"  at {time.strftime('%I:%M %p').lstrip('0')}: {_STYLE_LEARN['done']} of {_STYLE_LEARN['total']} songs done" + (f", now {_STYLE_LEARN['now']}" if _STYLE_LEARN["now"] else "")
+                 + (f" - {_STYLE_LEARN['note']}" if _STYLE_LEARN["note"] else "") + ".\n  (this text doesn't count along - type 'learn the styles' again to see how far it is. You can keep making beats)")
+    elif _STYLE_LEARN["note"]:
+        L.append("  " + _STYLE_LEARN["note"])
+    for st in [*SR_.GENRES, *SR_.SONGS]:
+        v = lib.get(st) or {}
+        if v.get("refs") or v.get("failed"):
+            mine_ = [r for r in v.get("refs") or [] if r.get("q") in {**SR_.GENRES, **SR_.SONGS}[st]]
+            L.append(f"  {st}: {len(SR_.trusted(mine_, st))} good ones of {len({**SR_.GENRES, **SR_.SONGS}[st])} songs" + (f" (couldn't get: {'; '.join(v['failed'])})" if v.get("failed") else ""))
+    return "\n".join(L)

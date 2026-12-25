@@ -50,12 +50,37 @@ def _offline_if_cached():
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 
+MODEL, MODEL_AT = "facebook/audiobox-aesthetics", "9b1dd8e5df9af7216e836a98974fe3b82c56ded6"
+
+
+def _tested_model():
+    """The folder of the model: one fixed version, its weights checked (checked_files.py) before they are opened."""
+    from huggingface_hub import snapshot_download
+    import checked_files
+    want = dict(repo_id=MODEL, revision=MODEL_AT, allow_patterns=["config.json", "model.safetensors"])
+    try:
+        d = snapshot_download(local_files_only=True, **want)
+        if not os.path.exists(os.path.join(d, "model.safetensors")):
+            raise FileNotFoundError("model.safetensors")
+    except Exception:
+        d = snapshot_download(**want)
+    checked_files.model(os.path.join(d, "model.safetensors"), MODEL)
+    return d
+
+
 def _predictor():
     if "p" not in _PRED:
         if "huggingface_hub" not in sys.modules:   # the setting is read when the hub library is first imported
             _offline_if_cached()
-        from audiobox_aesthetics.infer import initialize_predictor
-        _PRED["p"] = initialize_predictor()
+        from audiobox_aesthetics import infer
+        here = _tested_model()
+        kind = infer.AesMultiOutput
+        load = kind.from_pretrained
+        kind.from_pretrained = lambda *_a, **k: load(here, **k)          # the checked files, not whatever is newest on the internet
+        try:
+            _PRED["p"] = infer.initialize_predictor()
+        finally:
+            kind.from_pretrained = load
     return _PRED["p"]
 
 
