@@ -2,6 +2,13 @@
 
 What changed in every version of MooNxShaDoOW's Beat Lab, newest first. (Notes of older versions describe the app as it was then.)
 
+## What's new in v1.6.1 (December 26)
+
+- **Beats are ready sooner**: when one instrument stood out, the whole song was played a second time to turn it down. Now only the mix is done again.
+  In our test such a g-funk beat took 84 seconds instead of 151 to compose and play.
+- **Every beat gains a little**: the sound filters no longer lose time on silence.
+- **The sound is the same**: the same beat made with v1.6 and v1.6.1 comes out sample for sample alike.
+
 ## What's new in v1.6 (December 25)
 
 - **Closer to the real records than v1.5**: measured against well-known songs, the clear differences went from 102 to 37 (over the 35 genres and styles both versions have).

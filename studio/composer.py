@@ -7,6 +7,8 @@ MooNxShaDoOW's rules built in: 3:30 beats, Hook 1 between 0:30 and ~1:00 (verse 
 Hook 2 after the second verse, room for a voice in the verses, the hooks full; every note is the studio's own
 (copyright-free); a reference song only sets tempo / key / energy - never its notes."""
 import bisect
+import copy
+import hashlib
 import math
 import os
 import re
@@ -4826,7 +4828,7 @@ def _onepole(x, fc, kind="lp"):
     z = np.zeros(x.shape[1], np.float32)
     # vectorised enough: process in blocks with lfilter-like loop would be slow - use scipy when present
     try:
-        from scipy.signal import lfilter
+        from hush import lfilter
         y = lfilter([1 - a], [1, -a], x, axis=0).astype(np.float32)
     except Exception:
         for i in range(len(x)):
@@ -5090,7 +5092,7 @@ def _make_room(bass, melody, tm_, deep=0.45):
 
 def _k_weight(x):
     """Mono sound as the loudness meter hears it (ITU BS.1770: a lift over 1.5 kHz, the deep lows left out)."""
-    from scipy.signal import lfilter
+    from hush import lfilter
     A, w, al = 10 ** (4.0 / 40), 2 * np.pi * 1681.97 / SR, 0.0
     al, c, r = np.sin(w) / (2 * 0.7072), np.cos(w), 2 * np.sqrt(A)
     al = np.sin(w) / (2 * 0.7072)
@@ -5197,10 +5199,11 @@ MASTER_SIDES = 1.22
 SIDE_ROOM = 1.25
 
 
-def _mono_safe(S, mel, room=None):
+def _mono_safe(S, mel, room=None, seen=None):
     """Every part's sides (a little more of them high up than low down) to where it could just take 2 dB more: wide ones come in, narrow ones
     open. Read from 300 Hz up, what one small speaker plays of it, with the part's own share
-    of the room (room). aim_at_refs then moves them all together to the width of the beat's record. Returns how far up that may go."""
+    of the room (room). aim_at_refs then moves them all together to the width of the beat's record. Returns how far up that may go.
+    seen: what was read the last time this beat was mixed - a part that hasn't changed since isn't measured again."""
     import aims as AIMS
     for k, x in mel.items():
         if float(np.abs(x[:, 0] - x[:, 1]).max()) < 1e-6:
@@ -5211,10 +5214,16 @@ def _mono_safe(S, mel, room=None):
             y = _onepole(_onepole(y, 300.0, "hp"), 300.0, "hp")
             return float(np.mean((y[:, 0] + y[:, 1]) ** 2)), float(np.mean((y[:, 0] - y[:, 1]) ** 2)) * MASTER_SIDES ** 2
         x = np.stack([m_ + s_, m_ - s_], 1).astype(np.float32)
-        mid, side = read(x)
-        if side < 1e-9 or mid < 1e-12:
+        same = (k, hashlib.blake2b(x).digest()) if seen is not None else None
+        if same is not None and same in seen:
+            mid, side, wet = seen[same]
+        else:
+            mid, side = read(x)
+            wet = None if side < 1e-9 or mid < 1e-12 else read(room(k, x).astype(np.float32))[1] if room else 0.0
+            if same is not None:
+                seen[same] = mid, side, wet
+        if wet is None:
             continue
-        wet = read(room(k, x).astype(np.float32))[1] if room else 0.0
         most = (10 ** (MONO_LOSS.get(k, MONO_LOSS_REST) / 10) - 1) * mid / SIDE_ROOM ** 2
         g = min(2.6, math.sqrt(max(0.1 * most, most - wet) / side))
         mel[k] = np.stack([m_ + s_ * g, m_ - s_ * g], 1).astype(np.float32)
@@ -5443,7 +5452,7 @@ def _glue(x, pct, ratio, attack, release, sr=44100, gain_only=False):
     """Feed-forward compressor on one instrument group: threshold at the pct-th percentile of its level envelope."""
     m = np.abs(x).max(axis=1) if x.ndim == 2 else np.abs(x)
     try:
-        from scipy.signal import lfilter
+        from hush import lfilter
         a_r = np.exp(-1.0 / (release * sr))
         env = lfilter([1 - a_r], [1, -a_r], m)                              # release-smoothed level
         a_a = np.exp(-1.0 / (attack * sr))
@@ -5564,7 +5573,7 @@ def own_drum_choice(S, samples_dir) -> dict:
 def _hp2(x, fc):
     """A 12 dB/octave high-pass (Butterworth biquad) - a real low cut; one-pole fallback without scipy."""
     try:
-        from scipy.signal import lfilter
+        from hush import lfilter
         w0 = 2 * np.pi * fc / SR
         al = np.sin(w0) / (2 * 0.7071)
         c = np.cos(w0)
@@ -5597,7 +5606,7 @@ def _unbox(x, much=0.4):
     """Variety 25 (23 Dec): ten beats taken apart and heard piece by piece (ear_lab.py): drums and bass alone sounded as clean as records, the melodic parts on top
     blurred them - too much 200-420 Hz (3-8 dB over the genre's records) and beds too loud. Only a part that IS boxy is cut, by as much as it needs, 5 dB at most."""
     try:
-        from scipy.signal import lfilter
+        from hush import lfilter
         m = x.mean(axis=1)
         w = 32768
         if len(m) < w * 2:
@@ -5653,7 +5662,7 @@ def _producer_carve(S, mel, prod_):
     if lead is None or float(np.max(np.abs(lead))) < 1e-7:
         return
     try:
-        from scipy.signal import lfilter
+        from hush import lfilter
         m = lead.mean(axis=1)[: SR * 60]
         F = np.abs(np.fft.rfft(m * np.hanning(len(m)))) ** 2
         f = np.fft.rfftfreq(len(m), 1 / SR)
@@ -5796,11 +5805,15 @@ def _settle_stems(tr, bus):
 STOP = None   # the studio's stop point (it only answers in the job's own thread): Stop is noticed between the instruments (23 Dec)
 
 
+KEEP_PLAYED_S = 300.5                           # seconds: up to this length the played parts stay in memory while a beat is mixed
+
+
 @TUNE_.of_its_time
-def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False):
+def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False, _kept=None):
     """-> dict(mix, drums, bass, melody) float32 stereo arrays, plus what was used.
     stems=True (Pro export, 23 Dec): also "parts" - every instrument on its own, taken through the same mix steps, so the
-    parts add up to the mix. The mix itself is the same either way."""
+    parts add up to the mix. The mix itself is the same either way.
+    _kept: only from within, when a part was turned down and the beat is mixed once more: what was played the first time."""
     rng = random.Random(S.seed or 1)
     n = int((S.duration + 3) * SR)
     drums = np.zeros((n, 2), np.float32)
@@ -5828,7 +5841,19 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
     e_mel, e_drm = {}, [0.0, 0.0]                                             # part energies: his changes survive the balance
     drum_edit_ = any(U_.get(k_, 1.0) != 1.0 for k_ in ("kick", "snare", "hats", "perc", "crash"))
     v8_ = bool(getattr(S, "v8", False))
-    for part, notes in S.notes.items():
+    keep_ = None                                                              # may this mix come back (the end of this function)? then its players needn't play twice
+    if _kept is None and S.duration <= KEEP_PLAYED_S and int(((getattr(S, "replay", None) or {}).get("variety")) or 1) >= 43 and getattr(S, "turns", 0) < 2 \
+            and not getattr(S, "remix", False) and all(v_ == 1.0 for v_ in U_.values()):                         # (a long beat plays again: it needs the memory)
+        keep_ = {"parts": {}, "seen": {}}
+    if _kept is not None:
+        for part, y in _kept["parts"].items():
+            mel[part] = y * (getattr(S, "turned_down", None) or {}).get(part, 1.0) if part in (getattr(S, "turned_down", None) or {}) else y.copy()
+        used.update(_kept["used"])
+        e_mel.update(_kept["e_mel"])
+        prod_ = copy.deepcopy(_kept["prod"])
+        rng.setstate(_kept["dice"])
+        keep_ = _kept
+    for part, notes in S.notes.items() if _kept is None else ():
         if STOP:
             STOP()
         if part == "bass" or not notes or U_.get(part, 1.0) <= 0.0:          # muted by him: not even played
@@ -5975,10 +6000,14 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
             import touch as TOUCH
             mel[part] = TOUCH.open_up(S, mel[part], _onepole, SR, 0.4 if part in ("lead", "counter") else 1.0)
         e_mel[part] = float(np.mean(mel[part] ** 2))
+        if keep_ is not None:
+            keep_["parts"][part] = mel[part].copy()
         if part in (getattr(S, "turned_down", None) or {}):                      # it stood out (in_place.py, at the end of this function)
             mel[part] *= S.turned_down[part]
         if U_.get(part, 1.0) != 1.0:
             mel[part] *= U_[part]
+    if keep_ is not None and _kept is None:
+        keep_.update(used=dict(used), e_mel=dict(e_mel), prod=copy.deepcopy(prod_), dice=rng.getstate())
     if getattr(S, "gf", False) and (S.design or {}).get("voices"):
         import gfunk_play as GP
         GP.behind(S, mel, SR, U_)
@@ -6463,7 +6492,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
     sends = {"chords": 0.22, "lead": 0.15, "counter": 0.35, "pad": 0.4, "double": 0.35, "arp": 0.3}
     if getattr(S, "v43", False) and not getattr(S, "remix", False):
         w_ = 0.9 * KNOBS["reverb"] * GENRE_MIX.get(S.genre, {}).get("reverb", 1.0) * {"dry": 0.5, "big": 1.5}.get((getattr(S, "feel", None) or {}).get("space"), 1.0)
-        S.side_most = _mono_safe(S, mel, lambda k, x: _onepole(_onepole(_conv(x * sends[k], ir), 5500.0, "lp"), 7000.0, "lp") * w_)
+        S.side_most = _mono_safe(S, mel, lambda k, x: _onepole(_onepole(_conv(x * sends[k], ir), 5500.0, "lp"), 7000.0, "lp") * w_, None if keep_ is None else keep_["seen"])
     tm_, td_ = {}, {}                                                         # Pro export: the instruments, tracked one by one
     if stems:
         wk_ = 0.9 * KNOBS["reverb"] * GENRE_MIX.get(S.genre, {}).get("reverb", 1.0) \
@@ -6707,7 +6736,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False)
         if less_:                                                             # version 43: turned down, and mixed once more
             was_ = getattr(S, "turned_down", None) or {}
             S.turned_down, S.turns = {**was_, **{k_: was_.get(k_, 1.0) * v_ for k_, v_ in less_.items()}}, getattr(S, "turns", 0) + 1
-            return render(S, samples_dir, lib, variant, ffmpeg, stems)
+            return render(S, samples_dir, lib, variant, ffmpeg, stems, _kept=keep_)
     if stems:
         for k in parts_:
             parts_[k] = (parts_[k] * g).astype(np.float32)

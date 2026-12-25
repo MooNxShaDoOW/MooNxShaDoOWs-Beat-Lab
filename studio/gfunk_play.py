@@ -353,7 +353,7 @@ def moving(x, name, seed, sr):
 def warm(x, sr):
     """The keys carry the warmth of this music: a wide, gentle lift around 160 to 450 Hz on them alone."""
     import numpy as np
-    from scipy.signal import lfilter
+    from hush import lfilter
     lp = lambda y, fc: lfilter([1 - np.exp(-2 * np.pi * fc / sr)], [1, -np.exp(-2 * np.pi * fc / sr)], y, axis=0)
     return (x + .55 * (lp(x, 450.0) - lp(x, 110.0))).astype(np.float32)
 

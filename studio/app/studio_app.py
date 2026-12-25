@@ -29,7 +29,7 @@ if sys.stdout is None or sys.stderr is None:   # started hidden (pythonw, no con
 STUDIO_DIR = os.path.dirname(APP_DIR)
 UI_DIR = os.path.join(APP_DIR, "ui")
 SETTINGS_FILE = os.path.join(APP_DIR, "app_settings.json")
-VERSION = "1.6"
+VERSION = "1.6.1"
 REPO = "MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab"
 UPDATE_FILE = os.path.join(APP_DIR, "update.json")
 sys.path.insert(0, STUDIO_DIR)
