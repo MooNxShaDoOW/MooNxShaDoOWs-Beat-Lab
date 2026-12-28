@@ -24,7 +24,7 @@ class Downloads(unittest.TestCase):
         for v, url, sha in (I.FFMPEG, I.NODE):
             self.assertTrue(v in url and re.fullmatch("[0-9a-f]{64}", sha), url)
         for rows in I.TORCH.values():
-            self.assertTrue(rows and all(re.fullmatch(r"[\w]+==[\d.]+\+cu\d+", p) and re.fullmatch("[0-9a-f]{64}", h) for p, h in rows))
+            self.assertTrue(rows and all(re.fullmatch(r"[\w]+==[\d.]+\+(cu\d+|cpu)", p) and re.fullmatch("[0-9a-f]{64}", h) for p, h in rows))
 
     def test_every_package_has_a_version_and_a_fingerprint(self):
         for f in I.LOCKS.values():

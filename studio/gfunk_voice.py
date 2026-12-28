@@ -346,8 +346,9 @@ def play(notes, how, shift=0, att=0.0, length=1.0, breaks=()):
         yield from _line(line, how, shift, att, length, breaks, two[0] if line is not two[0] else None)
 
 
-def _line(notes, how, shift, att, length, breaks, tune):
-    runs, done = phrases(notes, breaks), {}
+def _played(notes, how, shift, length, breaks, tune):
+    """Every phrase as the hand plays it: (its start, notes, release, how late the first one is, the hand)."""
+    runs = phrases(notes, breaks)
     for i, run in enumerate(runs):
         t0 = run[0][0]
         room = runs[i + 1][0][0] - t0 if i + 1 < len(runs) else 1e9
@@ -360,11 +361,26 @@ def _line(notes, how, shift, att, length, breaks, tune):
         rel = round(max(0.02, min(max(how["rel"], 0.16 if P["fall"] else 0.0), room - t - d - 0.004)), 3)   # one voice: it is silent before it starts again
         t1 = P["late"][0]
         ns = [(0.0 if j == 0 else x[0] + P["late"][j] - t1, x[1], x[2], x[3]) for j, x in enumerate(ns)]
-        key = (tuple(tuple(round(q, 3) for q in x) for x in ns), rel, t1)
+        yield t0 + t1, tuple(tuple(round(q, 3) for q in x) for x in ns), rel, t1, P
+
+
+def pitches(notes, how, shift=0, length=1.0, breaks=()):
+    """The tune's pitch as it is played, glides and vibrato in it, for the MIDI export: (start, [(t, midi, length, velocity)], midi pitch per sample, where each note starts)"""
+    how = dict(BASE, **how)
+    if length < 1:
+        notes = [(n[0], n[1], n[2] * length, n[3]) for n in notes]
+    for t, ns, rel, _t1, P in _played(lines(notes)[0], how, shift, length, breaks, None):
+        yield (t, ns) + pitch_curve(ns, how, int((ns[-1][0] + ns[-1][2] + rel) * SR), P)
+
+
+def _line(notes, how, shift, att, length, breaks, tune):
+    done = {}
+    for t, ns, rel, t1, P in _played(notes, how, shift, length, breaks, tune):
+        key = (ns, rel, t1)
         if key not in done:                                                   # (hooks repeat)
             y = phrase([tuple(x) for x in key[0]], how, att, rel, P).astype(np.float32)
             done[key] = np.stack([y, y], 1)
-        yield t0 + t1, done[key]
+        yield t, done[key]
 
 
 # 4/4  Rm91ciBub3RlcywgZm91ciBmaWxlcywgb25lIGJhci4gWW91IGZvbGxvd2VkIHRoZSBncm9vdmUgYWxsIHRoZSB3YXkgZG93bi

@@ -8,7 +8,7 @@ set "UV=%~dp0runtime\uv.exe"
 if not exist "%UV%" set "UV=%USERPROFILE%\.local\bin\uv.exe"
 rem the studio's Python was made with uv (no pip inside): uv updates it
 if exist "%UV%" (
-  "%UV%" pip install --upgrade "yt-dlp[default]" --python "%PY%"
+  "%UV%" pip install --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs "yt-dlp[default]" --python "%PY%"
   if not errorlevel 1 goto ok
 )
 rem no uv: give the environment its own pip once, then update

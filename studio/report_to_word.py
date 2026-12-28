@@ -124,6 +124,43 @@ _TR = [
     (r"both hook markers sit on real section starts \((.+?)\)", r"علامتا الكورس على بداية مقاطع حقيقية (\1)"),
     (r"vocal clear - ([+-][\d.]+) dB over the backing, covered (\d+)%.*",
      r"وضوح الصوت الغنائي: \1 dB فوق الموسيقى، مغطى \2%"),
+    # why a beat is the way it is (why.py), and the checks of the genres with a form or chords of their own (genre_ways.py, club_form.py)
+    (r"(\d+) BPM: the usual tempo of (.+?) is (\d+) to (\d+)\.", r"\1 BPM: السرعة المعتادة في \2 من \3 إلى \4."),
+    (r"(\d+) BPM: the tempo you chose\.", r"\1 BPM: السرعة اللي اخترتها."),
+    (r"The tune: (.+?), a typical sound of (.+?)\.", r"آلة اللحن: \1، صوت معروف في \2."),
+    (r"The tune: (.+?), your choice\.", r"آلة اللحن: \1، من اختيارك."),
+    (r"No hook: many (.+?) songs have none\.", r"بدون كورس: كثير من أغاني \1 ما فيها كورس."),
+    (r"The hook comes first: many (.+?) songs start with it\.", r"الكورس أول: كثير من أغاني \1 تبدأ فيه."),
+    (r"Drums alone at the start and the end: a DJ can mix (.+?) in and out there\.", r"درامز لحالها في البداية والنهاية: الدي جي يقدر يدخل \1 ويطلع منه هناك."),
+    (r"no hook, on purpose: (\d+) long verses \(([\d, ]+) bars\)", r"بدون كورس عن قصد: \1 مقاطع طويلة (\2 مازورة)"),
+    (r"a short intro \((\d+)s\), then the verse", r"مقدمة قصيرة (\1 ث)، بعدها المقطع"),
+    (r"the hook comes first, on purpose: Hook 1 at (\S+), after an intro of (\d+)s", r"الكورس أول عن قصد: الكورس 1 عند \1، بعد مقدمة \2 ث"),
+    (r"(\d+) hooks, 40 s or more apart", r"\1 كورسات، بينها 40 ثانية أو أكثر"),
+    (r"one chord from outside the key: (\S+) for (\S+), borrowed from the minor key; the bass and the tune go with it", r"كورد واحد من خارج السلم: \1 بدل \2، مستعار من السلم الصغير؛ الباس واللحن يمشون معه"),
+    (r"one chord from outside the key: (\S+) for (\S+), borrowed from the dorian scale; the bass and the tune go with it", r"كورد واحد من خارج السلم: \1 بدل \2، مستعار من سلم الدوريان؛ الباس واللحن يمشون معه"),
+    (r"one chord from outside the key: (\S+) for (\S+), which pulls to the (\S+); the bass and the tune go with it", r"كورد واحد من خارج السلم: \1 بدل \2، ويسحب إلى \3؛ الباس واللحن يمشون معه"),
+    (r"one minor chord moved along whole, the bass and the tune go with it", "كورد صغير واحد يتحرك كامل، والباس واللحن يمشون معه"),
+    (r"one short tense note in the hook, a half step from where it goes", "نوتة قصيرة مشدودة في الكورس، نص خطوة عن النوتة اللي تروح لها"),
+    (r"parts without chords, on purpose: only the cowbell, the bass and the drums when the hooks begin and in parts of the verses", "أجزاء بدون كوردات عن قصد: بس الكاوبل والباس والدرامز في بداية الكورسات وفي أجزاء من المقاطع"),
+    (r"parts without chords, on purpose: only the cowbell, the bass and the drums when the hooks begin", "أجزاء بدون كوردات عن قصد: بس الكاوبل والباس والدرامز في بداية الكورسات"),
+    (r"parts without chords, on purpose: only the cowbell, the bass and the drums in parts of the verses", "أجزاء بدون كوردات عن قصد: بس الكاوبل والباس والدرامز في أجزاء من المقاطع"),
+    (r"club form: (\d+) bars of drums first, no tune before the groove", r"ترتيب نادي: \1 مازورة درامز أول، وما فيه لحن قبل الإيقاع"),
+    (r"(\d+) drops at (.+?), with kick and bass", r"\1 دروب عند \2، مع الكيك والباس"),
+    (r"the kick is out in the breakdown", "الكيك يوقف في البريك داون"),
+    (r"(\d+) bars of drums to mix out on", r"\1 مازورة درامز للخروج منها"),
+    (r"(\d+) bars of drums to mix in on", r"\1 مازورة درامز للدخول عليها"),
+    (r"the hook opens the song, then (\d+) bars for the verse", r"الكورس يفتح الأغنية، بعدها \1 مازورة للمقطع"),
+    (r"no hook to wait for: (\d+) bars to write on from the start", r"ما فيه كورس تنتظره: \1 مازورة تكتب عليها من البداية"),
+    (r"a DJ intro: drums first, on purpose", "مقدمة دي جي: الدرامز أول عن قصد"),
+    (r"the intro isn't one to mix in on", "المقدمة ما تصلح لدخول الدي جي"),
+    (r"the chord from outside the key \((.+?)\) clashes with the (.+?) at (\d+)s", r"الكورد من خارج السلم (\1) يتعارض مع \2 عند \3 ث"),
+    (r"the moved chord clashes with the (.+?) at (\d+)s", r"الكورد المتحرك يتعارض مع \1 عند \2 ث"),
+    (r"chords, bass and tune turn the corner together", "الكوردات والباس واللحن يتغيرون مع بعض"),
+    (r"the bass stays behind when a chord comes early", "الباس يتأخر لما الكورد يجي بدري"),
+    (r"chords are struck right beside the bass", "الكوردات تنضرب جنب الباس مو معه"),
+    (r"the riff hangs on a note outside the chord", "الريف معلق على نوتة برا الكورد"),
+    (r"the tense note of the hook doesn't resolve", "النوتة المشدودة في الكورس ما توصل لنهايتها"),
+    (r"the part without chords at (\d+)s isn't cowbell, bass and drums", r"الجزء بدون كوردات عند \1 ث مو كاوبل وباس ودرامز"),
 ]
 
 
@@ -480,7 +517,7 @@ def _beat_body(text, CH):
         if not l.strip():
             break
     rows = []
-    for key, ar in (("composed", L("التركيب")), ("genre DNA", L("سمات النوع")), ("producer checks", L("فحوصات المنتج")),
+    for key, ar in (("composed", L("التركيب")), ("why", L("ليش طلع كذا")), ("genre DNA", L("سمات النوع")), ("producer checks", L("فحوصات المنتج")),
                     ("signature variant", L("النسخة المميزة")), ("made in", L("مدة الصنع")), ("DJ touches", L("لمسات الدي جي")),
                     ("check", L("الفحص النهائي"))):
         if head.get(key):
@@ -541,14 +578,14 @@ def _beat_body(text, CH):
     if tv:
         B.append(_p(_run(re.sub(r"TEAM VERDICT ([\d.]+)/10", L(r"حكم الفريق \1/10"), tv.group(0)), size=9.5, color=MUTED), after=160))
     # producer checks
-    chk = [l.strip() for l in _block(text, "PRODUCER CHECKS") if l.strip().startswith(("OK", "MISSED", "FAIL"))]
+    chk = [l.strip() for l in _block(text, "PRODUCER CHECKS") if l.strip().startswith(("OK", "MISSED", "FAIL", "FIX"))]
     if chk:
         B.append(_heading(L("فحوصات المنتج"), L("البنية وسمات النوع")))
         crow, fills = [], []
         for l in sorted(chk, key=lambda x: x.startswith("OK")):
             ok = l.startswith("OK")
             st, f_ = _status(ok)
-            crow.append([_p(_run(_ar(re.sub(r"^(OK|MISSED|FAIL)\s+", "", l)), size=10), after=0), st])
+            crow.append([_p(_run(_ar(re.sub(r"^(OK|MISSED|FAIL|FIX)\s+", "", l)), size=10), after=0), st])
             fills.append([None, f_])
         B.append(_table(crow, [8400, 1500], header=[L("الفحص"), L("الحالة")], fills=fills))
     # sections
@@ -621,7 +658,7 @@ def to_word(txt_path, out_dir=WORD_DIR, reports_dir=REPORTS, lang=None):
         cards.append((f"{float(m.group(1)):g}", L("تقييم الفريق"), _grade_color(float(m.group(1)))))
     hq = re.search(r"Head of Quality: ([\d.]+)/10(?: - biggest fix: (.*))?", text)
     if hq:
-        cards.append((f"{float(hq.group(1)):g}", L("رئيس الجودة"), _grade_color(float(hq.group(1)))))
+        cards.append((f"{float(hq.group(1)):g}", L("رأي Beat Lab نفسه"), _grade_color(float(hq.group(1)))))
     m = re.search(r"similarity to the reference: (\d+)%", text)
     if m:
         v = int(m.group(1))
@@ -629,8 +666,8 @@ def to_word(txt_path, out_dir=WORD_DIR, reports_dir=REPORTS, lang=None):
     if cards:
         w = PAGE_W // len(cards)
         B.append(_table([[_card(*c) for c in cards]], [w] * len(cards), zebra=False, lines=False, fills=[[CARD] * len(cards)]))
-    if hq and hq.group(2):
-        B.append(_p(_run(L("أهم إصلاح:  "), bold=True, color=NAVY), _run(_ar(hq.group(2).strip()), color=INK), after=120))
+    if hq:   # the score never stands without its weakest point
+        B.append(_p(*([_run(L("أضعف نقطة:  "), bold=True, color=NAVY), _run(_ar(hq.group(2).strip()), color=INK)] if hq.group(2) else [_run(L("ما فيه نقطة ضعف مهمة"), color=INK)]), after=120))
     mh = re.search(r"Hook1@(\d+)s_Hook2@(\d+)s", name)
     if mh:
         h1, h2 = int(mh.group(1)), int(mh.group(2))

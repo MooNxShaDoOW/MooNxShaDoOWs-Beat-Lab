@@ -35,11 +35,11 @@ def _critique_line(ev: dict) -> str:
 def _stems_for(mp3: str) -> str:
     return os.path.join(BEATS_DIR, "stems", os.path.splitext(os.path.basename(mp3))[0])
 
-def _export_beat_stems(stems: dict, mp3: str) -> str:
+def _export_beat_stems(stems: dict, mp3: str, out_dir: str = "") -> str:
     """Settings -> 'Save stems with each new beat' (18 Dec; off by default - MooNxShaDoOW keeps only the MP3, other users may
     want them): drums / bass / melody as 320 kbps MP3s in beats\\stems\\<beat name>\\. One shared gain for all
     three, so they keep their balance and add back up to the beat; the loudest peaks at -1 dBFS."""
-    out_dir = _stems_for(mp3)
+    out_dir = out_dir or _stems_for(mp3)
     os.makedirs(out_dir, exist_ok=True)
     xs = {}
     for name_, key_ in (("drums", "drums"), ("bass", "bass"), ("melody", "harmony_all")):
@@ -98,11 +98,7 @@ def _prune_cache() -> None:
                 break
             shutil.rmtree(fp, ignore_errors=True) if os.path.isdir(fp) else os.remove(fp)
             total -= sz
-        for n in os.listdir(tempfile.gettempdir()):   # leftovers from crashed runs
-            if n.startswith(("stems_check_", "remix_", "demucs_stems_", "balance_", "split_", "ref_inspect_", "mix_split_", "exact_restyle_")):
-                fp = os.path.join(tempfile.gettempdir(), n)
-                if now - os.path.getmtime(fp) > 3600:
-                    shutil.rmtree(fp, ignore_errors=True)
+        _drop_left_work(now - 3600)   # leftovers from crashed runs
     except Exception as e:
         _warn(f"cache cleanup skipped ({str(e)[-80:]})")
 
@@ -140,8 +136,9 @@ def _cached_split(audio_path: str) -> dict:
         with GPU_LOCK:
             stems = _split_6stems_or_4stems(audio_path, tmp)
         os.makedirs(cdir, exist_ok=True)
-        for k in names:
-            shutil.copyfile(stems[k], cached[k])
+        for k in names:                                                       # (whole or not there: a stopped copy is never reused)
+            shutil.copyfile(stems[k], cached[k] + ".part")
+            os.replace(cached[k] + ".part", cached[k])
         return cached
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -212,18 +209,18 @@ def _clean_vocals(src: str, orig: dict) -> dict:
     singer"): 1) vocal-only RoFormer models (in the separator's own environment) + a min-magnitude ensemble,
     2) the leftover music cleanup: where the separated instruments are much louder than the vocal at that time and
     frequency, the vocal is turned down there (a soft Wiener-style mask). Cached next to the song's stems.
-    Returns orig with "vocals" replaced (+ "vocals_report"), or orig unchanged when the models aren't installed."""
-    c = _sep_cfg()
-    if not (c.get("vocals") and os.path.exists(SEP_PY)):
+    Without a card only 2). Returns orig with "vocals" replaced (+ "vocals_report"), or orig unchanged when the models aren't installed."""
+    models = _gfx.has_card() and bool(_sep_cfg().get("vocals")) and os.path.exists(SEP_PY)     # (without a card: hours. The cleanup alone then)
+    if not models and _gfx.has_card():
         return orig
     out = os.path.join(os.path.dirname(orig["vocals"]), "vocals_clean.wav")
     rep = {"before_db": _vocal_leak_db(orig["vocals"])}
     if not os.path.exists(out):
         raw = out[:-4] + "_models.wav"
-        with GPU_LOCK:
-            js = _sep_call(["--vocals", src, raw], 900)
-        rep["models"] = js.get("models")
-        v, sr = sf.read(raw, dtype="float32", always_2d=True)
+        if models:
+            with GPU_LOCK:
+                rep["models"] = _sep_call(["--vocals", src, raw], 900).get("models")
+        v, sr = sf.read(raw if models else orig["vocals"], dtype="float32", always_2d=True)
         inst = None
         for k in ("drums", "bass", "harmony_all"):
             x, sr2 = sf.read(orig[k], dtype="float32", always_2d=True)
@@ -368,8 +365,9 @@ def composer_instrument_names() -> list:
 
 def _mode2_limits(style_tags, mode: str) -> str:
     """Mode 2 only within what the composer plays: a remix needs one of its genres, a swap one of its instruments."""
-    if _comp is None or _rc is None:
-        return "NOT MADE: the composer isn't available on this PC (composer.py / remix_composer.py missing)."
+    gone_ = _composer_missing(remix=True)
+    if gone_:
+        return gone_
     words = style_tags if isinstance(style_tags, str) else ", ".join(map(str, style_tags or []))
     gens = ", ".join(_comp.GENRES)
     if mode == "restyle" and not _comp.genre_of(words):

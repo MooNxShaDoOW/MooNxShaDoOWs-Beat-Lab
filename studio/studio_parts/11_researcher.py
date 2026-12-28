@@ -16,7 +16,7 @@ sounding with and in of for to it its it's this that please some lock locked tig
 quick fast no effects fx short long verses verse hook first bar bars bpm minor major key notes melody same follow closely
 remake restyle swap change turn into as new another one two three i want need my just really very more less similar
 inspired by instruments instrument sounds using use replace replaced swapped keep keeping
-remix remixes remixed rmx link vocals vocal voice mode""".split())   # 18 Dec: 'couldn't look up remix'
+remix remixes remixed rmx link vocals vocal voice mode extended mix club""".split())   # 18 Dec: 'couldn't look up remix'
 _SOUND_WORDS = ["talk box", "talkbox", "synthesizer", "synth lead", "whistle", "funk bass", "slap bass", "808", "sub bass",
                 "sample", "chopped samples", "vinyl", "piano", "rhodes", "organ", "strings", "brass", "horns", "guitar",
                 "choir", "vocal chops", "flute", "bells", "pads", "arpeggio", "breakbeat", "hi-hat rolls", "cowbell",
@@ -42,6 +42,9 @@ _INSTRUMENT_WORDS = ["electric guitar", "acoustic guitar", "guitar", "piano", "s
 
 def _yt_info(url: str) -> dict:
     """YouTube metadata (no download) via yt-dlp, cached: title, artist, track, uploader, tags, description, year."""
+    own_ = _song_file.info(url, LOG_DIR)                                      # a song file from this PC: nothing to ask for
+    if own_ is not None:
+        return own_
     if not str(url).startswith(("http://", "https://")) or not os.path.exists(YTDLP):
         return {}
     cf = os.path.join(REF_CACHE_DIR, "ytinfo.json")
@@ -53,7 +56,7 @@ def _yt_info(url: str) -> dict:
     if url in cache:
         return cache[url]
     try:
-        out = subprocess.run([YTDLP, "--skip-download", "--no-playlist", "-J",
+        out = subprocess.run([*YTDLP_CMD, "--skip-download", "--no-playlist", "-J",
                               *(["--js-runtimes", f"node:{NODE_EXE}"] if os.path.exists(NODE_EXE) else []),
                               "--remote-components", "ejs:github", url],
                              capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=60).stdout
@@ -383,7 +386,7 @@ def _research_song(url: str) -> dict:
         ym = re.search(r"(?i)released (?:on |in )?(?:[A-Z][a-z]+ (?:\d{1,2}, )?)?(\d{4})", text)
         year = year or (ym.group(1) if ym else None)
     if info:
-        src.insert(0, "YouTube")
+        src.insert(0, "a song file on this PC" if _song_file.LINK.match(str(url)) else "YouTube")
     if prod and not any(f_.startswith("produced by") for f_ in facts):
         facts.append("prod. " + prod.group(1).strip())
     head = f"Song: {track}" + (f" by {artist}" if artist else "") + (f" ({year})" if year else f" (uploaded {up_year})" if up_year else "")
@@ -401,7 +404,7 @@ def _research_song(url: str) -> dict:
         why = (f"error {ws['error']}" if ws.get("error") else
                f"searched '{ws.get('query', '')}', got {ws.get('titles') or 'nothing'}"
                + (f", rejected: {'; '.join(ws['rejected'][:3])}" if ws.get("rejected") else ""))
-        out["notes"].append(f"no Wikipedia article used ({why}) - going by YouTube info and listening")
+        out["notes"].append(f"no Wikipedia article used ({why}) - going by the song's own info and listening")
     return out
 
 

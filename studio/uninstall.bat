@@ -7,4 +7,5 @@ if not exist ".venv\Scripts\pythonw.exe" (
   pause
   exit /b 0
 )
+if exist moved.bat call moved.bat
 start "" ".venv\Scripts\pythonw.exe" "%~dp0uninstall.py"

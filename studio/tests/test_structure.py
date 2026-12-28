@@ -57,7 +57,7 @@ class Structure(unittest.TestCase):
     def test_parts_load_and_tools(self):
         S = _setup.studio()
         parts = glob.glob(os.path.join(ROOT, "studio_parts", "[0-9][0-9]_*.py"))
-        self.assertEqual(len(parts), S.STUDIO_PARTS)
+        self.assertEqual(sorted(os.path.basename(p) for p in parts), list(S.STUDIO_PARTS))   # every file is loaded, in the order of its number
         self.assertEqual(sorted(S.mcp.tools), ["studio", "studio_doctor"])   # the chat model sees exactly these two
 
     def test_no_undefined_names(self):

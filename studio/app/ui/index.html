@@ -32,7 +32,7 @@
   <nav>
     <button class="nav on" data-view="create" title="Create (Ctrl+1)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Create</span></button>
     <button class="nav" data-view="library" title="Library (Ctrl+2)"><svg viewBox="0 0 24 24"><path d="M4 5h4v14H4zM10 5h4v14h-4zM16.5 5.5l3.5 1-3.5 13-3.5-1z"/></svg><span>Library</span></button>
-    <button class="nav" data-view="mixer" title="Mixer - your instruments, volumes and song rules"><svg viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16"/><rect x="3.5" y="13" width="5" height="3" rx="1"/><rect x="9.5" y="7" width="5" height="3" rx="1"/><rect x="15.5" y="15" width="5" height="3" rx="1"/></svg><span>Mixer</span></button>
+    <button class="nav" data-view="mixer" title="Mixer - your instruments, volumes and beat rules"><svg viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16"/><rect x="3.5" y="13" width="5" height="3" rx="1"/><rect x="9.5" y="7" width="5" height="3" rx="1"/><rect x="15.5" y="15" width="5" height="3" rx="1"/></svg><span>Mixer</span></button>
     <button class="nav" data-view="insights" title="Insights (Ctrl+3)"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Insights</span></button>
     <button class="nav" data-view="ratings" title="Your ratings (Ctrl+4)"><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg><span>Ratings</span></button>
     <button class="nav" data-view="health" title="Health"><svg viewBox="0 0 24 24"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span>Health</span></button>
@@ -51,7 +51,7 @@
       <h1 id="greet">What are we making<span class="grad"> today?</span></h1>
       <p class="sub">Click what you want - the studio does the rest. The only thing you ever paste is a song link (YouTube, Spotify, Apple Music, Deezer or SoundCloud).</p>
       <div id="upd" class="upd glass hidden"><b>Update available</b> <span id="upd-v" data-no-tr></span>
-        <button class="go sm" id="upd-get">See what's new</button><button class="ghost sm" id="upd-later">Later</button></div>
+        <button class="go sm" id="upd-now">Update now</button><button class="ghost sm" id="upd-get">See what's new</button><button class="ghost sm" id="upd-later">Later</button></div>
     </header>
 
     <div class="builder glass" id="builder"></div>
@@ -86,9 +86,9 @@
     <header class="sect-top">
       <h1>Library</h1>
       <div class="lib-tools">
-        <input id="lib-search" placeholder="Search beats…  ( / )">
-        <select id="lib-sort"><option value="new">Newest</option><option value="hoq">Best Head of Quality</option><option value="mine">Your score</option><option value="bpm">BPM</option></select>
-        <div class="vt" id="lib-view"></div>
+        <input id="lib-search" aria-label="Search" placeholder="Search beats…  ( / )">
+        <select id="lib-sort" aria-label="Sort by"><option value="new">Newest</option><option value="hoq">Beat Lab's own opinion: best first</option><option value="mine">Your score</option><option value="bpm">BPM</option></select>
+        <div class="vt" id="lib-view" role="group" aria-label="View"></div>
         <button class="ghost" id="lib-album-bulk" title="Put the beats shown below into an album">Album…</button>
         <button class="ghost" id="open-folder">Open folder</button>
       </div>
@@ -100,7 +100,7 @@
 
   <!-- MIXER -->
   <section class="view" id="v-mixer">
-    <header class="sect-top"><h1>Mixer</h1><span class="sub">For experts: your own instruments, volumes and song rules - and any beat, re-played your way.</span></header>
+    <header class="sect-top"><h1>Mixer</h1><span class="sub">For experts: your own instruments, volumes and beat rules - and any beat, re-played your way.</span></header>
     <div id="mx"><p class="sub">Loading…</p></div>
   </section>
 
@@ -110,7 +110,7 @@
     <div class="ins-grid">
       <div class="glass pad"><h3>By genre</h3><div id="ins-genres"></div></div>
       <div class="glass pad"><h3>How well each judge hears like you</h3><p class="sub tiny">1.0 = exactly like you, 0 = unrelated. Built from your ratings.</p><div id="ins-judges"></div></div>
-      <div class="glass pad wide"><h3>Head of Quality - last 20 beats</h3><div class="spark" id="ins-trend"></div></div>
+      <div class="glass pad wide"><h3>Beat Lab's own opinion - last 20 beats</h3><div class="spark" id="ins-trend"></div></div>
     </div>
   </section>
 
@@ -141,22 +141,24 @@
     <header class="sect-top"><h1>Settings</h1></header>
     <div class="set2">
       <nav class="set-nav" id="set-nav">
-        <a data-s="sc-lang"><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3c2.6 2.6 2.6 15.4 0 18M12 3c-2.6 2.6-2.6 15.4 0 18"/><circle cx="12" cy="12" r="9"/></svg><span>Language</span></a>
-        <a data-s="sc-you"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span>You</span></a>
-        <a data-s="sc-folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Beats folder</span></a>
-        <a data-s="sc-perf"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span>Performance</span></a>
-        <a data-s="sc-notify"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Notifications</span></a>
-        <a data-s="sc-look"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg><span>Look</span></a>
-        <a data-s="sc-keys"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg><span>Shortcuts</span></a>
+        <button data-s="sc-lang" title="Language"><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3c2.6 2.6 2.6 15.4 0 18M12 3c-2.6 2.6-2.6 15.4 0 18"/><circle cx="12" cy="12" r="9"/></svg><span>Language</span></button>
+        <button data-s="sc-you" title="You"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span>You</span></button>
+        <button data-s="sc-learn" title="Your ratings"><svg viewBox="0 0 24 24"><path d="M12 4l2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z"/></svg><span>Your ratings</span></button>
+        <button data-s="sc-folder" title="Beats folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Beats folder</span></button>
+        <button data-s="sc-perf" title="Performance"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span>Performance</span></button>
+        <button data-s="sc-notify" title="Notifications"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span>Notifications</span></button>
+        <button data-s="sc-look" title="Look"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg><span>Look</span></button>
+        <button data-s="sc-ai" title="AI apps"><svg viewBox="0 0 24 24"><path d="M8 3v5M16 3v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v3"/></svg><span>AI apps</span></button>
+        <button data-s="sc-keys" title="Shortcuts"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg><span>Shortcuts</span></button>
       </nav>
       <div class="set-main">
-        <section class="sc glass" id="sc-lang">
+        <section class="sc glass" id="sc-lang" tabindex="-1">
           <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3c2.6 2.6 2.6 15.4 0 18M12 3c-2.6 2.6-2.6 15.4 0 18"/><circle cx="12" cy="12" r="9"/></svg></span><div><h3>Language</h3><p class="sub">The app and your Word reports use this language.</p></div></div>
-          <div class="lang-grid" id="lang-grid"></div>
+          <div class="lang-grid" id="lang-grid" role="group" aria-label="Language"></div>
           <div class="sr"><div class="sr-t"><b>Remake my Word reports in this language</b><small id="remake-out"></small></div>
             <div class="sr-c"><button class="ghost sm" id="remake-word">Remake</button></div></div>
         </section>
-        <section class="sc glass" id="sc-you">
+        <section class="sc glass" id="sc-you" tabindex="-1">
           <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span><div><h3>You</h3><p class="sub">Your name goes on every beat as the artist (MP3 tags - Explorer, phones, players). New beats go into the album below.</p></div></div>
           <div class="sr"><div class="sr-t"><b>Nickname</b></div>
             <div class="sr-c"><input class="sin" id="set-nick" maxlength="60" placeholder="Your producer name" spellcheck="false"></div></div>
@@ -165,34 +167,44 @@
           <datalist id="album-list"></datalist>
           <div class="sr"><div class="sr-t"><b>Update the tags on all my beats</b><small id="retag-out">Puts your name, a readable title, genre, BPM and key on older beats too. The audio isn't touched.</small></div>
             <div class="sr-c"><button class="ghost sm" id="retag-all">Update</button></div></div>
-          <label class="sr"><div class="sr-t"><b>Producer tag at the start of each beat</b><small>On by default: MooNxShaDoOW's tag - a credit to the studio's creator. Use your own below, or switch it off.</small></div><span class="tg"><input type="checkbox" id="set-tag"><span></span></span></label>
+          <label class="sr"><div class="sr-t"><b>Producer tag at the start of each beat</b><small>Off until you switch it on. MooNxShaDoOW's tag is a credit to the studio's creator - or use your own below.</small></div><span class="tg"><input type="checkbox" id="set-tag"><span></span></span></label>
           <div class="sr"><div class="sr-t"><b>Your own tag</b><small>An audio file of your tag (up to 8 s). Default = MooNxShaDoOW's tag.</small></div></div>
-          <div class="folder-row"><input id="set-tagfile" spellcheck="false" data-no-tr><button class="ghost sm" id="pick-tag">Choose…</button><button class="ghost sm" id="default-tag">Default</button></div>
+          <div class="folder-row"><input id="set-tagfile" aria-label="Your own tag" spellcheck="false"><button class="ghost sm" id="pick-tag">Choose…</button><button class="ghost sm" id="default-tag">Default</button></div>
         </section>
-        <section class="sc glass" id="sc-folder">
+        <section class="sc glass" id="sc-learn" tabindex="-1">
+          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M12 4l2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z"/></svg></span><div><h3>Your ratings</h3></div></div>
+          <label class="sr"><div class="sr-t"><b>Let my ratings steer new beats a little</b><small>Between drafts that are equally good, it plays the one closer to the beats you rated 8 to 10. It never goes against the genre, and it starts after five clear ratings (8 to 10, or 1 to 4) in a genre.</small></div><span class="tg"><input type="checkbox" id="set-learn"><span></span></span></label>
+          <div class="sr"><div class="sr-t"><b>Forget what it learned</b><small>Starts again from now. Your ratings stay.</small></div>
+            <div class="sr-c"><button class="ghost sm" id="learn-forget">Forget</button></div></div>
+        </section>
+        <section class="sc glass" id="sc-folder" tabindex="-1">
           <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><div><h3>Beats folder</h3><p class="sub">Where new beats are saved. The library shows this folder.</p></div></div>
-          <div class="folder-row"><input id="set-beats" spellcheck="false" data-no-tr><button class="ghost sm" id="pick-beats">Choose…</button><button class="ghost sm" id="default-beats">Default</button></div>
+          <div class="folder-row"><input id="set-beats" aria-label="Beats folder" spellcheck="false"><button class="ghost sm" id="pick-beats">Choose…</button><button class="ghost sm" id="default-beats">Default</button></div>
           <label class="sr"><div class="sr-t"><b>Save stems with each new beat</b><small>Drums, bass and melody as separate MP3s in the stems folder - about 25 MB more per beat.</small></div><span class="tg"><input type="checkbox" id="set-stems"><span></span></span></label>
         </section>
-        <section class="sc glass" id="sc-perf">
-          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg></span><div><h3>Performance</h3><p class="sub">Light does one thing at a time on half the CPU - for older PCs or while you game. Balanced runs at low priority, so what you're doing comes first, and does two things at once when the PC has room. Best quality auditions two takes per beat. All of them slow down by themselves when the PC is busy - same beats, only the time changes.</p></div></div>
-          <div class="seg wide" id="seg-profile"></div>
+        <section class="sc glass" id="sc-perf" tabindex="-1">
+          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg></span><div><h3>Performance</h3><p class="sub">Light does one thing at a time on half the CPU - for older PCs or while you game. Balanced runs at low priority, so what you're doing comes first, and does two things at once when the PC has room. Best quality auditions three takes per beat. All of them slow down by themselves when the PC is busy - same beats, only the time changes.</p></div></div>
+          <div class="seg wide" id="seg-profile" role="group" aria-label="Performance"></div>
         </section>
-        <section class="sc glass" id="sc-notify">
+        <section class="sc glass" id="sc-notify" tabindex="-1">
           <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></span><div><h3>When a job finishes</h3></div></div>
           <label class="sr"><div class="sr-t"><b>Soft chime</b></div><span class="tg"><input type="checkbox" id="set-chime"><span></span></span></label>
           <label class="sr"><div class="sr-t"><b>Windows notification when the app is in the background</b></div><span class="tg"><input type="checkbox" id="set-notify"><span></span></span></label>
           <label class="sr"><div class="sr-t"><b>Tell me when there's an update (checks GitHub once a day)</b></div><span class="tg"><input type="checkbox" id="set-updates"><span></span></span></label>
         </section>
-        <section class="sc glass" id="sc-look">
+        <section class="sc glass" id="sc-look" tabindex="-1">
           <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></span><div><h3>Look</h3></div></div>
-          <div class="sr"><div class="sr-t"><b>Theme</b></div><div class="sr-c"><div class="seg" id="seg-theme"></div></div></div>
-          <div class="sr"><div class="sr-t"><b>Density</b></div><div class="sr-c"><div class="seg" id="seg-density"></div></div></div>
-          <div class="sr"><div class="sr-t"><b>Accent</b></div><div class="sr-c"><div class="swatches" id="swatches"></div></div></div>
+          <div class="sr"><div class="sr-t"><b>Theme</b></div><div class="sr-c"><div class="seg" id="seg-theme" role="group" aria-label="Theme"></div></div></div>
+          <div class="sr"><div class="sr-t"><b>Density</b></div><div class="sr-c"><div class="seg" id="seg-density" role="group" aria-label="Density"></div></div></div>
+          <div class="sr"><div class="sr-t"><b>Accent</b></div><div class="sr-c"><div class="swatches" id="swatches" role="group" aria-label="Accent"></div></div></div>
         </section>
-        <section class="sc glass" id="sc-keys">
+        <section class="sc glass" id="sc-ai" tabindex="-1">
+          <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><path d="M8 3v5M16 3v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v3"/></svg></span><div><h3>Connect to an AI app</h3><p class="sub">Ask for a beat in the AI app's chat, and Beat Lab makes it here. This is optional: Beat Lab works fully without it.</p></div></div>
+          <div id="ai-apps"></div>
+        </section>
+        <section class="sc glass" id="sc-keys" tabindex="-1">
           <div class="sc-h"><span class="sc-ic"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg></span><div><h3>Shortcuts</h3></div></div>
-          <div class="keys2"><div class="kr"><span>Commands</span><span class="kbd" data-no-tr>Ctrl K</span></div><div class="kr"><span>Play / pause</span><span class="kbd" data-no-tr>Space</span></div><div class="kr"><span>Seek 5 s</span><span class="kbd" data-no-tr>← →</span></div><div class="kr"><span>Volume</span><span class="kbd" data-no-tr>↑ ↓</span></div><div class="kr"><span>Mute</span><span class="kbd" data-no-tr>M</span></div><div class="kr"><span>Full screen</span><span class="kbd" data-no-tr>F11</span></div><div class="kr"><span>Search</span><span class="kbd" data-no-tr>/</span></div><div class="kr"><span>Pages</span><span class="kbd" data-no-tr>Ctrl 1-4</span></div><div class="kr"><span>Back / forward</span><span class="kbd" data-no-tr>Mouse 4 / 5</span></div><div class="kr"><span>Close</span><span class="kbd" data-no-tr>Esc</span></div></div>
+          <div class="keys2"><div class="kr"><span>Commands</span><span class="kbd" data-no-tr>Ctrl K</span></div><div class="kr"><span>Play / pause</span><span class="kbd" data-no-tr>Space</span></div><div class="kr"><span>Press the focused button</span><span class="kbd" data-no-tr>Space / Enter</span></div><div class="kr"><span>Seek 5 s</span><span class="kbd" data-no-tr>← →</span></div><div class="kr"><span>Volume</span><span class="kbd" data-no-tr>↑ ↓</span></div><div class="kr"><span>Mute</span><span class="kbd" data-no-tr>M</span></div><div class="kr"><span>Full screen</span><span class="kbd" data-no-tr>F11</span></div><div class="kr"><span>Search</span><span class="kbd" data-no-tr>/</span></div><div class="kr"><span>Pages</span><span class="kbd" data-no-tr>Ctrl 1-4</span></div><div class="kr"><span>Back / forward</span><span class="kbd" data-no-tr>Mouse 4 / 5</span></div><div class="kr"><span>Close</span><span class="kbd" data-no-tr>Esc</span></div></div>
         </section>
       </div>
     </div>
@@ -209,7 +221,7 @@
 <footer class="player glass hidden" id="player">
   <button class="pp" id="pp" title="Play / pause (Space)"><svg viewBox="0 0 24 24" id="pp-ic"><path d="M7 5l12 7-12 7z"/></svg></button>
   <div class="p-meta"><div class="p-title" id="p-title">-</div><div class="p-sub" id="p-sub"></div></div>
-  <div class="p-wave" id="p-wave"><canvas id="p-canvas"></canvas><div class="p-hooks" id="p-hooks"></div></div>
+  <div class="p-wave" id="p-wave" role="slider" tabindex="0" aria-label="Place in the beat" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><canvas id="p-canvas"></canvas><div class="p-hooks" id="p-hooks"></div></div>
   <div class="p-time" id="p-time">0:00</div>
   <div class="p-vol" id="p-vol">
     <button class="vol-btn" id="vol-btn" title="Mute (M)"><svg viewBox="0 0 24 24" id="vol-ic"></svg></button>
@@ -219,9 +231,9 @@
   <audio id="audio" preload="metadata"></audio>
 </footer>
 
-<div class="palette hidden" id="palette"><div class="pal-card glass"><input id="pal-in" placeholder="Search pages and commands…"><div id="pal-list"></div></div></div>
-<div class="toast" id="toast"></div>
-<div class="modal hidden" id="modal"><div class="modal-card glass"><button class="x" id="modal-x">×</button><div id="modal-body"></div></div></div>
+<div class="palette hidden" id="palette"><div class="pal-card glass" role="dialog" aria-modal="true" aria-label="Command palette"><input id="pal-in" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Search" placeholder="Search pages and commands…"><div id="pal-list" role="listbox" aria-label="Commands"></div></div></div>
+<div class="toast" id="toast" role="status"></div>
+<div class="modal hidden" id="modal"><div class="modal-card glass" role="dialog" aria-modal="true" aria-labelledby="modal-h"><button class="x" id="modal-x" title="Close">×</button><div id="modal-body"></div></div></div>
 <script>
 // self-repair: if the page's code didn't arrive (the window opened before the studio was answering), load the page again
 (function () {
@@ -232,11 +244,16 @@
 })();
 </script>
 <script src="/ui/i18n.js" onerror="__loadFail()"></script>
+<script src="/ui/a11y.js" onerror="__loadFail()"></script>
 <script src="/ui/app.js" onerror="__loadFail()"></script>
+<script src="/ui/update.js" onerror="__loadFail()"></script>
+<script src="/ui/connect.js" onerror="__loadFail()"></script>
+<script src="/ui/voice.js" onerror="__loadFail()"></script>
 <script src="/ui/builder.js" onerror="__loadFail()"></script>
 <script src="/ui/guide.js" onerror="__loadFail()"></script>
 <script src="/ui/preview.js" onerror="__loadFail()"></script>
 <script src="/ui/mixer.js" onerror="__loadFail()"></script>
+<script src="/ui/notes.js" onerror="__loadFail()"></script>
 <script src="/ui/mysounds.js" onerror="__loadFail()"></script>
 </body>
 </html>

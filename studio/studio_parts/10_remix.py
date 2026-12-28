@@ -7,7 +7,7 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
                       force_cover: bool = False, _carry: list | None = None) -> str:
     """Shared engine for Mode 2A ('swap': keep the original groove and drums pattern, new instruments)
     and Mode 2B ('restyle': keep only melody/chords/vocals, new genre arrangement). Original vocals on top.
-    MooNxShaDoOW 17 Dec, "ace out": both are played by the studio's composer with its real instruments - nothing else."""
+    Both are played by the studio's composer with its real instruments - nothing else."""
     lim_ = _mode2_limits(style_tags, mode)
     if lim_:
         return _finish(lim_)
@@ -124,7 +124,7 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
         words_2a = style_tags if isinstance(style_tags, str) else ", ".join(map(str, style_tags))
         if new is None and mode == "swap" and _comp is not None and _rc is not None:
             # MODE 2A, COMPOSED (MooNxShaDoOW 16 Dec): the song's own drums + bass stay (the real groove); the instruments he
-            # named replay its chords and melody loop - only if the studio has those instruments (else the AI engine)
+            # named replay its chords and melody loop - only if the studio has those instruments
             try:
                 asked_ = _comp.asked_instruments(words_2a, _ins.available(os.path.join(STUDIO_DIR, "samples"), FFMPEG))
                 if asked_:
@@ -145,7 +145,7 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
             except Exception as e:
                 new = None
                 _warn(f"composed swap failed ({str(e)[-100:]})")
-        if new is None:   # "ace out": no AI engine to fall back on - say so instead
+        if new is None:   # nothing else can play it - say so
             raise RuntimeError("the composer couldn't play this remix - " + ("; ".join(_WARNINGS[-2:]) or "unknown reason"))
 
         default_name = f"{_name_part(title, 'Song', 32)}_{_guess_genre(style_tags if isinstance(style_tags, str) else ' '.join(map(str, style_tags))) or 'New'}_Remix"
@@ -253,8 +253,8 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
             elif vp:
                 if vp["over_db"] < 2.0 or vp["masked"] > 0.45:
                     vox_gain = round(min(4.0, max(1.0, 4.0 - vp["over_db"])), 1)
-                elif vp["over_db"] > 13.0:
-                    vox_gain = round(max(-6.0, min(-1.0, 9.0 - vp["over_db"])), 1)   # aim for ~+9 dB, like a vocal-forward release
+                elif vp["over_db"] > 9.0:
+                    vox_gain = round(max(-6.0, min(-1.0, 6.0 - vp["over_db"])), 1)   # the middle of what releases do (+2..+11): at +9 the beat was gone
                 vp2 = _tc.vocal_presence(orig["vocals"], [drums_src, new["bass"], new["harmony_all"]], REMIX_VOX_LIFT_DB + vox_gain, FFMPEG) if vox_gain else vp
                 _REMIX_STAGE["vocal"] = {"before": vp, "after": vp2 or vp, "gain": vox_gain}
         except Exception as e:
@@ -264,8 +264,11 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
         shutil.copyfile(drums_src, os.path.join(stems_folder, "drums.wav"))
         shutil.copyfile(new["bass"], os.path.join(stems_folder, "bass.wav"))
         shutil.copyfile(new["harmony_all"], os.path.join(stems_folder, "melody.wav"))
-        _sidechain_vocal_master(orig["vocals"], drums_src, new["bass"], new["harmony_all"], final_mp3, float(full_dur),
+        made_ = os.path.join(work_dir, "finished_" + os.path.basename(final_mp3))
+        _sidechain_vocal_master(orig["vocals"], drums_src, new["bass"], new["harmony_all"], made_, float(full_dur),
                                 fade=6.0 if real_dur > REMIX_MAX_DUR else 2.5, vocal_gain_db=vox_gain)   # longer fade when the song had to be cut
+        _name_remix(made_, title, g_comp or src_genre, _short_key(key_str), bpm)
+        final_mp3 = _deliver(made_, final_mp3)
         ok, why = _verify_audio_quality(final_mp3)
         if not ok:
             _warn(f"final mix quality check: {why}")
@@ -300,7 +303,7 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
             _cr.remember_source(final_mp3, real_src, FFMPEG, backing_path=backing_wav or None)
         return _finish((f"SUCCESS\nfile: {final_mp3}\nsource_title: {title}\n" + (f"source_genre: {src_genre} ({src_how})\n" if src_genre else "") + f"bpm: {bpm_int}\nmusical_key: {key_str}\n"
                 + "".join(f"hook {i_ + 1}: {_mmss(a_)} (the song's own chorus)\n" for i_, (a_, b_) in enumerate((_REMIX_STAGE.get("song_hooks") or [])[:3]))
-                + f"duration_sec: {full_dur}\nseed: {seed_val}\n{method_line}\nengine: {'the studio composer + real instruments (no AI audio)' if method == 'composed' else _engine_name()}\n"
+                + f"duration_sec: {full_dur}\nseed: {seed_val}\n{method_line}\nengine: the studio composer + real instruments (no AI audio)\n"
                 + (f"producer: {'; '.join(_REMIX_STAGE['producer_moves'][2][:6])}\n" if _REMIX_STAGE.get("producer_moves") else "") + (f"stems: {stems_folder}\n" if KEEP_STEMS else "") + f"{_tc.short_line(chk)}"))
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -635,7 +638,7 @@ def _split_two_links(song, tags, style_song):
         return song, rest, m.group(0).rstrip(").,'\"")
     return song, tags, style_song
 
-def _genre_from_song(style_song: str, title_hint: str = "") -> tuple:
+def _genre_from_song(style_song: str, title_hint: str = "", club: bool = False) -> tuple:
     """Download the style song, take its instrumental (no vocals) and identify its genre.
     Returns (genre, report line)."""
     local = resolve_audio(style_song)
@@ -653,7 +656,7 @@ def _genre_from_song(style_song: str, title_hint: str = "") -> tuple:
         subprocess.run([FFMPEG, "-y", "-v", "error", "-i", st["drums"], "-i", st["bass"], "-i", st["harmony_all"],
                         "-filter_complex", "amix=inputs=3:normalize=0", "-t", "120", "-ac", "1", "-ar", "48000", guide],
                        check=True, capture_output=True)
-        det, how = _detect_genre(title, guide)
+        det, how = _detect_genre(title, guide, backing=True, club=club, drums=st["drums"] if club else "")
     finally:
         if os.path.exists(guide):
             os.remove(guide)
@@ -673,8 +676,6 @@ def _remix_takes(song, tags, output_name, seed, mode, takes, cover_strength):
     _SPEC_CTX.update(mode=crit_mode, core=_wanted_instruments(hint))   # what the Instrument Specialist listens for
     if n == 1:
         runs = [dict(strength_override=base)]
-    elif _complete_available():   # complete mode has no strength knob: takes are simply different seeds
-        runs = [dict(name_suffix=f"_v{i + 1}") for i in range(n)]
     else:
         levels = {2: [base - 0.1, base + 0.1], 3: [base - 0.1, base, base + 0.1]}[n]
         runs = [dict(strength_override=round(max(0.3, min(0.98, lv)), 2)) for lv in levels]
@@ -803,7 +804,7 @@ def swap_instruments_remix(song_query_or_file: str = "", new_instruments: str | 
             return "ERROR: new_instruments is required (e.g. 'oud, darbuka'). DO NOT RETRY without it: use the instruments the user asked for."
         return _finish(style_line + _remix_takes(song_q, tags, output_name, seed, "swap", takes, cover_strength))
     except Exception as e:
-        return _finish(f"ERROR: {e}\n{traceback.format_exc()[-600:]}")
+        return _finish("ERROR: " + __import__("plain_errors").say(e))
 
 def restyle_song_exact_melody(song_query_or_file: str = "", target_genre_tags: str | list = "",
                               output_name: str = "", seed: int | str | None = -1,
@@ -831,7 +832,7 @@ def restyle_song_exact_melody(song_query_or_file: str = "", target_genre_tags: s
             return "ERROR: target_genre_tags is required (e.g. 'trap'), or style_song = a link whose genre to copy. DO NOT RETRY without it."
         return _finish(style_line + _remix_takes(song_q, tags, output_name, seed, "restyle", takes, cover_strength))
     except Exception as e:
-        return _finish(f"ERROR: {e}\n{traceback.format_exc()[-600:]}")
+        return _finish("ERROR: " + __import__("plain_errors").say(e))
 
 def _find_beats(raw: str) -> list:
     """Comma-separated names / 'latest' / wildcards like 'Ether_Synthwave_Remix*' -> existing files in Desktop/beats."""
@@ -919,6 +920,9 @@ _LITTLE = r"(a little|a bit|slightly|a touch|little)"
 _LOT = r"(a lot|much|way|very|lots|really)"
 
 
+QUICK_CHANGES = ("dark", "bright", "bass_up", "bass_down", "pocket", "hooks", "punch", "louder", "quieter", "wide")
+
+
 def _amounts(want: str) -> dict:
     """How strongly each change was asked for: 0.5 a little, 1 normal, 2 a lot (per comma / 'and' clause)."""
     out = {}
@@ -931,6 +935,132 @@ def _amounts(want: str) -> dict:
                         ("louder", r"louder"), ("quieter", r"quieter|softer"), ("wide", r"wider|more stereo")):
             if re.search(rx, cl) and key not in out:
                 out[key] = f
+    return out
+
+
+def _quick_graph(do: dict, hooks: list, whole: bool = True) -> str:
+    """The filters of one quick change, [0:a] -> [out]. hooks: [(from s, to s)], every hook of the beat.
+    whole=False: only what adds up (tone, width, verse and hook levels), so changed stems still make the changed mix."""
+    lo = 2.0 * (do.get("bass_up", 0) - do.get("bass_down", 0))
+    hi = 2.0 * do.get("bright", 0) - 2.5 * do.get("dark", 0)
+    pocket, bigger, punch, wide = (do.get(k, 0) for k in ("pocket", "hooks", "punch", "wide"))
+    chain = f"bass=g={lo:.1f}:f=100:w=0.6,treble=g={hi:.1f}:f=5000:w=0.6"
+    if punch:
+        if whole:
+            chain += f",acompressor=threshold=-20dB:ratio={1 + 1.5 * punch:.2f}:attack=25:release=140:makeup={1 + 0.4 * punch:.2f}"
+        chain += f",equalizer=f=4000:t=q:w=1.0:g={1.5 * punch:.2f}"
+    if wide:   # widen only above ~150 Hz: the kick and 808 stay mono and solid
+        # (only the side signal is touched: L += k*S, R -= k*S, S = (L-R)/2 high-passed - the middle stays exactly as it was)
+        chain += (f",asplit=2[wa][wb];[wb]pan=mono|c0=0.5*c0-0.5*c1,highpass=f=150:p=2,volume={0.25 * wide:.3f},"
+                  f"pan=stereo|c0=c0|c1=-1*c0[ws];[wa][ws]amix=inputs=2:normalize=0")
+    dip = f"equalizer=f=1800:t=q:w=1.0:g={-min(6, 4 * pocket):.1f}" if pocket else ""
+    if hooks and (pocket or bigger):
+        hook = "+".join(f"(clip((t-{a:.3f})/0.08,0,1)*clip(({b:.3f}-t)/0.08,0,1))" for a, b in hooks)
+        vchain = (dip + "," if dip else "") + f"volume={10 ** (-1.5 * bigger / 20) * 0.94 if bigger else 0.94:.3f}"
+        return (f"[0:a]{chain},asetnsamples=n=128:p=0,asplit=2[v][h];[v]{vchain},volume='1-({hook})':eval=frame[vv];"
+                f"[h]volume='{hook}':eval=frame[hh];[vv][hh]amix=inputs=2:normalize=0[out]")
+    return f"[0:a]{chain}{',' + dip if dip else ''}[out]"
+
+
+def _quick_says(do: dict, hooks: list) -> list:
+    """The quick change in words, for the report."""
+    how = lambda f: "a little " if f < 1 else "a lot " if f > 1 else ""
+    out = []
+    for k, sign, word, where in (("dark", -2.5, "darker", "above 5 kHz"), ("bright", 2.0, "brighter", "above 5 kHz"),
+                                 ("bass_up", 2.0, "more bass", "under 100 Hz"), ("bass_down", -2.0, "less bass", "under 100 Hz")):
+        if do.get(k):
+            out.append(f"{how(do[k])}{word} ({sign * do[k]:+.1f} dB {where})")
+    if do.get("punch"):
+        out.append(f"{how(do['punch'])}punchier drums (slow-attack compression lets every hit through + {1.5 * do['punch']:.1f} dB snap at 4 kHz)")
+    if do.get("wide"):
+        out.append(f"{how(do['wide'])}wider (stereo sides +{round(25 * do['wide'])}%, the low end stays in the middle)")
+    if do.get("pocket"):
+        out.append(f"{how(do['pocket'])}vocal pocket {'in the verses' if hooks else 'in the whole beat'} (melody dipped {min(6, 4 * do['pocket']):.0f} dB at 1-3 kHz)")
+    if do.get("hooks") and hooks:
+        out.append(f"verses {1.5 * do['hooks']:.1f} dB lower so the {'hook hits' if len(hooks) == 1 else f'{len(hooks)} hooks hit'} harder")
+    return out
+
+
+def _quick_level(do: dict, base: float) -> float:
+    """The loudness a quick change ends at: the beat's own, unless louder / quieter was asked for."""
+    if "louder" in do:   # a beat that is already louder than -9 is never turned down for it
+        return max(base, min(-9.0, base + {0.5: 0.5, 1.0: 1.0, 2.0: 2.0}.get(do["louder"], 1.0)))
+    return base - {0.5: 0.75, 1.0: 1.5, 2.0: 3.0}.get(do["quieter"], 1.5) if "quieter" in do else base
+
+
+def _quick_steps(steps) -> list:
+    """Quick changes as they are stored with a beat, checked: [{"do": {change: strength}, "hooks": [[from, to], ...]}]."""
+    out = []
+    for x in steps if isinstance(steps, (list, tuple)) else []:
+        try:
+            do = {k: float(v) for k, v in x["do"].items() if k in QUICK_CHANGES and 0 < float(v) <= 2}
+            hooks = [[float(a), float(b)] for a, b in x.get("hooks") or [] if 0 <= float(a) < float(b)]
+        except (TypeError, ValueError, KeyError, AttributeError):
+            continue
+        if do:
+            out.append({"do": do, "hooks": hooks})
+    return out
+
+
+def _quick_apply(src: str, out_wav: str, steps: list, cut: float = 0.0) -> float:
+    """Puts quick changes on a finished master, one after the other, as they were made. Two passes like the main master: render, MEASURE the
+    loudness, then one fixed gain + limiter (a one-pass loudness filter rides the level and flattens the hooks). cut: what the finished file was turned down by after src. -> loudness aimed at"""
+    # 23 Dec: the level stays the beat's own. It was a fixed -11 LUFS from the older masters, so "darker" made a -14 beat 3 dB louder
+    base = _tc.measure_master(src, FFMPEG).get("lufs")
+    target = -14.0 if base is None or not -30 < base < -5 else float(base) + cut
+    now, mid = src, out_wav + ".pass1.wav"
+    try:
+        for i, x in enumerate(steps):
+            target = _quick_level(x["do"], target)
+            subprocess.run([FFMPEG, "-y", "-v", "error", "-i", now, "-filter_complex", _quick_graph(x["do"], x["hooks"]), "-map", "[out]", "-c:a", "pcm_f32le", mid],
+                           check=True, capture_output=True)
+            lu = _tc.measure_master(mid, FFMPEG).get("lufs")
+            gain = max(-10.0, min(10.0, target - lu)) if lu is not None else 0.0
+            step_wav = f"{out_wav}.{i}.wav"
+            subprocess.run([FFMPEG, "-y", "-v", "error", "-i", mid, "-af", f"volume={gain:.2f}dB,alimiter=limit=0.79:level=false:attack=3:release=60",
+                            "-c:a", "pcm_f32le", step_wav], check=True, capture_output=True)
+            if now != src:
+                os.remove(now)
+            now = step_wav
+        os.replace(now, out_wav)
+    finally:
+        for f in [mid] + [f"{out_wav}.{i}.wav" for i in range(len(steps))]:
+            if os.path.exists(f):
+                os.remove(f)
+    return target
+
+
+def _quick_sound(x, steps: list, sr: int = 44100):
+    """The adding-up part of the quick changes on a stem or the unmastered mix (numpy, n x 2)."""
+    for st in steps:
+        r = subprocess.run([FFMPEG, "-v", "error", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "pipe:0", "-filter_complex", _quick_graph(st["do"], st["hooks"], False),
+                            "-map", "[out]", "-ac", "2", "-ar", str(sr), "-f", "f32le", "pipe:1"], input=np.asarray(x, "<f4").tobytes(), check=True, capture_output=True)
+        x = np.frombuffer(r.stdout, "<f4").reshape(-1, 2)
+    return x
+
+
+def _hook_places(name: str, src: str, pj=None) -> list:
+    """Every hook of a beat [(from s, to s)]: its project knows them; else its report; else the file name (one or two)."""
+    got = []
+    if pj:
+        S = pj["S"]
+        got = [(b0 * S.bar_s, (b0 + nb) * S.bar_s) for n, b0, nb in S.sections if n.startswith("hook")]
+    else:
+        m = re.search(r"_(\d{2,3})BPM_.*?Hook1@(\d+)s(?:_Hook2@(\d+)s)?", name)
+        if m:
+            try:
+                with open(os.path.join(LOG_DIR, "sessions", name + ".txt"), encoding="utf-8") as fh:
+                    line = re.search(r"(?m)^hook_sections: (.+)$", fh.read())
+                got = [(int(a) * 60 + int(b), int(c) * 60 + int(d)) for a, b, c, d in re.findall(r"(\d+):(\d\d)-(\d+):(\d\d)", line.group(1))] if line else []
+            except OSError:
+                pass
+            got = got or _hook_sections(int(m.group(2)), int(m.group(3) or m.group(2)), int(m.group(1)), float(sf.info(src).duration))[0]
+    out = []
+    for a, b in sorted((float(a), float(b)) for a, b in got):   # two hooks in a row are one stretch
+        if out and a <= out[-1][1] + 0.05:
+            out[-1] = (out[-1][0], max(b, out[-1][1]))
+        elif b > a:
+            out.append((a, b))
     return out
 
 
@@ -948,76 +1078,37 @@ def revise_track(file: str = "latest", request: str = "", track: str = "", chang
         return _finish("ERROR: that beat was not found in Desktop/beats. DO NOT RETRY - ask which file.")
     src = found[0]
     name = os.path.splitext(os.path.basename(src))[0]
-    m = re.search(r"_(\d{2,3})BPM_.*Hook1@(\d+)s_Hook2@(\d+)s", name)
-    lo = hi = 0.0
-    done = []
-    A = _amounts(want)
-    how = lambda f: "a little " if f < 1 else "a lot " if f > 1 else ""
-    if "dark" in A:
-        hi -= 2.5 * A["dark"]; done.append(f"{how(A['dark'])}darker ({-2.5 * A['dark']:+.1f} dB above 5 kHz)")
-    if "bright" in A:
-        hi += 2.0 * A["bright"]; done.append(f"{how(A['bright'])}brighter ({2.0 * A['bright']:+.1f} dB above 5 kHz)")
-    if "bass_up" in A:
-        lo += 2.0 * A["bass_up"]; done.append(f"{how(A['bass_up'])}more bass ({2.0 * A['bass_up']:+.1f} dB under 100 Hz)")
-    if "bass_down" in A:
-        lo -= 2.0 * A["bass_down"]; done.append(f"{how(A['bass_down'])}less bass ({-2.0 * A['bass_down']:+.1f} dB under 100 Hz)")
-    pocket, bigger, punch = A.get("pocket", 0), A.get("hooks", 0), A.get("punch", 0)
-    if punch:
-        done.append(f"{how(punch)}punchier drums (slow-attack compression lets every hit through + {1.5 * punch:.1f} dB snap at 4 kHz)")
-    # 23 Dec: the level stays the beat's own. It was a fixed -11 LUFS from the older masters, so "darker" made a -14 beat 3 dB louder
-    base_ = _tc.measure_master(src, FFMPEG).get("lufs")
-    base_ = -14.0 if base_ is None or not -30 < base_ < -5 else float(base_)
-    target = (min(-9.0, base_ + {0.5: 0.5, 1.0: 1.0, 2.0: 2.0}[A["louder"]]) if "louder" in A else
-              base_ - {0.5: 0.75, 1.0: 1.5, 2.0: 3.0}[A["quieter"]] if "quieter" in A else base_)
-    if target != base_:
-        done.append(f"level {target:.1f} LUFS")
-    wide = A.get("wide", 0)
-    if wide:
-        done.append(f"{how(wide)}wider (stereo sides +{round(25 * wide)}%, the low end stays in the middle)")
-    if (pocket or bigger) and not m:
-        _warn("no hook times in the file name - verse/hook changes applied to the whole beat")
-    chain = f"bass=g={lo:.1f}:f=100:w=0.6,treble=g={hi:.1f}:f=5000:w=0.6"
-    if punch:
-        chain += (f",acompressor=threshold=-20dB:ratio={1 + 1.5 * punch:.2f}:attack=25:release=140:makeup={1 + 0.4 * punch:.2f},"
-                  f"equalizer=f=4000:t=q:w=1.0:g={1.5 * punch:.2f}")
-    if wide:   # widen only above ~150 Hz: the kick and 808 stay mono and solid
-        # (only the side signal is touched: L += k*S, R -= k*S, S = (L-R)/2 high-passed - the middle stays exactly as it was)
-        chain += (f",asplit=2[wa][wb];[wb]pan=mono|c0=0.5*c0-0.5*c1,highpass=f=150:p=2,volume={0.25 * wide:.3f},"
-                  f"pan=stereo|c0=c0|c1=-1*c0[ws];[wa][ws]amix=inputs=2:normalize=0")
-    if (pocket or bigger) and m:
-        bpm, h1, h2 = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        dur = float(sf.info(src).duration)
-        secs, _ = _hook_sections(h1, h2, bpm, dur)
-        hook = "+".join(f"(clip((t-{a:.3f})/0.08,0,1)*clip(({b:.3f}-t)/0.08,0,1))" for a, b in secs)
-        vchain = (f"equalizer=f=1800:t=q:w=1.0:g={-min(6, 4 * pocket):.1f}," if pocket else "") + \
-            f"volume={10 ** (-1.5 * bigger / 20) * 0.94 if bigger else 0.94:.3f}"
-        fc = (f"[0:a]{chain},asetnsamples=n=128,asplit=2[v][h];[v]{vchain},volume='1-({hook})':eval=frame[vv];"
-              f"[h]volume='{hook}':eval=frame[hh];[vv][hh]amix=inputs=2:normalize=0[out]")
-        if pocket:
-            done.append(f"{how(pocket)}vocal pocket in the verses (melody dipped {min(6, 4 * pocket):.0f} dB at 1-3 kHz)")
-        if bigger:
-            done.append(f"verses {1.5 * bigger:.1f} dB lower so the hooks hit harder")
-    else:
-        fc = f"[0:a]{chain}[out]"
-    if not done:
+    pj = _load_project(name)
+    do = _amounts(want)
+    hooks = _hook_places(name, src, pj) if "pocket" in do or "hooks" in do else []
+    if "hooks" in do and not hooks:
+        do.pop("hooks")
+        if not do:
+            return _finish("ERROR: This beat has no hook, so there is no hook to make bigger. Pick another change, like darker or more bass.")
+        _warn("this beat has no hook, so 'bigger hooks' was left out")
+    done = _quick_says(do, hooks)
+    if not do:
         return _finish("ERROR: no change I know in that request. I can do: darker, brighter, more bass, less bass, "
                        "emptier verses (space for vocals), bigger hooks, punchier drums, louder, quieter, wider - each a little or a lot. DO NOT RETRY - ask the user.")
+    step = {"do": do, "hooks": [[round(a, 3), round(b, 3)] for a, b in hooks]}
     out = _unique_path(os.path.join(BEATS_DIR, f"{name}_rev.mp3"))
-    # two passes like the main master: render, MEASURE the loudness, then one fixed gain + limiter
-    # (a one-pass loudness filter rides the level and flattens the hooks)
-    mid_wav = os.path.join(tempfile.gettempdir(), f"{name}_rev_pass1.wav")
+    work_ = tempfile.mkdtemp(prefix="remix_rev_")
     try:
-        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", src, "-filter_complex", fc, "-map", "[out]", "-c:a", "pcm_f32le", mid_wav],
+        wav_, made_ = os.path.join(work_, "changed.wav"), os.path.join(work_, os.path.basename(out))
+        level = _quick_apply(src, wav_, [step])
+        if "louder" in do or "quieter" in do:
+            done.append(f"level {level:.1f} LUFS")
+        # the tags (name, album, BPM, key) are the original's
+        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", wav_, "-i", src, "-map", "0:a", "-map_metadata", "1", "-id3v2_version", "3",
+                        "-metadata", "encoded_by=MooNxShaDoOW's Beat Lab", *MP3_ARGS, made_],
                        check=True, capture_output=True)
-        lu = _tc.measure_master(mid_wav, FFMPEG).get("lufs")
-        gain = max(-10.0, min(10.0, target - lu)) if lu is not None else 0.0
-        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", mid_wav, "-af",
-                        f"volume={gain:.2f}dB,alimiter=limit=0.79:level=false:attack=3:release=60", *MP3_ARGS, out],
-                       check=True, capture_output=True)
-        _safe_level(out)
+        _safe_level(made_)
+        out = _deliver(made_, out)
     finally:
-        if os.path.exists(mid_wav):
-            os.remove(mid_wav)
+        shutil.rmtree(work_, ignore_errors=True)
+    new_ = os.path.splitext(os.path.basename(out))[0]
+    if pj:   # the Mixer and the export play the beat again and put the change on it
+        _save_project(new_, pj["S"], pj.get("var"), None, quick=_quick_steps(pj.get("quick")) + [step], came_from=name)
     r0, r1 = _check(src), _check(out)
     e0, e1 = _evaluate(src, r0, "check"), _evaluate(out, r1, "check")
     _LAST_FILE["path"] = out
@@ -1025,9 +1116,11 @@ def revise_track(file: str = "latest", request: str = "", track: str = "", chang
     verdict = ("the team prefers the NEW version" if b1 > b0 + 0.05 else
                "about the same to the team - pick by ear" if b1 >= b0 - 0.3 else
                "the team prefers the ORIGINAL - this change didn't help (both files are kept)")
-    return _finish(f"SUCCESS\nfile: {out}\noriginal kept: {src}\nchanges: " + "; ".join(done) +
+    secs = hooks or _hook_places(name, src, pj)
+    where = f"length: {_mmss(r1.get('duration') or 0)}\n" if r1.get("duration") else ""
+    where += "hook_sections: " + " and ".join(f"{_mmss(a)}-{_mmss(b)}" for a, b in secs[:4]) + "\n" if secs else ""
+    return _finish(f"SUCCESS\nfile: {out}\n{where}original kept: {src}\nchanges: " + "; ".join(done) +
                    f"\nteam before: {b0:.1f}/10 -> after: {b1:.1f}/10 - {verdict}\n" + _critique_line(e1))
-
 
 
 # ---------------------------------------------------------------- remix tempo: does the song fit the new genre?

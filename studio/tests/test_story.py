@@ -24,11 +24,15 @@ class Story(unittest.TestCase):
     def test_lengths_people_play(self):
         for S in self.B:
             pf = max(1, round(S.bpm / S.felt))
+            hooks = [n for n, _, _ in S.sections if n.startswith("hook")]     # (pop's last hook may go on for eight bars)
             for n, _, nb in S.sections:
                 k = n.rstrip("0123456789")
-                self.assertIn(nb / pf, {"verse": (4, 8, 12, 16, 20), "hook": (8, 12, 16), "bridge": (2, 4, 8), "outro": (2, 4), "intro": (2, 4, 6, 8)}[k], (S.genre, S.sections))
+                self.assertIn(nb / pf, {"verse": (4, 8, 12, 16, 20), "hook": (8, 12, 16, 24) if S.design.get("pop") and n == hooks[-1] else (8, 12, 16), "bridge": (2, 4, 8), "outro": (2, 4, 8) if S.design.get("pop") else (2, 4), "intro": (2, 4, 6, 8)}[k], (S.genre, S.sections))
             self.assertLess(abs(S.duration - 210), 20, S.genre)
-            self.assertGreaterEqual(S.hook1, 30)
+            if S.form == "hook first":                                        # version 49, trap and hip hop: on purpose (genre_ways.py)
+                self.assertTrue(2 <= S.hook1 < 30, (S.genre, S.hook1))
+            else:
+                self.assertGreaterEqual(S.hook1, 30)
             self.assertGreaterEqual(S.hook2 - S.hook1, 39)
 
     def test_the_last_bar_is_played_out(self):

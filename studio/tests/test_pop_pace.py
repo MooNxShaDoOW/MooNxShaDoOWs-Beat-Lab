@@ -26,7 +26,7 @@ class Pace(unittest.TestCase):
 
     def test_the_foot_is_steady(self):
         for s in range(14):
-            S = beat(s * 31 + 2)
+            S = beat(s * 31 + 2, variety=48)                                  # (from version 49 each kind of pop has its own foot: test_pop_49.py)
             for k in ("kick", "kick_verse"):
                 line = set(S.design["groove"][k])
                 self.assertTrue({0, 8, 16, 24} <= line, (s, k, line))

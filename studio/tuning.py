@@ -26,7 +26,18 @@ KNOBS = {                                                                     # 
     "tune.run_s":       (0, "notes closer than this, three in a row, are more than anyone sings: the middle one goes (0 = leave them)", 0, .3),
     "clap.hands":        (4, "the most hands in a clap", 1, 7),
     "clap.spread_ms":    (30.0, "a clap from its first hand to its last", 1, 60),
+    "clap.most_s":       (9.0, "the longest a clap may ring (s): a long one drags behind the snare", .03, 9),
+    "snare.most_s":      (9.0, "the longest a snare may ring (s)", .03, 9),
     "clap.fizz_db":      (.5, "how much brighter than the recording a made clap or snare may be", -12, 12),
+    "chord.ideas":       (200, "how many ways of playing the chords are tried for a beat; the one least like the last beats' stays", 1, 300),
+    "chord.far":         (1.0, "how hard a beat's chords keep away from the last beats' (0 = not at all)", 0, 3),
+    "chord.fit":         (1.0, "how much it counts that the chords go with the rest of the beat: its tune, its groove, how full and how quick it is (0 = not at all)", 0, 3),
+    "chord.looks":       (1.0, "how often the chords' sound goes through something: a phaser, an old record, a pushed amp (0 = never)", 0, 1),
+    "drum.ideas":       (24, "how many kicks, snares and claps are tried for a beat; the one least like the last beats' stays", 1, 60),
+    "drum.real":        (1.0, "how much of a real, recorded stroke is inside a drum (0 none, 1 as usual)", 0, 2),
+    "drum.body":        (1.0, "how much drumhead, air and shell a kick has (0 a clean one, 1 as usual)", 0, 2),
+    "drum.peak":        (.85, "the top of a drum's attack next to the kit's own", .5, 1.15),
+    "kick.long":        (1.0, "how long a kick rings (1 as usual)", .4, 2),
     "mix.ear_db":       (99, "how many dB louder an instrument may be in one ear than in the other (headsets)", 0, 99),
     "mix.dust":         (-1, "vinyl and tape on the whole beat: 0 none, 1 lo-fi; -1 = the genre's own", -1, 1),
     "mix.bass_room_db":  (6.0, "how far the master may turn a heavy low end down", 0, 12),
@@ -178,7 +189,8 @@ def _like(x, old):
 
 
 def set_(key, who, value, why=""):
-    """Saves a change once it is understood and possible (tuning_rules.clean); raises tuning_rules.Refused with the reason when it isn't."""
+    """Saves a change once it is understood and possible (tuning_rules.clean); raises tuning_rules.Refused with the reason when it isn't.
+    Only for changing the music rules while developing: tuning_rules.py is in the repository, not in the download, and the app never calls this."""
     import tuning_rules as R
     key, who, value, _notes = R.clean(key, who, value)
     return put(key, who, value, why)

@@ -1,6 +1,6 @@
 """AI listening critic for the AI Music Studio.
 
-Uses CLAP (laion/larger_clap_music, a music-trained audio<->text model) on the CPU to "listen" to a track:
+Uses CLAP (laion/larger_clap_general, a sound- and music-trained audio<->text model) on the CPU to "listen" to a track:
   - which genre it actually sounds like (vs the genre that was asked for)
   - production impressions (mix, drums, energy, coherence, clarity) compared with the tracks MooNxShaDoOW LIKED
   - how close a remix still sounds to its original song
@@ -21,6 +21,11 @@ import time
 
 import numpy as np
 
+import club_form as CLUB_
+import genre_ways as WAYS_
+import judged_as as AS_
+import safe_files as SF
+
 # laion/larger_clap_music has broken published weights (equal scores for everything - known HF issue),
 # so use the general CLAP (music + sound + speech); fall back to the original CLAP if it fails the sanity check.
 MODEL_IDS = ["laion/larger_clap_general"]   # MooNxShaDoOW 17 Dec: ONLY this one - the reference library is measured with it;
@@ -32,7 +37,8 @@ LOG_DIR = os.path.join(STUDIO_DIR, "logs")
 TASTE_FILE = os.path.join(LOG_DIR, "taste.json")        # MooNxShaDoOW's ratings + embeddings (small JSON)
 SOURCES_FILE = os.path.join(LOG_DIR, "clap_sources.json")  # remix file -> embedding of its original song
 RELEASES_FILE = os.path.join(LOG_DIR, "release_aspects.json")   # how REAL released songs score (every linked song)
-# Until 3 real songs are measured: the one release measured so far scored 0.66 clarity; AI beats scored 0.19-0.77.
+# The marks of a beat are held against the real songs of its own genre (logs/genre_library.json, it comes with the studio). RELEASE_SEED is only for a sound without a genre,
+# until 3 linked songs are measured.
 QUALITY_ASPECTS = ("mix", "clarity", "drums")   # must beat the source; energy/groove are the link's character
 # Composed beats are played from sampled instruments: the listening model scores them ~0.1 on 'clean recording' and
 # 'punchy drums' whatever they sound like (44 of MooNxShaDoOW's ratings: no link, r ~ -0.15). Shown, never a problem.
@@ -218,6 +224,19 @@ def embed_audio(path, ffmpeg="ffmpeg", n=6):
     return emb
 
 
+def embed_like_records(path, ffmpeg="ffmpeg"):
+    """The beat heard in the file format the reference songs were measured in (Opus, 128 kbit/s). The listening model hears the format too: held against the
+    same songs, all of 43 beats came closer to their own genre this way, by .05 on average. None: this ffmpeg can't write it."""
+    import tempfile
+    try:
+        with tempfile.TemporaryDirectory(prefix="ear_", ignore_cleanup_errors=True) as d:
+            p = os.path.join(d, "beat.webm")
+            subprocess.run([ffmpeg, "-v", "error", "-y", "-i", path, "-vn", "-c:a", "libopus", "-b:a", "128k", p], check=True, capture_output=True)
+            return embed_audio(p, ffmpeg)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def _embed_audio_uncached(path, ffmpeg, n, gain_db=0.0):
     model, proc = _STATE["model"], _STATE["proc"]
     import torch
@@ -383,12 +402,13 @@ def remember_release(name, aspects):
     if not aspects:
         return
     try:
-        data = _read_json(RELEASES_FILE, {})
-        data[str(name)[:120]] = {"aspects": {k: round(float(v), 3) for k, v in aspects.items()}, "t": int(time.time())}
-        if len(data) > 40:
-            for k in sorted(data, key=lambda k_: data[k_].get("t", 0))[:len(data) - 40]:
-                data.pop(k, None)
-        _write_json(RELEASES_FILE, data)
+        with SF.changing(RELEASES_FILE):
+            data = SF.read(RELEASES_FILE, {}, strict=True)
+            data[str(name)[:120]] = {"aspects": {k: round(float(v), 3) for k, v in aspects.items()}, "t": int(time.time())}
+            if len(data) > 40:
+                for k in sorted(data, key=lambda k_: data[k_].get("t", 0))[:len(data) - 40]:
+                    data.pop(k, None)
+            SF.write(RELEASES_FILE, data)
     except Exception:
         pass
 
@@ -413,6 +433,23 @@ def genre_base(genre):
             rows.append(aspect_scores(e / (np.linalg.norm(e) + 1e-9)))
         GENRE_BASE[key] = ({k: float(np.median([q[k] for q in rows])) for k in rows[0]}, len(rows), {k: float(np.percentile([q[k] for q in rows], 20)) for k in rows[0]})
     return GENRE_BASE[key]
+
+
+def low_of(genre):
+    """How much of a beat may sit under 120 Hz before it is mud: the heavy fifth of the genre's own songs (rage has 77 to 95% there, and a beat with 85% was called muddy).
+    Never under 85%, never over 92%; 85% where there are fewer than five measured songs."""
+    refs = (_read_json(os.path.join(LOG_DIR, "genre_library.json"), {}).get(str(genre or "").strip().lower()) or {}).get("refs") or []
+    lows = [x["profile_beat"]["bass"] for x in refs if (x.get("profile_beat") or {}).get("bass") is not None and not x.get("outlier")]
+    return float(np.clip(np.percentile(lows, 80), .85, .92)) if len(lows) >= 5 else .85
+
+
+#  the calm fifth of official instrumentals: as quiet in energy as that is still the genre. Its songs with the singer taken out read higher in these three
+CALM = {"trap": .44, "hip hop": .38, "boom bap": .25}
+
+
+def soft_under(genre, ref):
+    """Under this mark a beat is called soft."""
+    return min(ref - 0.15, CALM.get(str(genre or "").strip().lower(), 9.0))
 
 
 def level_gap(genre, lufs):
@@ -551,19 +588,12 @@ def embed_span(path, t0, t1, ffmpeg="ffmpeg"):
 
 # ---------------------------------------------------------------- taste memory
 def _read_json(p, default):
-    try:
-        with open(p, encoding="utf-8") as fh:
-            return json.load(fh)
-    except Exception:
-        return default
+    """To look something up. Before a save: SF.read(..., strict=True) (safe_files.py)."""
+    return SF.read(p, default)
 
 
-def _write_json(p, data):
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, p)
+def _taste(strict=False):
+    return SF.read(TASTE_FILE, {"tracks": {}}, strict, lambda d: isinstance(d.get("tracks"), dict))
 
 
 def rate(path, liked, reason="", ffmpeg="ffmpeg"):
@@ -571,12 +601,17 @@ def rate(path, liked, reason="", ffmpeg="ffmpeg"):
     emb = embed_audio(path, ffmpeg)
     if emb is None:
         return f"could not listen ({_STATE['error']})"
-    taste = _read_json(TASTE_FILE, {"tracks": {}})
-    taste["tracks"][os.path.basename(path)] = {
+    row = {
         "model": _STATE.get("model_id"), "liked": bool(liked), "reason": str(reason or "")[:300], "time": time.strftime("%Y-%m-%d %I:%M %p"),
         "emb": [round(float(x), 5) for x in emb], "aspects": {k: round(v, 4) for k, v in aspect_scores(emb).items()},
     }
-    _write_json(TASTE_FILE, taste)
+    try:
+        with SF.changing(TASTE_FILE):
+            taste = _taste(strict=True)
+            taste["tracks"][os.path.basename(path)] = row
+            SF.write(TASTE_FILE, taste)
+    except OSError as e:
+        return f"not saved: the list of your ratings can't be opened right now - say it again in a moment ({e.strerror or e})"
     n_l = sum(1 for t in taste["tracks"].values() if t["liked"])
     return f"saved: {'LIKED' if liked else 'DISLIKED'} {os.path.basename(path)} ({n_l} liked / {len(taste['tracks']) - n_l} disliked on file)"
 
@@ -597,7 +632,7 @@ def taste_profile():
     return out
 
 
-def genre_mix_target(genre):
+def genre_mix_target(genre, variety=0):
     """The mix target for a genre: its reference songs' medians (the same numbers the composer aims at - composer.ref_targets),
     on top of the clean modern mix for anything they don't measure. None when the genre has under 5 measured songs.
     MooNxShaDoOW 18 Dec: phonk was aimed at 73% bass (its references) and then marked BAD for being heavier than a
@@ -617,10 +652,16 @@ def genre_mix_target(genre):
     # sit at 2.4%, phonk 1.5%, lo-fi 0.4%
     out.update({k: float(v) for k, v in T.items() if k in ("bass", "width", "punch_db", "high")})   # loudness stays the studio's
     out["genre_refs"] = True                                                                  # safe level, not the refs'
+    if int(variety or 0) >= 55:   # the same low end the composer aims at: the instrumentals', not that of songs with a singer
+        import aims as _aims
+        out["bass"] = _aims.bare(g, out["bass"])
+        if g in _aims.BARE:
+            out["bass_ok"] = _aims.BARE[g][1]                                 # anywhere the instrumentals are is right
     try:   # 23 Dec: a style that leaves its low end lighter on purpose (styles.low) is measured against that, not its parent's records
         import styles as _sty
         if (_sty.STYLES.get(_STATE.get("style") or "") or {}).get("parent") == g and _sty.low(_STATE["style"]):
             out["bass"] = _sty.low(_STATE["style"])
+            out.pop("bass_ok", None)
     except Exception:
         pass
     try:   # a style with five measured songs of its own is compared with those: house was "heavier than the pop references", and it should be
@@ -631,6 +672,7 @@ def genre_mix_target(genre):
         if len(R) >= 5:
             out.update({k: float(np.median([x["profile"][k] for x in R])) for k in ("bass", "width", "punch_db", "high")})
             out["of"] = s_
+            out.pop("bass_ok", None)
     except Exception:
         pass
     return out
@@ -640,7 +682,8 @@ def _mix_notes(bp, target, what):
     """Producer notes: this beat's mix vs a target mix (the linked song, or MooNxShaDoOW's taste). Returns (notes, big)."""
     notes, big = [], []
     db = bp["bass"] - target["bass"]
-    if abs(db) >= 0.08:
+    lo_, hi_ = target.get("bass_ok") or (1, 0)
+    if abs(db) >= 0.08 and not lo_ <= bp["bass"] <= hi_:
         t = f"{'heavier' if db > 0 else 'lighter'} low end ({bp['bass'] * 100:.0f}% vs {target['bass'] * 100:.0f}%)"
         notes.append(t)
         if abs(db) >= 0.15:
@@ -683,18 +726,19 @@ def remember_source(out_mp3, source_path, ffmpeg="ffmpeg", backing_path=None):
         emb = embed_audio(source_path, ffmpeg)
         if emb is None:
             return
-        data = _read_json(SOURCES_FILE, {})
         entry = {"model": _STATE.get("model_id"), "emb": [round(float(x), 5) for x in emb]}
-        if backing_path and os.path.exists(backing_path):
-            bk = embed_audio(backing_path, ffmpeg)
-            if bk is not None:
-                entry["backing"] = [round(float(x), 5) for x in bk]
-        elif _same_model(data.get(os.path.basename(out_mp3))) and "backing" in data[os.path.basename(out_mp3)]:
-            entry["backing"] = data[os.path.basename(out_mp3)]["backing"]   # keep it when only renaming
-        data[os.path.basename(out_mp3)] = entry
-        if len(data) > 300:   # keep the file small
-            data = dict(list(data.items())[-300:])
-        _write_json(SOURCES_FILE, data)
+        has_backing = bool(backing_path and os.path.exists(backing_path))
+        bk = embed_audio(backing_path, ffmpeg) if has_backing else None   # (listened to before the list is opened: nobody waits for it)
+        if bk is not None:
+            entry["backing"] = [round(float(x), 5) for x in bk]
+        with SF.changing(SOURCES_FILE):
+            data = SF.read(SOURCES_FILE, {}, strict=True)
+            if not has_backing and _same_model(data.get(os.path.basename(out_mp3))) and "backing" in data[os.path.basename(out_mp3)]:
+                entry["backing"] = data[os.path.basename(out_mp3)]["backing"]   # keep it when only renaming
+            data[os.path.basename(out_mp3)] = entry
+            if len(data) > 300:   # keep the file small
+                data = dict(list(data.items())[-300:])
+            SF.write(SOURCES_FILE, data)
     except Exception:
         pass
 
@@ -706,18 +750,19 @@ def _same_model(v):
 def _taste_tracks():
     """MooNxShaDoOW's taste = ONLY what he actually said ("I like it", "poor", "best one"). Not file labels, not keeping or
     deleting files, not the songs he links (references for one beat, not proof he likes them)."""
-    return {k: v for k, v in _read_json(TASTE_FILE, {"tracks": {}})["tracks"].items()
+    return {k: v for k, v in _taste()["tracks"].items()
             if _same_model(v) and v.get("source") != "reference" and v.get("reason") != "marked good in the file name"}
 
 
 def rename_source(old_path, new_path):
     """A remake replaced a rejected take: move its stored original/backing data to the final file name."""
     try:
-        data = _read_json(SOURCES_FILE, {})
         o, n = os.path.basename(old_path), os.path.basename(new_path)
-        if o in data:
-            data[n] = data.pop(o)
-            _write_json(SOURCES_FILE, data)
+        with SF.changing(SOURCES_FILE):
+            data = SF.read(SOURCES_FILE, {}, strict=True)
+            if o in data:
+                data[n] = data.pop(o)
+                SF.write(SOURCES_FILE, data)
     except Exception:
         pass
 
@@ -845,7 +890,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
                 ref_b = float(_ref_profile(ref_path, ffmpeg)["bass"])   # a heavy linked song -> heavy is the target
             except Exception:
                 ref_b = 0.0
-        mud = max(0.85, ref_b + 0.02)
+        mud = max(low_of(genre_hint), ref_b + 0.02)
         refp = {}
         if ref_b:
             try:
@@ -877,7 +922,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             import aims as _aims
             own_ = [float(x["profile"]["width"]) for x in _aims.style_refs(_STATE.get("style") or "")] if mode == "beat" and _STATE.get("style") else []
             if len(own_) >= 5:
-                floor_w = min(floor_w, 0.85 * float(np.median(own_)))
+                floor_w = min(floor_w, 0.85 * float(np.median(own_)), 0.9 * float(np.percentile(own_, 20)))   # (as wide as the narrow fifth of them is not a fault)
         except Exception:
             pass
         if w < floor_w:   # typical releases measure ~0.2-0.45 (median ~0.2)
@@ -950,10 +995,13 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
         if backing is not None:
             lines.append("genre judged on the new instrumental only (vocals left out)")
         wants = target_genres(genre_hint) or target_genres(name)
-        lines.append("sounds like: " + ", ".join(f"{k} {p * 100:.0f}%" for k, p in top))
+        style_ = AS_.asks(r, mode, _STATE, ref_path)                          # version 48: a style and a main genre are held against their own real songs, not against a word
+        like_ = embed_like_records(path, ffmpeg) if style_ and int((r or {}).get("variety") or 0) >= 49 else None
+        own_ = AS_.heard(emb if like_ is None else like_, style_) if style_ else None
+        lines.append("sounds like: " + ", ".join(f"{k} {p * 100:.0f}%" for k, p in (own_["top"] if own_ else top)))
         if wants:
             rank, want = min((list(g).index(w_) + 1, w_) for w_ in wants)
-            score += W["genre"] * (1.0 - (rank - 1) / len(g)) + W["genre"] * g[want]
+            score += W["genre"] * AS_.mark(own_) if style_ else W["genre"] * (1.0 - (rank - 1) / len(g)) + W["genre"] * g[want]
             _bm = re.search(r"_(\d{2,3})BPM_", name)
             house_tempo = bool(_bm and 110 <= int(_bm.group(1)) <= 135)   # a kick on every beat only reads as house here
             if FAMILY.get(want) == "hiphop" and r.get("kick_pattern") == "every beat" and house_tempo and _STATE.get("style") not in FLOOR_STYLES:
@@ -998,7 +1046,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             ratio = g[want] / (top[0][1] + 1e-9)
             anchors = [np.asarray(x, dtype=np.float32) for x in ((_STATE.get("anchors") or {}).get(want) or [])]
             anchor_judged = False
-            if anchors and not ref_judged and rank != 1:
+            if anchors and not ref_judged and rank != 1 and not style_:
                 # the word labels can't hear some genres (a REAL reggae release scored 'neo soul'): MooNxShaDoOW's own
                 # examples of the genre are the ear - closer to them than to unrelated tracks = it's that genre
                 sim_ex = max(float(np.dot(emb, x / (np.linalg.norm(x) + 1e-9))) for x in anchors)
@@ -1022,7 +1070,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
                     tips.append(f"Change my last beat -> Another take, or set {want}'s signature instruments to Always in the Mixer")
             outs_ = (_STATE.get("outside") or []) if mode == "beat" else []
             if outs_:   # 19 Dec: his sounds from outside the genre - where do they take the beat? (never a mark-down)
-                lean_ = top[0][0] if rank != 1 else want
+                lean_ = top[0][0] if rank != 1 and not (style_ and (own_ is None or own_["gap"] >= own_["lines"][0])) else want
                 who_ = _STATE.get("outside_who") or "your"   # 22 Dec: a beat like a song - the song chose them
                 if lean_ == want:
                     drift_ = f"{who_} instruments from outside {want} ({', '.join(outs_)}): it still sounds like {want}"
@@ -1035,6 +1083,8 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
                 _STATE["drift"] = ""
             if ref_judged or anchor_judged:
                 pass
+            elif style_:
+                score -= W["genre"] * AS_.say(own_, style_, problems, works, lines, tips)
             elif rank == 1:
                 works.append(f"it clearly sounds like {want}")
             elif ratio >= 0.8:
@@ -1092,7 +1142,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
                 lines.append(f"{nm}: {v:.2f} - like the original ({ref_asp[nm]:.2f}), so not a fault here")
                 continue
             score += W["aspects"] * (v - (ref if ref is not None else 0.5)) / len(ASPECTS)
-            if (v < ref - 0.15) if ref is not None else (v < 0.35):
+            if (v < (soft_under(genre_hint, ref) if nm == "energy" and gb_[0] and mode == "beat" and not ref_asp else ref - 0.15)) if ref is not None else (v < 0.35):
                 above_up = nm in QUALITY_ASPECTS and nm in ref_asp and ref == ref_asp[nm]
                 cmp_txt = ((f" (score {v:.2f} vs {ref:.2f} - the upload itself; the goal is to beat it)" if above_up else
                             f" (score {v:.2f} vs {ref:.2f} " + (f"for real {genre_hint} songs without their vocals, {gb_[1]} measured)" if gb_[0] else
@@ -1107,6 +1157,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             lines.append("listening marks (this beat / real " + str(genre_hint) + " songs, middle and weak ones): "
                          + ", ".join(f"{k_} {asp[k_]:.2f} / {gb_[0][k_]:.2f}, {gb_[2][k_]:.2f}" for k_ in ("energy", "groove", "mix", "drums", "clarity")))
         _STATE["genre_energy"] = gb_[0]["energy"] if gb_[0] else None
+        _STATE["genre_soft"] = soft_under(genre_hint, gb_[0]["energy"]) if gb_[0] else None
         src = src_entry["emb"] if src_entry else None
         hm, hb = r.get("harmony_match"), r.get("harmony_base")
         if hm is not None and hb is not None and mode in ("swap", "restyle"):
@@ -1165,12 +1216,17 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             if h1_ - v0 >= 10:
                 mix_seen["mid_verse"] = _tcm.band_share(path, v0, h1_ - 1.0, ffmpeg=ffmpeg)
                 mix_seen["mid_hook"] = _tcm.band_share(path, h1_ + 0.5, h1_ + 15.0, ffmpeg=ffmpeg)
+            elif WAYS_.kind(r) and (r["form_plan"].get("verse_at") or [0, 0])[1] > 10:   # version 49: the verse comes after the hook, or there is no hook
+                a_, z_ = r["form_plan"]["verse_at"]
+                mix_seen["mid_verse"] = _tcm.band_share(path, a_ + 0.5, min(z_ - 1.0, a_ + 45.0), ffmpeg=ffmpeg)
+                if h1_:
+                    mix_seen["mid_hook"] = _tcm.band_share(path, h1_ + 0.5, h1_ + 15.0, ffmpeg=ffmpeg)
         except Exception:
             pass
         if ref_path and os.path.exists(str(ref_path)):
             target, what = _ref_profile(ref_path, ffmpeg), "the original"
         else:
-            gt_ = genre_mix_target(genre_hint)
+            gt_ = genre_mix_target(genre_hint, (r or {}).get("variety"))
             target, what = (gt_, f"the {gt_.get('of') or genre_hint.strip().lower()} references") if gt_ else (taste_profile(), "a clean modern mix")
         notes, big = _mix_notes(bp, target, what)
         if notes:
@@ -1245,7 +1301,8 @@ def _dna_ref(r):
         if d.get("style"):
             import styles as _sty
             return dict(d, genre=d["style"]), _sty.dna(d.get("genre"), d["style"])
-        return d, (_gd.GENRE_DNA.get(d.get("genre")) if d.get("genre") else None)
+        D_ = _gd.GENRE_DNA.get(d.get("genre")) if d.get("genre") else None
+        return d, (dict(D_, bpm=tuple(d["bpm"])) if D_ and d.get("bpm") else D_)   # (bpm: this beat's genre is wider now than its DNA says - pop from version 49)
     except Exception:
         return d, None
 
@@ -1379,9 +1436,9 @@ def _panel(ev, r, mode, name):
         if not miss:
             n.append(("+", f"carries the {dres['genre']} DNA ({dres['ok']}/{dres['n']} defining traits)", 0.8))
         for m_ in miss[:2]:
-            n.append(("-", m_ if m_.startswith("G-funk check: ") else f"{dres['genre']} DNA missing: {m_}", -0.7))
+            n.append(("-", m_ if m_.startswith(("G-funk check: ", "Pop check: ")) else f"{dres['genre']} DNA missing: {m_}", -0.7))
         for p_ in dres.get("passed") or []:                                   # version 41: what g-funk is, checked on the notes (gfunk.py)
-            if p_.startswith("G-funk check: passed"):
+            if p_.startswith(("G-funk check: passed", "Pop check: passed")):
                 n.append(("+", p_, 0.0))
     elif D_ is not None and not remix:
         n.append((">", f"{dres['genre']} DNA to aim for: {D_['traits'][1] if len(D_['traits']) > 1 else D_['traits'][0]}", 0))
@@ -1399,12 +1456,14 @@ def _panel(ev, r, mode, name):
     if asp.get("energy") is not None:
         ge_ = _STATE.get("genre_energy") if ev.get("mode") == "beat" else None   # (measured against the genre's own records when they're there)
         n.append(("+", "it has energy - head-nod material", 1.0) if asp["energy"] >= (0.6 if ge_ is None else ge_) else
-                 ("-", "feels low-energy", -1.0) if asp["energy"] < (0.35 if ge_ is None else max(0.05, ge_ - 0.15)) else ("+", "steady energy", 0.0))
+                 ("-", "feels low-energy", -1.0) if asp["energy"] < (0.35 if ge_ is None else max(0.05, _STATE.get("genre_soft") or ge_ - 0.15)) else ("+", "steady energy", 0.0))
     if move is not None:
         n.append(own("energy" if "energy" in uc else "flat_hooks",
                      ("-", f"it stays the same all the way through (only {move:.1f} dB of movement)", -1.0) if move < N_["still"] else
                      ("+", "it moves - sections feel different", 0.5) if move >= 3.5 else ("+", "some variation between sections", 0.0)))
-    if intro is not None and h1 and 25 < intro < h1 - 4:
+    if CLUB_.dj_intro(r):
+        n.append(("+", "a DJ intro: drums first, on purpose", 0.0))
+    elif intro is not None and h1 and 25 < intro < h1 - 4:
         n.append(("-", f"I wait {intro:.0f}s before it really starts", -1.5))
     if "glitch" in tags:
         n.append(("-", "I can hear clicks - that would make me skip", -2.0))
@@ -1426,7 +1485,7 @@ def _panel(ev, r, mode, name):
         if room == "good":
             n.append(("+", f"clear room for my voice{where}, and the beat still stands on its own ({mv * 100:.0f}% in the vocal range)", 1.0))
         elif room == "empty":
-            n.append(("-", f"the beat falls away under me{where} - only {mv * 100:.0f}% is left in the vocal range, I need something to sing on", -0.8))
+            n.append(own("empty", ("-", f"the beat falls away under me{where} - only {mv * 100:.0f}% is left in the vocal range, I need something to sing on", -0.8)))
         elif mv < 0.30:
             n.append(("+", f"lots of space where my voice sits{where} - only {mv * 100:.0f}% of the non-bass sound is in 300 Hz-3 kHz", 1.5))
         elif mv > (N_["busy"] if room else 0.72):
@@ -1500,10 +1559,15 @@ def _panel(ev, r, mode, name):
         if room == "good":
             n.append(("+", "room for the vocals without losing the groove", 0.5))
         elif room == "empty":
-            n.append(("-", "the verse is too bare - there's no groove left to ride", -0.8))
+            n.append(own("empty", ("-", "the verse is too bare - there's no groove left to ride", -0.8)))
     if mv is not None and mv > (N_["busy"] if mode == "beat" else 0.72):
         n.append(own("busy", ("-", f"busy melody under the verses ({mv * 100:.0f}% in the vocal range) competes with the words", -1.0)))
-    if h1 and felt:
+    if WAYS_.kind(r):                                                         # version 49: the hook first, or no hook: what there is to write on
+        plan_ = r["form_plan"]
+        n.append(own("verse_len", ("+", (f"the hook opens the song, then {plan_.get('verse_bars')} bars for the verse" if WAYS_.kind(r) == "hook first" else
+                                         f"no hook to wait for: {plan_.get('verse_bars')} bars to write on from the start"), 0.3) if 8 <= (plan_.get("verse_bars") or 0) <= 34 else
+                     ("-", f"{plan_.get('verse_bars')} bars for the verse - {'a lot to write' if (plan_.get('verse_bars') or 0) > 34 else 'very short verse'}", -0.5)))
+    elif h1 and felt and not CLUB_.club(r):                                   # (nobody writes a verse over a DJ intro and a breakdown)
         bars = int(round((h1 - max(0, intro or 0)) / (240.0 / felt)))
         n.append(own("verse_len", ("+", f"{bars} bars before the hook", 0.3) if 8 <= bars <= 20 else
                  ("-", f"{bars} bars before the hook - {'a lot to write' if bars > 20 else 'very short verse'}", -0.5)))
@@ -1549,7 +1613,10 @@ def _panel(ev, r, mode, name):
         n.append(("+", "steady tempo - easy to beatmatch", 1.0) if st >= st_ok + 0.05 else
                  ("-", f"tempo pulse is loose (steadiness {st:.2f}) - beatmatching by ear will drift", -1.0))
     dj_fx = _STATE.get("dj_fx") or []
-    if intro is not None:
+    plan_ = r.get("form_plan") or {}
+    if CLUB_.club(r):                                                         # version 48: a form made for this chair
+        n.append(("+", f"{plan_['intro']} bars of drums to mix in on", 0.5) if CLUB_.dj_intro(r) else ("-", "the intro isn't one to mix in on", -0.5))
+    elif intro is not None:
         if intro >= 6:
             n.append(("+", f"{intro:.0f}s intro to mix in on", 0.5))
         elif intro >= 3 and mode == "beat":
@@ -1563,7 +1630,9 @@ def _panel(ev, r, mode, name):
         else:
             n.append(own("intro_off", ("-", "starts at full power - no intro to mix in on", -0.5)))
     fd = r.get("fade_db")
-    if fd is not None:
+    if CLUB_.club(r):
+        n.append(("+", f"{plan_['outro']} bars of drums to mix out on", 0.5) if CLUB_.dj_outro(r) else ("-", "ends abruptly - hard to mix out", -0.5))
+    elif fd is not None:
         n.append(own("outro_off", ("+", "clean outro to mix out of", 0.5) if (fd >= 4 or "outro filter" in dj_fx) else ("-", "ends abruptly - hard to mix out", -0.5)))
     if lift is not None:
         n.append(("+", "the hooks are easy to hear coming", 0.3) if made and lift >= 0.5 else own("flat_hooks", ("+", f"real drops at the hooks (+{lift:.1f} dB)", 1.0) if lift >= 4 else
@@ -1657,7 +1726,7 @@ def _clicky(t):
 def _ticky(t):
     """Milder: steady ticks 6+/s sticking out 11 dB+ (MooNxShaDoOW 17 Dec heard 6.5/s at 12-13 dB in trap + r&b as 'the same
     clicking instrument in every beat'; the lo-fi (5/s) and the piano swap (8.6 dB) he liked stay below)."""
-    return bool(t) and not _clicky(t) and t.get("rate", 0) >= 6.0 and t.get("spike_db", 0) >= 11.0 and t.get("out_db", 0) >= -24.0   # (ticks 29 dB under the mix are barely heard; his clicky beats had them at -12/-13)
+    return bool(t) and not _clicky(t) and t.get("rate", 0) >= 6.0 and t.get("spike_db", 0) >= 11.0 and t.get("out_db", 0) >= -20.0   # (heard at -12 to -17 dB; official trap instrumentals have theirs at -11 to -20: under that they are the genre)
 
 
 def _team_verdict(team):
@@ -1734,7 +1803,13 @@ def _producer_take(ev, r, mode):
         intro = r.get("intro_sec")
         if intro is not None and mode == "beat":
             h1 = (r.get("hooks") or [999])[0]
-            if intro > 25 and intro < h1 - 4:   # an intro that runs straight into Hook 1 (>= 30 s by design) is not a fault
+            if CLUB_.dj_intro(r):
+                pass
+            elif WAYS_.kind(r) == "hook first" and h1 < 30:                   # version 49
+                s.append(f"The hook comes first, {int(h1)}s in.")
+            elif WAYS_.kind(r) == "no hook":
+                s.append("There is no hook, on purpose: long verses, as many Detroit records have.")
+            elif intro > 25 and intro < h1 - 4:   # an intro that runs straight into Hook 1 (>= 30 s by design) is not a fault
                 s.append(f"The intro runs {intro}s before the beat really starts - long if you want to come in early.")
             elif intro <= 4:
                 s.append("It starts straight away, no build-up.")
@@ -1818,11 +1893,11 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--setup":
              ("Ether_Synthwave_Remix_v2.mp3", False, "didn't like any of the Ether synthwave remixes"),
              ("Ether_Synthwave_Remix_v3.mp3", False, "didn't like any of the Ether synthwave remixes")]
     # (file names marked "good" are NOT used - a label doesn't mean MooNxShaDoOW likes the beat)
-    taste = _read_json(TASTE_FILE, {"tracks": {}})   # re-seed from scratch (drops old wrong guesses, keeps real ratings)
+    taste = _taste(strict=True)   # re-seed from scratch (drops old wrong guesses, keeps real ratings)
     taste["tracks"] = {k: v for k, v in taste["tracks"].items()
                        if _same_model(v) and v.get("reason") not in ("marked good in the file name", "best one", "poor",
                                                   "didn't like any of the Ether synthwave remixes")}
-    _write_json(TASTE_FILE, taste)
+    SF.write(TASTE_FILE, taste)
     for f, lk, why in seeds:
         p = os.path.join(beats, f)
         if os.path.exists(p):

@@ -20,6 +20,61 @@ import random
 STYLES = ("house", "deep house", "tech house", "afro house")
 
 
+#  Afro house, version 60: a group, not one conga player. Low toms, tuned to the key, sit between the kicks (never on one, never on 2 and 4: they would fight the low end and the clap),
+#  and a second hand drum answers at the end of a phrase. Figures: 16ths of two bars (step, strength, which tom).
+#  Sources: https://soundbridge.io/en/how-to-build-driving-tom-rhythms-in-afro-house, https://www.musicradar.com/how-to/how-to-integrate-tom-toms-into-a-house-style-beat,
+#  https://orphiq.com/resources/what-is-afro-house, https://www.productionmusiclive.com/blogs/news/4-levels-of-percussive-afro-tech
+TOMS = (((7, .7, "low"), (10, .55, "mid"), (23, .7, "low"), (26, .55, "mid"), (30, .5, "low")), ((3, .6, "low"), (6, .7, "low"), (14, .5, "mid"), (19, .6, "low"), (22, .7, "low")),
+        ((11, .7, "low"), (14, .55, "mid"), (27, .7, "low"), (29, .45, "mid"), (30, .6, "mid")), ((2, .55, "mid"), (7, .7, "low"), (18, .55, "mid"), (23, .7, "low"), (25, .45, "mid")),
+        ((6, .7, "low"), (9, .5, "mid"), (22, .7, "low"), (25, .5, "mid"), (27, .6, "low")))
+ANSWERS = ((17, 18, 21, 22), (21, 22, 25, 26), (18, 21, 25, 29), (22, 25, 29, 31), (17, 21, 23, 29))
+SECOND = {"conga": ("darbuka", "bongos"), "bongos": ("conga", "darbuka")}
+
+
+def group(seed, hand, first):
+    """Who else drums in this afro house beat: {"toms": {step: (strength, which)}, "answer": {step: strength}, "second": drum, "from": where the toms come in}."""
+    r = random.Random(f"{seed or 1}:afro-group")
+    toms = {s: (v, k) for s, v, k in r.choice(TOMS)}
+    taken = set(toms) | {s for s, _ in hand}
+    return {"toms": toms, "answer": {s: round(r.uniform(.4, .6), 2) for s in r.choice(ANSWERS) if s not in taken}, "second": r.choice(SECOND.get(first, ("darbuka",))),
+            "from": r.choice(("verse", "verse", "hook")), "every": r.choice((4, 4, 8))}
+
+
+def strokes(S, instruments, samples_dir, ffmpeg, kit):
+    """The group's sounds: {"low"/"mid": tom, "second": [strokes]}; the toms turned to the beat's key (its root or fifth, at most 3 semitones away)."""
+    import os
+    import numpy as np
+    out = {"second": instruments.hand_perc((S.design.get("group") or {}).get("second"), samples_dir, ffmpeg)}
+    for k in ("low", "mid"):
+        f = next((p for p in (os.path.join(samples_dir, "studio_built", "toms", f"tom_{k}_{n}.wav") for n in (kit, "deep", "classic")) if os.path.exists(p)), None)
+        if not f:
+            continue
+        x = np.asarray(instruments._decode(f, ffmpeg), np.float32)
+        x = x.mean(axis=1) if x.ndim > 1 else x
+        short = lambda x: x[:int(.32 * instruments.SR)] * np.exp(-np.maximum(0, np.arange(min(len(x), int(.32 * instruments.SR))) / instruments.SR - .1) / .06)   # a long one covers the bass
+        hz = np.fft.rfftfreq(65536, 1 / instruments.SR)
+        on = (hz > 55) & (hz < 260)
+        heard = lambda x: 69 + 12 * np.log2(hz[on][np.abs(np.fft.rfft(short(x), 65536))[on].argmax()] / 440)   # (as it will be heard: a tom falls while it rings)
+        turned = lambda q: np.interp(np.arange(0, len(x) - 1, 2 ** (q / 12)), np.arange(len(x)), x)
+        now = heard(x)
+        to = min((S.tonic + q + 12 * o for q in (0, 7) for o in range(0, 8)), key=lambda m: abs(m - now))
+        q = to - now
+        for _ in range(3):                                                    # (turned, another part of its fall is the loudest: look again)
+            q += max(-1.0, min(1.0, to - heard(turned(q))))
+        x = short(turned(max(-3.5, min(3.5, q))))
+        out[k] = (x / (np.abs(x).max() + 1e-9)).astype(np.float32)
+    return out
+
+
+def who(S, t):
+    """Which of the group struck at this moment: "low", "mid", "second" or None (the first hand drum)."""
+    g = S.design.get("group")
+    if not g:
+        return None
+    s = int(round((t + .004) / (S.bar_s / 16) - .12)) % 32
+    return "second" if str(s) in g["answer"] else (g["toms"].get(str(s)) or (0, None))[1]
+
+
 def _only_beats(drums, S, s16):
     """The bars whose hats play on the beats alone, with no open hat between them (the drummer's quiet verses)."""
     bars = {}
@@ -34,6 +89,7 @@ def play(S, seed, style, last=()):
     """The whole beat becomes a house beat: feet, hats, hands and bass. -> what was done, in words."""
     import composer as C
     import styles as SY
+    import tuning
     X = SY.at(style, S.genre)
     BASS, HANDS = X["basslines"], X["hands"]
     r = random.Random(f"{seed or 1}:{style}")
@@ -44,10 +100,17 @@ def play(S, seed, style, last=()):
     h = r.choice([i for i in range(n) if i != v] or [v])
     hand = r.choice(HANDS) if HANDS else ()
     sw = round(r.uniform(*X["sixteenths"]), 3)
+    told = (getattr(S, "feel", None) or {}).get("swing")
+    if told and tuning.now() >= 48:                                           # set in the Mixer: here it is these sixteenths that swing
+        sw = {"none": 0.0, "light": .1, "heavy": .28}.get(told, sw)
     lead = r.choice((14, 15, 11))
     push = (lead,) if r.random() < X["push"] else ()                            # a soft extra kick that leads into the next two bars
     S.design["house"] = {"bass": v, "hook": h, "swing": sw, "push": list(push), "hands": r.choice(X["hand_sounds"])}
     at = lambda b, s: (b + s / 16) * bar + (sw * s16 if s % 2 else 0)
+    grp = group(seed, hand, S.design["house"]["hands"]) if style == "afro house" and tuning.now() >= 60 and hand else None
+    if grp:                                                                   # (text keys: the beat is kept as JSON too)
+        S.design["group"] = dict(grp, toms={str(k): q for k, q in grp["toms"].items()}, answer={str(k): q for k, q in grp["answer"].items()})
+        hand = [(s, q) for s, q in hand if s not in grp["toms"] and s not in grp["answer"]]
     drums, bass = [d for d in S.drums if d[1] not in ("kick", "ohat")], []
     old_k = [d[0] for d in S.drums if d[1] == "kick"]
     old_b = sorted(S.notes.get("bass") or [], key=lambda x: x[0])
@@ -71,8 +134,15 @@ def play(S, seed, style, last=()):
                             skip["hat"].add(round(at(b, s) / s16))
                 if hand and (kind == "hook" or (style == "afro house" and kind == "verse") or i >= nb // 2):
                     for s, vv in hand:
-                        if s // 16 == i % 2 and free(at(b, s % 16)):
+                        if s // 16 == (b if grp else i) % 2 and free(at(b, s % 16)):
                             drums.append((at(b, s % 16), "perc", vv * (1 if kind == "hook" else .8) * r.uniform(.9, 1.08)))
+            if grp and (kind == "hook" or kind == "verse" and grp["from"] == "verse"):
+                for s, (vv, _) in grp["toms"].items():
+                    if s // 16 == b % 2 and free(at(b, s % 16)):
+                        drums.append((at(b, s % 16), "perc", vv * (1 if kind == "hook" else .8) * r.uniform(.92, 1.06)))
+                for s, vv in grp["answer"].items():                           # ... at the end of a phrase, then it rests
+                    if s // 16 == b % 2 and i % grp["every"] >= grp["every"] - 2 and free(at(b, s % 16)):
+                        drums.append((at(b, s % 16), "perc", vv * r.uniform(.9, 1.08)))
             mine = [x for x in old_b if t0 - .03 <= x[0] < t1 - .03] or [x for x in old_b if x[0] < t0 < x[0] + x[2] - .1]
             if mine:
                 cd, csc = S.chords[min(b, S.n_bars - 1)]
@@ -111,6 +181,12 @@ def play(S, seed, style, last=()):
         if d[0] - seen.get(d[1], -9) >= .5 * s16:
             S.drums.append(d)
             seen[d[1]] = d[0]
+    glide = {"few": 1, "many": 3}.get((getattr(S, "feel", None) or {}).get("slides"), 0) if tuning.now() >= 48 else 0
+    ends = {int(x[0] / bar + .03): i for i, x in enumerate(bass)}
+    for b, i in ends.items() if glide else ():                                # slides asked for in the Mixer: the last note of a bar glides into the next one
+        if b % 8 in (3, 7, 5)[:glide]:
+            x, to = bass[i], bass[i + 1][1] if i + 1 < len(bass) else 0
+            bass[i] = (*x[:4], to if to and to != x[1] else x[1] + 12)
     S.notes["bass"] = bass
     if soft is not None:
         return (f"house: a kick on every beat, open hats between them, {'a soft closed one with the kick' if soft else 'nothing but the kick on the beat'}, "

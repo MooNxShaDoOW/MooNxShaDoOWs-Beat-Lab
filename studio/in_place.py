@@ -71,14 +71,22 @@ def readings(parts, mix, weigh, melody=None) -> dict:
     return out
 
 
-def look(read, free=()) -> list:
+def limits(S) -> dict:
+    """How far each part of this beat may stand out. Version 48: a second lead that takes turns with the first is a lead while it plays, a step under it."""
+    d = getattr(S, "design", None) or {}
+    if getattr(S, "gf", False) and d.get("second") and int(((getattr(S, "replay", None) or {}).get("variety")) or 1) >= 48:
+        return {**MOST, "counter": MOST["lead"] - 1.0}
+    return MOST
+
+
+def look(read, free=(), most=MOST) -> list:
     """[(what, dB too strong)]: who stands out further than anything does in the genres here."""
-    return sorted(((NAMES[p], round(v - MOST[p], 1)) for p, v in read.items() if p in MOST and p not in free and v - MOST[p] >= .5), key=lambda q: -q[1])
+    return sorted(((NAMES[p], round(v - most[p], 1)) for p, v in read.items() if p in most and p not in free and v - most[p] >= .5), key=lambda q: -q[1])
 
 
-def less(read) -> dict:
+def less(read, most=MOST) -> dict:
     """{melodic part: gain}: how far each one that stands out is turned down (version 43)."""
-    return {p: float(10 ** (-(v - MOST[p] + .3) / 20)) for p, v in read.items() if p in MOST and p not in ("bass", "drums") and v - MOST[p] >= .5}
+    return {p: float(10 ** (-(v - most[p] + .3) / 20)) for p, v in read.items() if p in most and p not in ("bass", "drums") and v - most[p] >= .5}
 
 
 def say(S) -> str:

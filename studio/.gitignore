@@ -38,6 +38,8 @@ app/*.exe
 app/*.dll
 _to_delete/
 _backups_portable/
+_backups/
+_update/
 __pycache__/
 *.pyc
 app/update.json

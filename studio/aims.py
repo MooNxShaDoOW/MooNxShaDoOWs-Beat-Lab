@@ -76,6 +76,116 @@ def pick(genre, seed, last=(), style=""):
     return out
 
 
+#  Version 55: the library's records have a singer, and a voice makes the low end look smaller than the beat under it has. Low-end share of the aims above (lowest, highest) and
+#  of official instrumentals of the genre, measured the same way (the fifth from below, the fifth from above; 3 to 9 each). None were found for r&b, lo-fi and plugg: as before
+BARE = {"trap": ((.55, .82), (.77, .91)), "drill": ((.46, .79), (.71, .83)), "rage": ((.76, .83), (.73, .81)), "phonk": ((.55, .81), (.59, .88)), "g-funk": ((.36, .62), (.54, .78)),
+        "boom bap": ((.47, .66), (.49, .74)), "hip hop": ((.63, .87), (.61, .72)), "pop": ((.39, .65), (.72, .78))}
+PART = .75                                                                    # how much of the way: few records each
+
+
+def bare(genre, low):
+    """The low end this beat aims at: its record's place among the genre's records, looked up among the instrumentals."""
+    if genre not in BARE:
+        return low
+    (a, b), (c, d) = BARE[genre]
+    there = c + (d - c) * min(1.0, max(0.0, (low - a) / (b - a)))
+    return low + PART * (there - low)
+
+
+def wide_back(S):
+    """Version 57: the width the finished mix is brought back to, or 0. The compressors lift drums and bass, which stand in the middle, and one beat in five came out a third
+    narrower than it was composed (0.12 where its record has 0.18). Never wider than its own record; a width or volumes set by hand stay as set."""
+    R = getattr(S, "replay", None) or {}
+    if int(R.get("variety") or 1) < 57 or getattr(S, "remix", False) or (getattr(S, "feel", None) or {}).get("width") or getattr(S, "mix_used", None) or (R.get("follow") or {}).get("like"):
+        return 0.0
+    return round(min(.3, float((getattr(S, "own_aim", None) or {}).get("width") or 0)), 3)
+
+
+def wider(y, k, sr):
+    """The melody parts' sides times k over 150 Hz; the middle, and so the sound on one speaker, stays as it is."""
+    from scipy.signal import butter, sosfiltfilt
+    side = (y[:, 0] - y[:, 1]) / 2
+    more = sosfiltfilt(butter(2, 150, "hp", fs=sr, output="sos"), side).astype(np.float32) * (k - 1)
+    return np.stack([y[:, 0] + more, y[:, 1] - more], 1).astype(np.float32)
+
+
+# Version 58. The bass's body: 65-130 Hz against 30-65 Hz in finished music, dB (instrumentals where there are any, else the songs themselves: a voice isn't down there).
+# (the lowest of the genre's real songs, their middle). Trap and plugg live from the deep end alone; a hip hop, r&b or g-funk bass is also heard above it.
+BODY = {"trap": (-13.9, -9.5), "rage": (-5.5, -4.4), "r&b": (-2.9, -0.3), "deep house": (-6.2, -5.3), "drill": (-6.0, -3.2), "boom bap": (-3.5, 4.4),
+        "lo-fi": (-2.7, -2.2), "tech house": (-2.9, -2.7), "g-funk": (-5.1, -0.7), "pop": (-4.1, -2.9), "plugg": (-14.5, -9.2), "afro house": (-5.6, -1.4),
+        "phonk": (-10.4, -7.4), "hip hop": (-5.8, -4.0), "house": (-5.7, -2.2), "dance pop": (-2.0, -0.6)}
+
+
+def body(S):
+    """(under this the bass is thinner than any real one, where it is brought to), or None: an older beat, a remix, a beat like a song, an 808 of one's own or a clean one."""
+    R = getattr(S, "replay", None) or {}
+    if int(R.get("variety") or 1) < (60 if (R.get("follow") or {}).get("like") else 58) or getattr(S, "remix", False) or (getattr(S, "feel", None) or {}).get("drive") == "clean":
+        return None
+    low, mid = BODY.get((getattr(S, "design", None) or {}).get("style")) or BODY.get(S.genre) or (None, None)
+    return None if low is None else (low, round(min((low + mid) / 2, low + 1.5), 2))
+
+
+# Version 58. The bass's low end (30-130 Hz) against the kick's, dB, where the bass plays: finished songs split into their parts, 3 to 5 of each genre;
+# where the middle ones are (6 dB at most: the splitter hears a long 808 kick as bass).
+LOW = {"hip hop": (-2.1, 0.4), "pop": (-3.1, 2.8), "g-funk": (-2.5, 0.0), "trap": (3.0, 6.0), "house": (-3.5, -0.8), "r&b": (1.2, 1.9), "deep house": (-5.2,
+        -0.7), "boom bap": (-5.2, -1.1), "tech house": (-3.9, -1.4), "drill": (-1.4, 1.7), "afro house": (-6.2, -4.3), "phonk": (2.5, 6.0), "dance pop":
+        (-1.6, -0.8), "lo-fi": (-7.6, -3.9), "plugg": (3.0, 6.0), "rage": (2.0, 5.0)}
+
+
+def low_balance(S):
+    """Where this beat's bass stands beside its kick in the low end, dB: somewhere in the middle of its genre, a little different in every beat. None: an older beat or a remix."""
+    R = getattr(S, "replay", None) or {}
+    if int(R.get("variety") or 1) < (60 if (R.get("follow") or {}).get("like") else 58) or getattr(S, "remix", False):
+        return None
+    got = LOW.get((getattr(S, "design", None) or {}).get("style")) or LOW.get(S.genre)
+    return round(random.Random(f"{getattr(S, 'seed', None) or 1}:low").uniform(*got), 1) if got else None
+
+
+def apart(bass, kick, sr):
+    """The bass's low end (30-130 Hz) against the kick's, dB, read where the bass plays."""
+    n = 16384
+    k = min(len(bass), len(kick)) // n
+    if k < 4:
+        return None
+    w, fr = np.hanning(n).astype(np.float32), np.fft.rfftfreq(n, 1 / sr)
+    on = (fr >= 30) & (fr < 130)
+    b, d = (np.array([(np.abs(np.fft.rfft(x[i * n:(i + 1) * n].mean(1) * w)) ** 2)[on].sum() for i in range(k)]) for x in (bass, kick))
+    plays = b > .05 * np.percentile(b, 90)
+    return float(10 * np.log10((b[plays].sum() + 1e-9) / (d[plays].sum() + 1e-9))) if b.max() > 1e-6 else None
+
+
+def body_db(x, sr):
+    """65-130 Hz against 30-65 Hz, dB."""
+    m = x.mean(1) if x.ndim > 1 else x
+    n = 16384
+    k = len(m) // n
+    if k < 4:
+        return None
+    w, fr = np.hanning(n).astype(np.float32), np.fft.rfftfreq(n, 1 / sr)
+    P = sum(np.abs(np.fft.rfft(m[i * n:(i + 1) * n] * w)) ** 2 for i in range(k))
+    return float(10 * np.log10((P[(fr >= 65) & (fr < 130)].sum() + 1e-12) / (P[(fr >= 30) & (fr < 65)].sum() + 1e-12)))
+
+
+def octave(y, sr):
+    """(the bass's deepest notes, the same notes an octave up): the second follows the first in loudness and pitch, slides too, and starts where the bass's own octave
+    does, so the two never cancel. Notes over about 65 Hz have their body already and stay out, so a line stays even."""
+    from scipy.signal import butter, hilbert, resample_poly, sosfiltfilt
+    q = max(1, sr // 900)
+    m = resample_poly(y.mean(1) if y.ndim > 1 else y, 1, q)
+    band = lambda a, b: hilbert(sosfiltfilt(butter(4, (a, b), "bp", fs=sr / q, output="sos"), m))
+    deep, own = band(26, 65), band(65, 135)
+    up = deep * deep / (np.abs(deep) + 1e-9)
+    up = up * np.exp(1j * np.angle(np.sum(own * np.conj(up))))
+    n = len(y)
+    back = lambda x: np.pad(resample_poly(x, q, 1), (0, q))[:n].astype(np.float32)
+    return back(deep.real), back(up.real)
+
+
+def fuller(y, deep, up, k):
+    """The bass with k of its octave; the deep end gives way by as much, so it gets no louder."""
+    return (y + (k * up - (1 - np.sqrt(1 - k * k)) * deep)[:, None]).astype(np.float32)
+
+
 def curve(x, sr):
     """The mix's tone in third octaves, dB around its own average (trackcheck.spectral_curve, on the sound in memory)."""
     m = x.mean(1) if x.ndim > 1 else x
@@ -169,6 +279,23 @@ def settle(drums, bass, melody, target, sr, warm=False):
         else:
             now[k] = parts[k]
     return out, now["drums"], now["bass"], now["melody"]
+
+
+def house_air(drums, rest, high, sr):
+    """Version 48: (drums, dB). In house the hat between the kicks is half of the groove, so its top may not fall far under the record's: a soft hat and two
+    cuts that met on one beat left .3 % above 4 kHz where the record has 1.9 (the other 25 beats: .7 to 3.6). Up to half of the record's, 5 dB at most.
+    high: the record's share above 4 kHz. The master about doubles what is there (three beats: 1.6, 1.8 and 2.8 times)."""
+    m = (drums + rest).mean(1)
+    m = m[10 * sr:150 * sr] if len(m) > 40 * sr else m
+    P = np.abs(np.fft.rfft(m * np.hanning(len(m)))) ** 2
+    fr = np.fft.rfftfreq(len(m), 1 / sr)
+    now, want = 2 * float(P[fr >= 4000].sum() / (P[fr >= 20].sum() + 1e-20)), .5 * min(.04, float(high))
+    if now >= want or now <= 1e-6:
+        return drums, 0.0
+    db = min(5.0, 10 * float(np.log10(want / now)))
+    if db < .5:
+        return drums, 0.0
+    return shape(drums, [0.0 if f < 3500 else db * (.5 if f < 4500 else 1.0) for f in BANDS], sr), round(db, 1)
 
 
 def shape(x, gains, sr):

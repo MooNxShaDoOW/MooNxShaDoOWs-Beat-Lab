@@ -36,8 +36,8 @@ class Rhythm(unittest.TestCase):
             if g == "plugg":
                 continue
             n = [len(per_bar(S, ("kick",), b)) for k, b0, nb in S.sections if k.startswith("verse") for b in range(b0, b0 + nb)]
-            self.assertGreaterEqual(st.mean(n), 1.7, (g, s, sd))
-            self.assertLess(sum(x <= 1 for x in n) / len(n), .36 if s.startswith("jerk") else .25, (g, s, sd))   # (jerk: the snares lead, few kicks)
+            self.assertGreaterEqual(st.mean(n), 1.5 if (g, s) == ("pop", "") else 1.7, (g, s, sd))   # (some kinds of pop: one and three, no more)
+            self.assertLess(sum(x <= 1 for x in n) / len(n), .36 if s.startswith("jerk") or (g, s) == ("pop", "") else .25, (g, s, sd))   # (a pop verse may start without its kick; jerk: the snares lead, few kicks)
 
     def test_every_section_ends_with_a_turn(self):
         for key, S in self.B.items():

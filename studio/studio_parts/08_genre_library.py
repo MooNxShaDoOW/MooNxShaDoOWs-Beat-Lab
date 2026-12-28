@@ -85,11 +85,20 @@ GENRE_LIB_FILE = os.path.join(LOG_DIR, "genre_library.json")
 _CALIB = {"running": False, "done": [], "todo": [], "errors": [], "songs_total": 0, "songs_done": 0, "t0": 0.0}
 
 
-def _genre_lib() -> dict:
-    try:
-        return _json.load(open(GENRE_LIB_FILE, encoding="utf-8")) if os.path.exists(GENRE_LIB_FILE) else {}
-    except Exception:
-        return {}
+def _genre_lib(strict=False) -> dict:
+    """strict: before a save (safe_files.py) - a library that can't be read right now is never replaced by an empty one."""
+    import safe_files as SF_
+    return SF_.read(GENRE_LIB_FILE, {}, strict)
+
+
+def _genre_lib_change(change) -> dict:
+    """Reads the library, lets change(lib) work on it and saves it, with nobody else in between. Raises OSError when it can't be read or written."""
+    import safe_files as SF_
+    with SF_.changing(GENRE_LIB_FILE):
+        lib = _genre_lib(strict=True)
+        change(lib)
+        SF_.write(GENRE_LIB_FILE, lib)
+    return lib
 
 
 def _good(v) -> list:
@@ -164,19 +173,19 @@ def _calibrate_genre(genre: str) -> int:
         except Exception as e:
             _CALIB["errors"].append(f"{q}: {str(e)[-60:]}")
     if refs:
-        lib = _genre_lib()   # re-read: a song MooNxShaDoOW added meanwhile must not be lost
-        mine = [r for r in (lib.get(genre) or {}).get("refs") or [] if r.get("q") not in {x.get("q") for x in refs}]
-        lib[genre] = {"refs": refs + mine, "t": int(time.time())}
+        def learned_(lib):   # on what is there NOW: a song MooNxShaDoOW added meanwhile must not be lost
+            mine = [r for r in (lib.get(genre) or {}).get("refs") or [] if r.get("q") not in {x.get("q") for x in refs}]
+            lib[genre] = {"refs": refs + mine, "t": int(time.time())}
+            try:
+                fl_ = _flag_outliers(lib, genre)
+                if fl_:
+                    _CALIB["errors"].append(f"{genre}: left out {len(fl_)} song(s) that don't sound like {genre}")
+            except Exception:
+                pass
         try:
-            fl_ = _flag_outliers(lib, genre)
-            if fl_:
-                _CALIB["errors"].append(f"{genre}: left out {len(fl_)} song(s) that don't sound like {genre}")
-        except Exception:
-            pass
-        try:
-            _json.dump(lib, open(GENRE_LIB_FILE, "w", encoding="utf-8"))
-        except Exception:
-            pass
+            _genre_lib_change(learned_)
+        except Exception as e:
+            _CALIB["errors"].append(f"{genre}: the songs couldn't be saved ({str(e)[-60:]})")
     return len(refs)
 
 
@@ -376,10 +385,8 @@ def _add_reference(url: str, genre: str = "", force: bool = False) -> str:
     except Exception as e:
         _warn(f"backing-track instrument check skipped ({str(e)[-60:]})")
     ref.update(added_by="user", url=url, catalog_genre=cat, official_sec=sec, t=int(time.time()))
-    lib = _genre_lib()
-    lib.setdefault(target, {"refs": [], "t": int(time.time())})["refs"].append(ref)
     try:
-        _json.dump(lib, open(GENRE_LIB_FILE, "w", encoding="utf-8"))
+        lib = _genre_lib_change(lambda lib: lib.setdefault(target, {"refs": [], "t": int(time.time())})["refs"].append(ref))
     except Exception as e:
         return "\n".join(L + [f"  ERROR: couldn't save the library ({e})"])
     ins = [k for k in (ref.get("instruments") or {}) if k not in VOICE_LIKE]
@@ -551,7 +558,7 @@ for _g, _extra in {
     for _k, _how in _extra.items():
         INSTRUMENT_GUIDE[_g].setdefault(_k, (_how, False))
 
-# instruments that don't belong in a genre: never added to its prompt, and auditions avoid takes that bring them in
+# instruments that don't belong in a genre: never added to its instrument list
 _URBAN_NO = ["distorted guitar", "double kick", "rock drums", "accordion", "one drop drums", "skank guitar", "amen break", "wobble bass"]
 GENRE_AVOID = {"pop": ["double kick", "drill drums"], 
     "trap": _URBAN_NO + ["four on the floor", "gated drums"], "drill": _URBAN_NO + ["four on the floor", "organ", "whistle synth"],
@@ -633,56 +640,6 @@ def _genre_instruments(genre: str) -> list:
 VOICE_LIKE = {"vocal chops", "choir", "talkbox"}
 
 
-def _genre_avoid(genre: str) -> list:
-    """What doesn't belong in the genre - minus anything the ear 'hears' in the genre's own real songs (that's the ear
-    naming a genuine part wrongly, e.g. drill's sliding 808 heard as 'wobble bass'; punishing it would punish the real thing)."""
-    avoid = list(GENRE_AVOID.get(genre, []))
-    refs = _good(_genre_lib().get(genre))
-    if not refs or _cr is None:
-        return avoid
-    cnt = {}
-    for r in refs:
-        for k in list(_instr_from_emb(r.get("emb")) or {})[:6]:
-            cnt[k] = cnt.get(k, 0) + 1
-    avoid = [a for a in avoid if cnt.get(a, 0) < max(2, 0.3 * len(refs))]
-    try:   # the ear's confusions in THIS genre: if the genre's own songs sound as much like 'one drop drums' as typical
-        # music does (khaleeji's riqq groove did), the ear can't tell them apart here - so it is never judged as off-genre
-        confused = _genre_confusions(genre, avoid)
-        if confused:
-            _GENRE_CONFUSED[genre] = confused
-        avoid = [a for a in avoid if a not in confused]
-    except Exception:
-        pass
-    return avoid
-
-
-_GENRE_CONFUSED = {}   # genre -> instruments the ear confuses with that genre's own sound (reported once)
-
-
-def _genre_confusions(genre: str, names: list) -> list:
-    """Instruments the listening model can't tell apart from the genre's own sound: the genre's reference songs score at
-    least about as high on them as typical music (the whole library) does."""
-    if not names or _cr is None:
-        return []
-    lib = _genre_lib()
-    unit = lambda e: np.asarray(e, dtype=np.float64) / (np.linalg.norm(e) + 1e-9)
-    refs = [unit(r["emb"]) for r in _good(lib.get(genre)) if r.get("emb")]
-    allr = [unit(e) for e in _baseline_embs(genre, lib)]
-    names = [n for n in names if n in _cr.INSTRUMENTS]
-    if len(refs) < 3 or len(allr) < 10 or not names:
-        return []
-    T = _cr.embed_text([_cr.INSTRUMENTS[n] for n in names])
-    if T is None:
-        return []
-    out = []
-    for n, t in zip(names, T):
-        g = np.array([float(np.dot(t, e)) for e in refs if len(e) == len(t)])
-        a = np.array([float(np.dot(t, e)) for e in allr if len(e) == len(t)])
-        if len(g) >= 3 and len(a) >= 10 and g.mean() >= a.mean() - 0.25 * a.std():
-            out.append(n)
-    return out
-
-
 def _instr_prompt(core: list, have_text: str, k: int = 4) -> list:
     """Prompt phrases for the genre's instruments that the request doesn't already cover."""
     low = have_text.lower()
@@ -697,44 +654,6 @@ def _instr_prompt(core: list, have_text: str, k: int = 4) -> list:
         if len(out) >= k:
             break
     return out
-
-
-def _instr_check(path: str, core: list) -> dict:
-    """After the mix, section by section: which of the genre's instruments play (in at least a quarter of the beat),
-    which signature parts are missing, what doesn't belong. Also keeps the finished beat's timeline for the report."""
-    if _cr is None:
-        return {}
-    _instr_base()
-    avoid = [] if _RESEARCH.get("instr") else _genre_avoid(_CUR_GENRE["name"])
-    secs_, med = _listen_sections(path, core, avoid)
-    if not secs_:
-        return {}
-    bar_cl = _cr.clarity_bar(_REF_FOR_BAR.get("path"), FFMPEG)
-    bar_ = 240.0 / float(_STAGE.get("bpm_t") or 120)
-    h1_ = float(_STAGE.get("h1") or 0)
-    end_ = max(d["t"] for d in secs_) + 10.0
-    fx_a, fx_b = min(4 * bar_, max(0.0, h1_ - bar_)), end_ - max(4 * bar_, 8.0)
-    def _fl(d):
-        if d["t"] < fx_a or d["t"] + 10.0 > fx_b:   # the DJ's filtered intro / fading outro: muffled on purpose
-            return ([("(DJ's intro swell / outro - quieter on purpose)" if _STAGE.get("stemless") else
-                      "(DJ's filtered intro/outro - by design)")] if d["t"] < fx_a or d["t"] >= fx_b else [])
-        return [f"{r}: {p_}" for r, p_, _ in _role_flags(d, med, bar_cl, core)]
-    body_ = [d for d in secs_ if fx_a <= d["t"] and d["t"] + 10.0 <= fx_b]
-    _STAGE["timeline_glitches"] = {"total": int(sum(d.get("glitches", 0) for d in body_)),
-                                   "where": [_mmss(d["t"]) for d in body_ if d.get("glitches", 0)]}
-    _STAGE["timeline"] = [(_tc.mmss(d["t"]), round(d["clarity"], 2), round(d["drums"], 2),
-                           d["palette"], _fl(d)) for d in secs_]
-    if not core:
-        return {}
-    n_ = len(secs_)
-    share = {c["name"]: sum(1 for d in secs_ if c["name"] in d["heard"]) / n_ for c in core}
-    offc = {}
-    for d in secs_:
-        for o in d["off"]:
-            offc[o] = offc.get(o, 0) + 1
-    return {"kept": [k for k, v in share.items() if v >= 0.25],
-            "missing": [c["name"] for c in core if c["sig"] and c.get("hearable") and share[c["name"]] < 0.25],
-            "outside": [o for o, c in offc.items() if c >= 0.25 * n_], "n": len(core)}
 
 
 def _instrument_report() -> str:
@@ -795,39 +714,6 @@ def _instrument_report() -> str:
             + f"\n{n_warn} warning(s) in total")
 
 
-GUIDE_STRENGTH = 0.42   # a genre guide shapes sound + groove; its notes are NOT copied (a link uses 0.6, 'lock it' 0.72)
-
-
-def _pick_genre_guide(genre_text: str, dur: float):
-    """No link: pick one of the genre's reference songs (rotating, so beats don't all lean on the same song) to guide
-    the beat. Returns (query, local file, genre) or None. The song must be long enough to guide a 3:30 beat."""
-    g = next((x for x in _genres_in_text(genre_text) if x in GENRE_SEEDS and x in _genre_lib()), None)
-    if not g:
-        return None
-    good_q = {r.get("q") for r in _good(_genre_lib().get(g))}
-    seeds = [q for q in GENRE_SEEDS[g] if q in good_q] or GENRE_SEEDS[g]
-    rf = os.path.join(LOG_DIR, "guide_rotation.json")
-    try:
-        rot = _json.load(open(rf, encoding="utf-8"))
-    except Exception:
-        rot = {}
-    start = int(rot.get(g, 0))
-    for k in range(min(4, len(seeds))):
-        q = seeds[(start + k) % len(seeds)]
-        try:
-            path, _t = _download_yt_audio(q, trim_intro=False, song_check=False)
-            if float(librosa.get_duration(path=path)) >= 0.8 * dur:
-                rot[g] = (start + k + 1) % len(seeds)
-                try:
-                    _json.dump(rot, open(rf, "w", encoding="utf-8"))
-                except Exception:
-                    pass
-                return q, path, g
-        except Exception as e:
-            _warn(f"genre guide '{q}' skipped ({str(e)[-50:]})")
-    return None
-
-
 def _genre_profile(genre: str) -> dict:
     """The genre's sweet spot: the typical (median) sound of its reference songs, kept inside release range."""
     refs = _good(_genre_lib().get(genre))
@@ -870,18 +756,17 @@ def _style_lib(own: bool = False) -> dict:
 
 
 def _style_lib_save(style: str, q: str, ref: dict = None, why: str = "") -> None:
-    lib = _style_lib(own=True)
-    v = lib.setdefault(style, {"refs": [], "failed": {}})
-    v.setdefault("failed", {})
-    if ref:
-        v["refs"] = [r for r in v["refs"] if r.get("q") != q] + [ref]
-        v["failed"].pop(q, None)
-    else:
-        v["failed"][q] = {"n": (v["failed"].get(q) or {}).get("n", 0) + 1, "why": why[-120:]}
-    tmp = STYLE_LIB_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        _json.dump(lib, fh)
-    os.replace(tmp, STYLE_LIB_FILE)
+    import safe_files as SF_
+    with SF_.changing(STYLE_LIB_FILE):
+        lib = SF_.read(STYLE_LIB_FILE, {}, strict=True)
+        v = lib.setdefault(style, {"refs": [], "failed": {}})
+        v.setdefault("failed", {})
+        if ref:
+            v["refs"] = [r for r in v["refs"] if r.get("q") != q] + [ref]
+            v["failed"].pop(q, None)
+        else:
+            v["failed"][q] = {"n": (v["failed"].get(q) or {}).get("n", 0) + 1, "why": why[-120:]}
+        SF_.write(STYLE_LIB_FILE, lib)
 
 
 def _learn_style_song(style: str, q: str) -> dict:
@@ -896,7 +781,7 @@ def _learn_style_song(style: str, q: str) -> dict:
                 os.remove(x)
         with GPU_LOCK:                                                        # (a beat he asks for waits for this one song at most)
             ref = _measure_ref(mp3, q, title)
-            _run_demucs("htdemucs", "cuda", work, mp3)
+            _run_demucs("htdemucs", "cuda" if _gfx.has_card() else "cpu", work, mp3)
         d = os.path.join(work, "htdemucs", "song")
         load = lambda n: sf.read(os.path.join(d, n + ".wav"), dtype="float32", always_2d=True)[0]
         drums = load("drums")

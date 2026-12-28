@@ -2,6 +2,59 @@
 
 What changed in every version of MooNxShaDoOW's Beat Lab, newest first. (Notes of older versions describe the app as it was then.)
 
+## What's new in v1.7
+
+The biggest update so far. Beats you made before re-play exactly as they were.
+
+**Sound**
+- **Every genre closer to its records**: how its drums, chords and basses are played, how loud each part stands and how long it rings, measured against real songs.
+- **No more knocking**: every kick, snare and tap is held against the music around it, by what is normal in its genre.
+- **New drum sounds**: kicks, snares and claps of many kinds, made for each beat, so beats don't share one sound.
+- **Chords that don't repeat**: about 200 ways of playing them, chosen to fit the genre, the melody and the drums.
+- **Chords, bass and melody change together**: when a chord comes early, nobody stays behind on the old one.
+- **Bass and kick share the low end**, and thin 808s have a body.
+- **G-funk** has more loops, players and bass lines. **House** has club mixes with long drum intros. **Pop** was rebuilt. **Afro house** has a group of
+  drummers. **Hip hop** strikes its chords instead of holding them. **Drift phonk** lets the cowbell lead, with
+  the quick notes real riffs have. **Dance pop** has a club band and hooks that play on for longer.
+- **Some rules now give way to the genre**: a trap or hip hop song may start with its hook, a Detroit beat may have none.
+
+**Be the producer**
+- **Part by part**: keep, renew or swap each part of a finished beat in one go.
+- **Change notes**, **record your voice** over a beat, and **use your own drum files**.
+- **A page for every style in the Mixer**, house as a genre of its own, and producer characters (minimal, hard, melodic, old-school).
+- **A beat like a song** also takes a song file from your PC, and keeps the style you ask for. The song's genre is now found by comparing it with real
+  records: right for 107 of 161 songs in our test, where it used to be 34 of 91. House songs are recognised too.
+- **Quick changes stay** with the beat in the Mixer and in the export.
+
+**Easier**
+- **Surprise me**, a line that explains each genre, and length and hooks on the Create page.
+- **Why it is this way**: each report says why the beat has its form, chords and drums.
+- **Setup works without an NVIDIA card.** Remixes take longer there, and the app says so first.
+- **15 languages** in the whole app and the Guide. Setup and the detailed reports are still in English.
+- **By keyboard and with screen readers.** Errors are plain sentences that say what to do.
+- **Move or rename the folder** whenever you like: Beat Lab puts itself right at the next start.
+- **Connect to an AI app**, **Update** and **Report a problem** are buttons now.
+- **Faster**: on many PCs Windows ran Beat Lab on the slow processor cores. It now uses the fast ones, and the last step no longer measures or mixes the same thing twice.
+
+**Safer**: everything from v1.6.2 below, which was not released on its own.
+
+## What's new in v1.6.2 (December 26)
+
+Repairs, for safety and care with your files. Your beats sound the same as in v1.6.1.
+
+- **Uninstall can't touch your beats by accident**: they stay wherever you keep them. If you do tick "My beats", only what the Beat Lab made is removed, never another
+  file in that folder. Your own sounds have their own line now, and stay too.
+- **Your lists are safe**: ratings, albums, your own sounds, settings and what the studio learned survive a crash, a full disk or two things saving at once.
+- **No half beats**: a beat appears in your folder only when it is finished. Stop leaves nothing behind.
+- **Safer inside**: the app answers only its own window and the assistants you connect, opens only real beat projects, and never reaches for files on other computers.
+- **Setup ends by making one short beat** the whole way, and listens to the file. A helper program that is there but broken is fetched again.
+- **Everything Setup downloads is checked**, now the app window's parts too. The one thing that updates itself later is the YouTube downloader, and only to a
+  version that has been out for three days.
+- **Your name is yours**: the artist of a beat is the nickname you set, and nothing else. Without one it says "Producer", never your Windows name.
+- **The voice tag is off** until you switch it on (Settings -> You). If you already use the Beat Lab, yours stays as it is.
+- **Remixes to a style**: "remix it to deep house" or "to jersey club" picked a genre by chance. It now uses the style's own genre and tells you.
+- **Clearer texts**: credits and licences, when the internet is used, and that a remix needs the permission of the song's owner.
+
 ## What's new in v1.6.1 (December 26)
 
 - **Beats are ready sooner**: when one instrument stood out, the whole song was played a second time to turn it down. Now only the mix is done again.
@@ -43,7 +96,7 @@ What changed in every version of MooNxShaDoOW's Beat Lab, newest first. (Notes o
 - **Calmer claps.** Claps made for a beat had about 6 dB more fizz than real recorded ones, and in some beats they ticked. They now stay as bright as the real ones.
 - **Choirs where they belong**: a genre that really uses a choir may now bring one, behind the other instruments.
 - **Half the size**: about 8.5 GB installed (it was 16) and 9 GB to download (it was 12). The three parts that use PyTorch share one copy of it, only the recordings the studio plays are downloaded, and they are stored lossless: the same sound to the last bit.
-- **Every download is checked**: programs, packages, AI models and instruments each have a fingerprint, compared before anything is opened. A damaged or changed file is set aside and never used.
+- **Everything Setup downloads is checked**: programs, packages, AI models and instruments each have a fingerprint, compared before anything is opened. A damaged or changed file is set aside and never used.
 - Setup ends with a check of a few seconds: the program loads, every instrument is there, every genre writes a beat.
 - **A safer Setup**: every download (tools, PyTorch and all packages) is now one exact, tested version and is checked against its SHA-256 fingerprint before anything in it runs.
 - The bass no longer clashes with the jazz "ii" chord in minor beats. Beats you made before still play exactly the same.

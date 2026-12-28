@@ -31,14 +31,14 @@ class BassBack(unittest.TestCase):
         def prof(*a_):
             X = np.abs(np.fft.rfft(state["y"])) ** 2
             return {"bass": X[20:120].sum() / X.sum()}
-        keep = M.sf, M._tc.mix_profile
-        M.sf, M._tc.mix_profile = SF, prof
+        keep = M.sf, M._tc.mix_share
+        M.sf, M._tc.mix_share = SF, lambda path, what, ffmpeg: prof(path, ffmpeg)[what]
         M._STAGE.pop("bass_back", None)
         try:
             with tempfile.TemporaryDirectory() as d:
                 M._bass_back(["drums", "bass", "melody"], mix, "mix", d, want)
         finally:
-            M.sf, M._tc.mix_profile = keep
+            M.sf, M._tc.mix_share = keep
         return M._STAGE.get("bass_back")
 
     def test_it_comes_back_from_both_sides(self):

@@ -76,6 +76,16 @@ STYLE_BOOK = {
     "tech house": {"minor": ["i i i i", "i i i VII", "i i VI VII", "i i iv i"], "phrygian": ["i i i bII"]},
     "afro house": {"minor": ["i i VI VI", "i i iv iv", "i VII VI VI", "VI VII i i", "i i VI VII", "i iv i v"], "dorian": ["i i IV IV", "i VII IV IV"]},
 }
+# Version 48, g-funk: how often each loop comes. Several sources name it: 3; one chord: 2; no source: .7; one source only: .5. The same circle is counted once.
+FEW48 = {"dorian": {"i IV i IV": 3, "i i IV IV": 3, "i i i IV": 3, "i i i i": 2, "i VII IV IV": .7, "i VII i IV": .7, "i ii i ii": .5, "i i ii v": .5, "i III IV IV": .5},
+         "minor": {"i i iv iv": 3, "iv iv i i": 3, "i iv i iv": 3, "i i i i": 2, "i iv i V": .7, "i VII VI VII": .7, "i i VI V": .7, "i VI i V": .7, "i i iv v": .5, "i iv v v": .5, "i i VI VII": .5,
+                   "i VI VII VII": .5, "i VII iv i": .5, "i VII iv iv": .5},
+         "major": {"I I IV IV": .5, "I IV I IV": .5, "vi IV I I": .3}}
+MAJOR48 = .12                                                                 # and never when one of the last six was major: under one beat in ten
+# version 48, house from research: tech house stays on one chord most of the time (guides, and all 8 songs that could be read); afro house has a few more turns, each named
+# by one source only, so they come in rarely
+HOME48 = {"tech house": ("i i i i", "minor", .6)}
+RARE48 = {"afro house": ({"dorian": ["i IV i IV"], "minor": ["i VII VI VII", "i i i i"]}, .2)}
 FLAT2 = {"drill": .22}                                                        # how often a genre that is not phrygian by itself goes there
 RAISED = [0, 2, 3, 5, 7, 8, 11]                                               # harmonic minor: the big V of a minor beat
 
@@ -113,6 +123,20 @@ def pick(genre, scale, seed, recent=(), asked=False, style="", few=False):
         return None
     r = random.Random(f"{seed}:chords")
     want = {"harmonic": "minor", "mixolydian": None}.get(scale, scale)
+    if own and tuning.now() >= 48 and not any(tuning.changed(f"chords.{k}", style) for k in own):   # (loops set by hand stay)
+        r48 = random.Random(f"{seed}:chords48")
+        home, scale_, share = HOME48.get(style, ("", "", 0))
+        if home and (not asked or want == scale_):
+            if r48.random() < share:
+                return home, scale_ if not asked else scale
+            own = {k: [x for x in v if x != home] for k, v in own.items()}
+        rare, share = RARE48.get(style, ({}, 0))
+        if rare and r48.random() < share:
+            new = [(x, k) for k, v in rare.items() if not asked or k == want for x in v if x not in list(recent)[:3]]
+            if new:
+                x, k = r48.choice(new)
+                return x, scale if asked else k
+        book = own
     if own and not asked:                                                     # the style's own colour: its first scale most of the time
         ks = list(own)
         want = scale = r.choices(ks, [3.0] + [1.0] * (len(ks) - 1))[0]
@@ -128,6 +152,13 @@ def pick(genre, scale, seed, recent=(), asked=False, style="", few=False):
     last = [x for x in recent if x][:6]
     def far(x):
         return max([like(x, y) * (1 - .1 * i) for i, y in enumerate(last)] or [0.0])
+    if few and tuning.now() >= 48 and scale in FEW48 and not own:
+        if not asked and few != "key" and r.random() < MAJOR48 and not any(x in FEW48["major"] for x in last):
+            scale = "major"
+        page = FEW48[scale]
+        ok = [x for x in page if far(x) < .75] or list(page)
+        ks = [_key(x) for x in ok]
+        return r.choices(ok, [page[x] / ks.count(k) for x, k in zip(ok, ks)])[0], scale
     if few:                                                                   # g-funk from version 41: a groove that stays put. Of seven real songs two had one chord, three two, two three, none four
         pool += [x for x in ("i i i i",) if x not in pool]
         size = lambda x: len(set(x.split()))

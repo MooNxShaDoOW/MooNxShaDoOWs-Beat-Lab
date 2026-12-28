@@ -1,5 +1,6 @@
 """Version 43: the bass keeps its strings and its growl in the master, sides that stay in mono, width up high, long rubs, recordings in tune."""
 import os
+import re
 import sys
 import types
 import unittest
@@ -41,6 +42,16 @@ class BassLane(unittest.TestCase):
             lanes, was = new.split(";"), fc.split(";")
             self.assertIn("lowpass=f=3500", lanes[1])
             self.assertEqual([lanes[0]] + lanes[2:], [was[0]] + was[2:])
+
+    def test_gentler_compressors_change_nothing_else(self):
+        for fc in (M.ORIENTAL_FC, M.ORIENTAL_TRAP_FC, M.TRAP_FC, M.DEFAULT_FC):
+            was = M._punch(M._open_bass(fc, 3500))
+            new = M._gentle(was)
+            bare = lambda x: re.sub(r"threshold=[^:]*:ratio=[\d.]+", "", x)
+            self.assertNotEqual(new, was)
+            self.assertEqual(bare(new), bare(was))
+            level = lambda x: [float(v) for v in re.findall(r"threshold=(-?[\d.]+)dB", x)]
+            self.assertEqual(level(new), [v + 4 for v in level(was)])
 
     def test_the_tone_a_string_bass_aims_at_only_changes_when_asked(self):
         own = {"curve": [0.0] * len(A.BANDS)}

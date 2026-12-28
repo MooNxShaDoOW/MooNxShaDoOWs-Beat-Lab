@@ -97,6 +97,38 @@ _ORDER_WORDS = (r"\b(remix|restyle|swap|replace|turn|convert|flip|version|change
                 r"create|generate|produce|build|like|lock)\b")
 
 
+def _remix_style(m: str) -> tuple:
+    """A remix knows the genres, not their styles: 'remix <link> to deep house' -> (the sentence with the style's genre in its place,
+    [what to tell the user]). A name in front of 'to' / 'in' ('Swedish House Mafia to drill') is the song's and stays."""
+    parts = re.split(r"(https?://\S+)", str(m or ""))
+    words = " ".join(parts[::2])
+    order = re.search(r"(?i)\b(remix(es)?|restyle|swap)\b", words)
+    if len(parts) < 2 or not order and (re.search(_BEAT_WORDS, words, re.I) or re.search(_ASK_WORDS, words, re.I)):
+        return m, []
+    try:
+        import styles as _sty
+    except Exception:
+        return m, []
+    named = lambda t: _sty.find(t) or _sty.nearest(t)
+    here = next((k for k in re.finditer(r"(?i)\b(?:to|into|in|as|but|it)\b", m) if named(m[k.end():]) or _genres_in_text(re.sub(r"https?://\S+", " ", m[k.end():]))), None)
+    cut = here.end() if here else 0
+    parts, put = re.split(r"(https?://\S+)", m[cut:]), []
+    for i in range(0, len(parts), 2):
+        while named(parts[i]) and len(put) < 6:
+            n = _sty.find(parts[i])
+            if n:
+                rx, name, g = _sty.STYLES[n]["words"], n, _sty.STYLES[n]["parent"]
+            else:
+                rx, (g, name) = next((k, v) for k, v in _sty.NEAREST.items() if v == named(parts[i]))
+            own = "|".join(sorted((re.escape(x["name"]) for x in _gs.GENRES), key=len, reverse=True))
+            parts[i] = re.sub(rf"(?i)(?:(?<![\w-])(?:{own})\s+)?(?<![\w-])(?:{rx})(?![\w-])(?:\s+(?:{own})(?![\w-]))?", f" \x00{len(put)}\x00 ", parts[i], count=1)
+            put.append((name, g))                                             # (a mark for now: 'jerk drill' holds two names)
+    if not put:
+        return m, []
+    text = re.sub(r"\x00(\d)\x00", lambda k: put[int(k.group(1))][1], "".join(parts))
+    return re.sub(r" +", " ", m[:cut] + text).strip(), [f"remixes know the genres, not their styles yet: {n} is made as {g}" for n, g in put if n not in g]
+
+
 def _route_flex(m: str) -> dict:
     """MooNxShaDoOW 16 Dec: 'make Bionic understand my wording - flexible'. Plain rules stay in _route_inner; this layer
     reads the loose ways he asks: a song named without its link, 'mode 2b <song> drill', '<link> in drill',
@@ -104,6 +136,8 @@ def _route_flex(m: str) -> dict:
     low = m.lower()
     links = re.findall(r"https?://\S+", m)
     genres = _genres_in_text(_normalize_request(re.sub(r"https?://\S+", " ", m))[0])
+    import styles as _sty
+    genres = [_sty.find(m)] + genres if not links and _sty.find(m) else genres   # 'again but jersey club'
     # 'again but drill' / 'same but rage' / 'do it again in phonk' / 'make it drill' -> the last request, new genre
     if not links and genres and len(low.split()) <= 8 and re.search(
             r"^\W*(again|same( thing| one)?|redo( it)?|one more|another( one)?|do (it|that) again|(do |make )?it again|"
@@ -118,6 +152,12 @@ def _route_flex(m: str) -> dict:
         m = re.sub(r"\s*".join(map(re.escape, title_.split())), f" {url_} ", m, count=1, flags=re.I)
         low, links = m.lower(), [url_]
         note = f"'{title_}' = {url_} (a song the studio already worked on)"
+    m, closest = _remix_style(m)
+    if closest:
+        r = _route_flex(m)
+        return {**r, "notes": ([note] if note else []) + list(r.get("notes") or []) + closest, "closest": closest}
+    low = m.lower()
+    genres = _genres_in_text(_normalize_request(re.sub(r"https?://\S+", " ", m))[0])
     swap_ = re.search(r"\b(swap|replace)\b|\binstruments?\b", low)
     instr_ = [k for k in INSTRUMENT_PROFILES if re.search(rf"(?i)\b{re.escape(k)}\b", m)]
     if links and re.search(r"\b(remix(es)?|restyle|flip|versions?)\b", low) and not re.search(_BEAT_WORDS, low) \

@@ -11,18 +11,23 @@ Two kinds, both kept in <studio>/samples/_mine/ (never uploaded, never part of a
   drum     (20 Dec, MooNxShaDoOW: "mixer can't edit how drums sound") - a recipe on top of one drum of one of the
            studio's kits (kick, snare, clap, hi-hat, open hat, rim) or on an 808 flavour: tone, pitch, snap, length,
            drive, room, level. The composer plays it in place of the kit's own (or the 808's) - exactly as designed.
+           His own recording of a drum is the same thing with "files" (how many strokes of it lie in _mine/<id>/) and
+           itself as its "kit": the recipe, the Mixer and the composer treat both alike.
 
 sounds.json: {"version": 1, "sounds": {id: {"name", "type", "base"?, "part"?, "kit"?, "recipe"?, "kind", "files"?, "made"}}}
 ids are "my_<slug>" - never the same as one of the studio's own instruments.
 """
-import json
+import functools
 import math
 import os
 import re
 import shutil
 import time
+import wave
 
 import numpy as np
+
+import safe_files as SF
 
 SR = 44100
 MINE = "_mine"
@@ -30,6 +35,7 @@ FILE = "sounds.json"
 AUDIO_EXT = (".wav", ".flac", ".ogg", ".mp3", ".aif", ".aiff", ".m4a")
 MAX_FILE_MB = 60
 MAX_FILES = 128
+MAX_STROKES = 8                                                        # files that are the same drum: they take turns
 
 # the Sound editor's sliders: key -> (lowest, highest, neutral). The UI shows the same ranges.
 RECIPE = {
@@ -67,6 +73,7 @@ SLIDERS = {"melodic": RECIPE, "drum": DRUM_RECIPE, "808": B808_RECIPE}
 # the drum parts a sound can be made from / play as: part -> (the sample library's folder, file suffix)
 DRUM_PARTS = {"kick": ("kick", ""), "snare": ("snare", ""), "clap": ("clap", "_layered"), "hat": ("hat_closed", ""),
               "ohat": ("hat_open", ""), "rim": ("rim", "")}
+RINGS = {"kick": 1.5, "snare": 1.2, "clap": 1.2, "hat": 0.5, "ohat": 1.5, "rim": 0.8}   # the longest a drum file rings, seconds
 PART_NAMES = {"kick": "kick", "snare": "snare", "clap": "clap", "hat": "hi-hat", "ohat": "open hat", "rim": "rim", "808": "808"}
 
 
@@ -109,21 +116,26 @@ def _dir(samples_dir):
     return os.path.join(samples_dir, MINE)
 
 
-def load(samples_dir) -> dict:
-    try:
-        with open(os.path.join(_dir(samples_dir), FILE), encoding="utf-8") as fh:
-            d = json.load(fh)
-        return d if isinstance(d.get("sounds"), dict) else {"version": 1, "sounds": {}}
-    except Exception:
-        return {"version": 1, "sounds": {}}
+def load(samples_dir, strict=False) -> dict:
+    """strict: before a change (safe_files.py) - an unreadable list is an error then, not an empty one."""
+    return SF.read(os.path.join(_dir(samples_dir), FILE), {"version": 1, "sounds": {}}, strict, lambda d: isinstance(d.get("sounds"), dict))
 
 
 def _save(samples_dir, d):
-    os.makedirs(_dir(samples_dir), exist_ok=True)
-    p = os.path.join(_dir(samples_dir), FILE)
-    with open(p + ".tmp", "w", encoding="utf-8") as fh:
-        json.dump(d, fh, ensure_ascii=False, indent=1)
-    os.replace(p + ".tmp", p)
+    SF.write(os.path.join(_dir(samples_dir), FILE), d, ensure_ascii=False, indent=1)
+
+
+def _one_change(fn):
+    """One change at a time, and never on top of a list that couldn't be read: then nothing is changed and the window says why."""
+    @functools.wraps(fn)
+    def change(samples_dir, *a, **k):
+        with SF.changing(os.path.join(_dir(samples_dir), FILE)):
+            try:
+                return fn(samples_dir, *a, **k)
+            except OSError as e:
+                return {"ok": False, "why": f"nothing was changed: the list of your sounds can't be opened right now, another program may be using it "
+                                            f"- try again in a moment ({e.strerror or e})"}
+    return change
 
 
 def slug(name: str) -> str:
@@ -132,7 +144,7 @@ def slug(name: str) -> str:
 
 
 def new_id(samples_dir, name: str) -> str:
-    have = set(load(samples_dir)["sounds"])
+    have = set(load(samples_dir, True)["sounds"])
     base = "my_" + slug(name)
     i, out = 2, base
     while out in have or os.path.exists(os.path.join(_dir(samples_dir), out)):
@@ -151,7 +163,7 @@ RESERVED = set()   # the studio's own instrument names (lower case) - filled by 
 def unique_name(samples_dir, name: str, sid: str = "") -> str:
     """Two of his sounds never share a name, and none takes a studio instrument's name (the name is how he types it:
     "a pop beat with meaow", so it must mean one sound) - 'meaow 2', 'piano 2'."""
-    taken = {str(v.get("name", "")).strip().lower() for k, v in load(samples_dir)["sounds"].items() if k != sid} | RESERVED
+    taken = {str(v.get("name", "")).strip().lower() for k, v in load(samples_dir, True)["sounds"].items() if k != sid} | RESERVED
     out, i = name, 2
     while out.lower() in taken:
         sfx = f" {i}"
@@ -176,11 +188,12 @@ def register(samples_dir, SPECS: dict, FIXED_OCTAVE: dict) -> list:
     return ids
 
 
+@_one_change
 def save_variant(samples_dir, base: str, name: str, recipe: dict, sid: str = "") -> dict:
     name = clean_name(name)
     if not name:
         return {"ok": False, "why": "give it a name"}
-    d = load(samples_dir)
+    d = load(samples_dir, True)
     if sid and sid in d["sounds"] and d["sounds"][sid].get("type") == "variant":
         name = unique_name(samples_dir, name, sid)
         d["sounds"][sid].update({"name": name, "base": base, "recipe": clean_recipe(recipe)})
@@ -193,6 +206,7 @@ def save_variant(samples_dir, base: str, name: str, recipe: dict, sid: str = "")
     return {"ok": True, "id": sid, "name": name}
 
 
+@_one_change
 def save_drum(samples_dir, part: str, kit: str, name: str, recipe: dict, sid: str = "") -> dict:
     """A drum of his own: one part of one kit (or an 808 flavour, part='808') through his recipe."""
     name = clean_name(name)
@@ -204,22 +218,35 @@ def save_drum(samples_dir, part: str, kit: str, name: str, recipe: dict, sid: st
     if not kit:
         return {"ok": False, "why": "pick a kit to start from"}
     kind = "808" if part == "808" else "drum"
-    d = load(samples_dir)
-    if sid and sid in d["sounds"] and d["sounds"][sid].get("type") == "drum":
+    d = load(samples_dir, True)
+    files = d["sounds"].get(kit, {}).get("files", 0) if is_drum_file(d["sounds"].get(kit), part) else 0
+    if kit.startswith("my_") and not files:
+        return {"ok": False, "why": "pick a kit to start from"}
+    old = d["sounds"].get(sid) or {}
+    if old.get("type") == "drum" and (kit == sid if files or old.get("files") else True):
         name = unique_name(samples_dir, name, sid)
-        d["sounds"][sid].update({"name": name, "part": part, "kit": kit, "recipe": clean_recipe(recipe, kind)})
-    else:
-        name = unique_name(samples_dir, name)
-        sid = new_id(samples_dir, name)
-        d["sounds"][sid] = {"name": name, "type": "drum", "part": part, "kit": kit, "recipe": clean_recipe(recipe, kind),
-                            "made": time.strftime("%Y-%m-%d")}
-    _save(samples_dir, d)
+        old.update({"name": name, "part": part, "kit": kit, "recipe": clean_recipe(recipe, kind)})
+        _save(samples_dir, d)
+        return {"ok": True, "id": sid, "name": name}
+    name = unique_name(samples_dir, name)
+    sid = new_id(samples_dir, name)
+    d["sounds"][sid] = {"name": name, "type": "drum", "part": part, "kit": sid if files else kit, "recipe": clean_recipe(recipe, kind),
+                        **({"files": files} if files else {}), "made": time.strftime("%Y-%m-%d")}
+    here = os.path.join(_dir(samples_dir), sid)
+    try:
+        if files:                                                      # a sound of its own: removing the first one leaves it whole
+            shutil.copytree(os.path.join(_dir(samples_dir), kit), here)
+        _save(samples_dir, d)
+    except OSError:
+        shutil.rmtree(here, ignore_errors=True)
+        raise
     return {"ok": True, "id": sid, "name": name}
 
 
+@_one_change
 def rename(samples_dir, sid: str, name: str) -> dict:
     name = clean_name(name)
-    d = load(samples_dir)
+    d = load(samples_dir, True)
     if sid not in d["sounds"] or not name:
         return {"ok": False}
     name = unique_name(samples_dir, name, sid)
@@ -228,19 +255,25 @@ def rename(samples_dir, sid: str, name: str) -> dict:
     return {"ok": True}
 
 
+@_one_change
 def remove(samples_dir, sid: str) -> dict:
     """Takes a sound out of the studio. Imported files are MOVED to _mine/_to_delete (never deleted)."""
-    d = load(samples_dir)
+    d = load(samples_dir, True)
     s = d["sounds"].pop(sid, None)
     if s is None:
         return {"ok": False}
-    src = os.path.join(_dir(samples_dir), sid)
+    src, dst = os.path.join(_dir(samples_dir), sid), ""
     if os.path.isdir(src):
         dst_root = os.path.join(_dir(samples_dir), "_to_delete")
         os.makedirs(dst_root, exist_ok=True)
         dst = os.path.join(dst_root, sid + time.strftime("_%Y%m%d_%H%M%S"))
         shutil.move(src, dst)
-    _save(samples_dir, d)
+    try:
+        _save(samples_dir, d)
+    except OSError:
+        if dst:
+            shutil.move(dst, src)   # still in the list: its files go back
+        raise
     return {"ok": True}
 
 
@@ -386,6 +419,20 @@ def drums_of(samples_dir) -> dict:
     return out
 
 
+def is_drum_file(s, part: str = "") -> bool:
+    """One of his own recordings of a drum (of this part)."""
+    return bool(s and s.get("type") == "drum" and s.get("files") and (not part or s.get("part") == part))
+
+
+def _strokes(samples_dir, sid) -> list:
+    """The recordings of his own drum file, one per stroke (mono)."""
+    d = os.path.join(_dir(samples_dir), sid)
+    try:
+        return [_read_wav(os.path.join(d, f)) for f in sorted(os.listdir(d)) if f.endswith(".wav")][:MAX_STROKES]
+    except (OSError, EOFError, wave.Error):
+        return []
+
+
 def _lp(y, fc):
     return np.asarray(_onepole(y, math.exp(-2 * math.pi * min(fc, SR * 0.45) / SR)), np.float32)
 
@@ -458,15 +505,17 @@ def process_drum(x, recipe: dict, kind: str = "drum"):
     return (y * 10 ** (float(r.get("level", 0.0)) / 20.0)).astype(np.float32)   # ... then his Level
 
 
-def drum_source(lib, part: str, kit: str, recipe: dict, sr: int = SR, midi: int = None):
-    """The raw hit his recipe starts from: the kit's drum (or the 808 flavour's note), with a second kit's same drum
-    blended in when he set a Layer. Both start together and are matched in loudness first. None if missing."""
+def drum_source(lib, part: str, kit: str, recipe: dict, sr: int = SR, midi: int = None, own=None):
+    """The raw hit his recipe starts from: the kit's drum (or the 808 flavour's note, or his own recording), with a second
+    kit's same drum blended in when he set a Layer. Both start together and are matched in loudness first. None if missing."""
     if lib is None:
         return None
-    if part == "808":
+    fo_, sfx_ = DRUM_PARTS.get(part, (part, ""))
+    if own is not None:
+        a = own
+    elif part == "808":
         a = lib.bass808(kit, 24 if midi is None else midi, sr)
     else:
-        fo_, sfx_ = DRUM_PARTS.get(part, (part, ""))
         a = lib.drum(fo_, kit, sr, sfx_)
     if a is None:
         return None
@@ -493,6 +542,16 @@ def drum_source(lib, part: str, kit: str, recipe: dict, sr: int = SR, midi: int 
     m[:len(a)] += (1.0 - mix) * a
     m[:len(b)] += mix * b * (ra / rb)
     return m * (float(np.abs(a).max()) / (float(np.abs(m).max()) + 1e-9))
+
+
+def drum_hits(samples_dir, lib, part: str, kit: str, recipe: dict, sr: int = SR) -> list:
+    """The drum through his recipe, as it's played: one hit of a kit's drum, every stroke of his own files (they take
+    turns; with Hit variation at 0 the first one plays alone). [] if it's gone."""
+    raw = _strokes(samples_dir, kit) if kit.startswith("my_") else [None]
+    if clean_recipe(recipe, "drum").get("vary") == 0:
+        raw = raw[:1]
+    hits = [drum_source(lib, part, kit, recipe, sr, own=x) for x in raw]
+    return [process_drum(x, recipe, "drum") for x in hits if x is not None]
 
 
 def drum_takes(x, amount: float, n: int = 3, seed: int = 0, part: str = ""):
@@ -527,19 +586,22 @@ def _stamp(samples_dir):
         return 0
 
 
-def drum_hit(sid, samples_dir, lib, sr: int = SR):
-    """His drum (kick / snare / ... ) as the composer places it: the kit's own hit through his recipe. None if gone."""
+def drum_strokes(sid, samples_dir, lib, sr: int = SR) -> list:
+    """His drum (kick / snare / ... ) as the composer places it (drum_hits). [] if gone."""
     key = (sid, samples_dir, _stamp(samples_dir), sr)
     if key in _DRUM_CACHE:
         return _DRUM_CACHE[key]
     s = load(samples_dir)["sounds"].get(sid)
-    out = None
+    out = []
     if s and s.get("type") == "drum" and s.get("part") in DRUM_PARTS and lib is not None:
-        x = drum_source(lib, s["part"], s.get("kit", ""), s.get("recipe") or {}, sr)
-        if x is not None:
-            out = process_drum(x, s.get("recipe") or {}, "drum")
+        out = drum_hits(samples_dir, lib, s["part"], s.get("kit", ""), s.get("recipe") or {}, sr)
     _DRUM_CACHE[key] = out
     return out
+
+
+def drum_hit(sid, samples_dir, lib, sr: int = SR):
+    """Its first stroke, or None if it's gone."""
+    return next(iter(drum_strokes(sid, samples_dir, lib, sr)), None)
 
 
 def note_808(sid, samples_dir, lib, midi: int, sr: int = SR):
@@ -580,17 +642,20 @@ def _note_name(m):
     return f"{names[m % 12]}{m // 12 - 1}"
 
 
-def check_file(x) -> dict:
-    """Quality of one decoded file (float32 (n, 2) at 44.1 kHz): problems are plain sentences."""
+def check_file(x, hit: bool = False) -> dict:
+    """Quality of one decoded file (float32 (n, 2) at 44.1 kHz): problems are plain sentences. hit: one stroke of a drum
+    (it may be very short, starts at once and may well be noise)."""
     probs, info = [], {}
     n = len(x)
     info["seconds"] = round(n / SR, 2)
     pk = float(np.abs(x).max()) if n else 0.0
-    if n < int(0.08 * SR) or pk < 1e-3:
+    if n < int((0.015 if hit else 0.08) * SR) or pk < 1e-3:
         return {"ok": False, "problems": ["it is silent or too short"], **info}
     mono = x.mean(1)
     if float(np.mean(np.abs(x) > 0.999)) > 0.0005:
         probs.append("it clips (some peaks are cut flat) - it may sound harsh")
+    if hit:
+        return {"ok": True, "problems": probs, **info}
     dc = float(np.mean(mono))
     if abs(dc) > 0.02 * pk:
         probs.append("it has a DC offset (it will be removed)")
@@ -609,6 +674,33 @@ def check_file(x) -> dict:
     return {"ok": True, "problems": probs, **info}
 
 
+def _decoded(p, decode) -> tuple:
+    """One of the user's files as (stereo sound, "") or (None, why it can't be used)."""
+    if os.path.getsize(p) > MAX_FILE_MB * 1024 * 1024:
+        return None, "bigger than 60 MB"
+    try:
+        x = decode(p)
+        if x.shape[1] == 1:
+            x = np.repeat(x, 2, 1)
+        x = x[:, :2].astype(np.float32)
+        return (x, "") if np.isfinite(x).all() else (None, "it can't be read")
+    except Exception:
+        return None, "it can't be read"
+
+
+def _new_folder(samples_dir, name) -> dict:
+    """A free name, id and folder for an import. The folder holds the id: a second import at the same time gets another one."""
+    try:
+        with SF.changing(os.path.join(_dir(samples_dir), FILE)):
+            name = unique_name(samples_dir, name)
+            sid = new_id(samples_dir, name)
+            out_dir = os.path.join(_dir(samples_dir), sid)
+            os.makedirs(out_dir)
+            return {"ok": True, "name": name, "id": sid, "dir": out_dir}
+    except OSError as e:
+        return {"ok": False, "why": f"nothing was imported: the list of your sounds can't be opened right now - try again in a moment ({e.strerror or e})"}
+
+
 def import_files(samples_dir, paths, name: str, kind: str = "auto", measure=None, decode=None, parse=None) -> dict:
     """Checks and copies the user's files into _mine/<id>/ with exact note names. measure/decode/parse are
     instruments.measure_midi / _decode / parse_note (passed in so this file has no studio imports)."""
@@ -618,23 +710,16 @@ def import_files(samples_dir, paths, name: str, kind: str = "auto", measure=None
     paths = [p for p in paths if os.path.isfile(p) and p.lower().endswith(AUDIO_EXT)][:MAX_FILES]
     if not paths:
         return {"ok": False, "why": "no audio files (wav, flac, ogg, mp3, aiff)"}
-    name = unique_name(samples_dir, name)
-    sid = new_id(samples_dir, name)
-    out_dir = os.path.join(_dir(samples_dir), sid)
-    os.makedirs(out_dir, exist_ok=True)
+    new = _new_folder(samples_dir, name)
+    if not new["ok"]:
+        return new
+    name, sid, out_dir = new["name"], new["id"], new["dir"]
     report, used, notes, held = [], [], set(), []
     for p in paths:
         base = os.path.basename(p)
-        if os.path.getsize(p) > MAX_FILE_MB * 1024 * 1024:
-            report.append({"file": base, "ok": False, "problems": ["bigger than 60 MB"]})
-            continue
-        try:
-            x = decode(p)
-            if x.shape[1] == 1:
-                x = np.repeat(x, 2, 1)
-            x = x[:, :2].astype(np.float32)
-        except Exception:
-            report.append({"file": base, "ok": False, "problems": ["it can't be read"]})
+        x, why = _decoded(p, decode)
+        if why:
+            report.append({"file": base, "ok": False, "problems": [why]})
             continue
         q = check_file(x)
         if not q["ok"]:
@@ -683,11 +768,137 @@ def import_files(samples_dir, paths, name: str, kind: str = "auto", measure=None
         warn.append("one note only: notes far from it will sound stretched (chipmunk high, slow and dull low)")
     elif span > 0 and span / max(1, len(set(used)) - 1) > 7:
         warn.append("big gaps between your notes: some notes are stretched a lot")
-    d = load(samples_dir)
-    d["sounds"][sid] = {"name": name, "type": "import", "kind": kind, "files": len(used),
-                        "range": [min(used), max(used)], "made": time.strftime("%Y-%m-%d")}
-    _save(samples_dir, d)
+    done = _add_import(samples_dir, sid, name, {"type": "import", "kind": kind, "files": len(used), "range": [min(used), max(used)],
+                                                "made": time.strftime("%Y-%m-%d")})
+    if not done["ok"]:
+        shutil.rmtree(out_dir, ignore_errors=True)                     # our copies only; the user's files are where they were
+        return done
+    name = done["name"]
     return {"ok": True, "id": sid, "name": name, "kind": kind, "files": report, "warnings": warn}
+
+
+LOOP = "this is a loop or a song, not one hit - cut out a single hit and import that"
+HELD = "it doesn't die away like a drum hit - import it as an instrument instead"
+
+
+def one_hit(x) -> tuple:
+    """(the hit alone, mono, starting right at its attack, "") or (None, why this isn't one hit)."""
+    y = x.mean(1)
+    if np.mean(y ** 2) < 0.25 * np.mean(x ** 2):                       # a very wide sound cancels itself out in mono: one side then
+        y = x[:, int(np.argmax((x ** 2).sum(0)))]
+    y = y - np.median(y)                                               # (the median: a DC offset, but not a kick's own push)
+    pk = float(np.abs(y).max())
+    if pk < 1e-3:
+        return None, "it is silent or too short"
+    y = y[max(0, int(np.argmax(np.abs(y) > 0.1 * pk)) - int(0.001 * SR)):]
+    y = y[: int(np.nonzero(np.abs(y) > 0.003 * pk)[0][-1]) + 1].astype(np.float32)
+    w = int(0.01 * SR)
+    e = np.sqrt(np.convolve(np.pad(y, (0, 3 * w)) ** 2, np.ones(2 * w) / (2 * w), "valid")[::w])   # its level every 10 ms
+    for i in range(12, len(e)):                                        # after 120 ms (a clap's hands, a flam) nothing may strike again
+        if e[i] > 0.3 * e.max() and e[i] > 2.2 * e[max(0, i - 12):i].min():
+            return None, LOOP
+    if len(y) > 10 * SR:
+        return None, LOOP
+    if len(e) > 150 and e[150:].max() > 0.35 * e.max():
+        return None, HELD
+    return y, ""
+
+
+def import_drum(samples_dir, paths, name: str, part: str, decode, loud=None, like=()) -> dict:
+    """His own recording of one drum: each file is one stroke of it, cut to start on the beat. loud(x) = how hard a hit
+    lands, like = the kits' own drums of this part: his gets their usual level, whatever level it was recorded at."""
+    name = clean_name(name)
+    if not name:
+        return {"ok": False, "why": "give it a name"}
+    if part not in DRUM_PARTS:
+        return {"ok": False, "why": "unknown drum"}
+    paths = [p for p in paths if os.path.isfile(p) and p.lower().endswith(AUDIO_EXT)]
+    if not paths:
+        return {"ok": False, "why": "no audio files (wav, flac, ogg, mp3, aiff)"}
+    hits, report = [], []
+    for p in paths[:MAX_STROKES]:
+        x, why = _decoded(p, decode)
+        q = check_file(x, hit=True) if not why else {"ok": False, "problems": [why]}
+        if q["ok"]:
+            y, why = one_hit(x)
+            if why:
+                q = {"ok": False, "problems": [why]}
+            else:
+                hits.append(y)
+        report.append({"file": os.path.basename(p), **q})
+    if not hits:
+        return {"ok": False, "why": "none of the files could be used", "files": report}
+    new = _new_folder(samples_dir, name)
+    if not new["ok"]:
+        return new
+    sid, want = new["id"], float(np.median([loud(k) for k in like])) if loud and len(like) else 0.0
+    try:
+        for i, y in enumerate(hits, 1):
+            y = y[: int(RINGS[part] * SR)].copy()
+            f = min(len(y), int(0.001 * SR))
+            y[:f] *= np.linspace(0, 1, f)
+            f = min(len(y) // 2, int((0.15 if len(y) >= int(RINGS[part] * SR) else 0.005) * SR))   # (cut off while it rang: let it fade)
+            y[-f:] *= np.linspace(1, 0, f)
+            y /= float(np.abs(y).max())
+            _write_wav(os.path.join(new["dir"], f"{sid}_{i}.wav"), np.stack([y, y], 1), min(0.98, want / max(1e-9, loud(y))) if want else 0.89)
+        done = _add_import(samples_dir, sid, new["name"], {"type": "drum", "part": part, "kit": sid, "recipe": {}, "files": len(hits),
+                                                           "made": time.strftime("%Y-%m-%d")})
+    except OSError as e:
+        done = {"ok": False, "why": f"nothing was imported: the files can't be written right now ({e.strerror or e})"}
+    if not done["ok"]:
+        shutil.rmtree(new["dir"], ignore_errors=True)                  # our copies only
+        return done
+    warn = ["only the first 8 files are used: they are the strokes of one drum"] if len(paths) > MAX_STROKES else []
+    return {"ok": True, "id": sid, "name": done["name"], "part": part, "files": report, "warnings": warn}
+
+
+# words in a file's name that say which drum it is; the first that fits counts ("open hat" before "hat", "rimshot" before "snare")
+NAMED = (("ohat", r"open ?(hi ?)?(hats?|hh)|(hats?|hh) ?open|ohh|hho|ohats?"), ("hat", r"(closed? ?)?(hi ?)?hats?|c?hh|hhc"),
+         ("rim", r"rims?( ?shots?)?|(side|cross) ?sticks?"), ("clap", r"(hand ?)?claps?|clp"), ("snare", r"snares?|snr|sd"),
+         ("kick", r"kicks?|kik|bd|bass ?drum"), ("ohat", r"oh"))       # ("snare OH" is a snare heard from overhead)
+
+
+def guess_drum(fname: str, x=None) -> str:
+    """Which drum a file probably is, from its name, else from its sound ("" = no single drum hit: an instrument, a loop).
+    Only a suggestion: the user says what it is."""
+    y, why = one_hit(x) if x is not None and check_file(x, hit=True)["ok"] else (None, "")
+    if why:
+        return ""
+    words = re.sub(r"([a-z])([A-Z])", r"\1 \2", os.path.splitext(os.path.basename(fname))[0]).lower()
+    words = " ".join(re.findall(r"[a-z]+", words))
+    for part, rx in NAMED:
+        if re.search(rf"\b({rx})\b", words):
+            return part
+    if y is None:
+        return ""
+    return _sounds_like(y)
+
+
+def _sounds_like(y) -> str:
+    P = np.abs(np.fft.rfft(y, max(len(y), 8192))) ** 2
+    f = np.fft.rfftfreq(max(len(y), 8192), 1 / SR)
+    share = lambda lo, hi: float(P[(f >= lo) & (f < hi)].sum() / P.sum())
+    e = np.cumsum(y.astype(float) ** 2)
+    rings = float(np.searchsorted(e, 0.95 * e[-1])) / SR               # seconds until nearly all of it was heard
+    low, under400, top = share(0, 150), share(0, 400), share(5000, SR)
+    if low > 0.5 or under400 > 0.97:
+        return "kick" if rings < 0.4 else ""
+    if np.sort(P)[-max(1, int(60 * len(P) / f[-1])):].sum() > 0.9 * P.sum():   # all of it in a few frequencies: a note
+        return ""
+    if under400 < 0.35 and (top > 0.4 or rings > 0.4 and under400 < 0.1):
+        return "hat" if rings < (0.06 if top > 0.95 else 0.2) else "ohat"      # (a drum machine's hats are shorter than a drummer's)
+    if rings > 0.8:
+        return ""
+    return "snare" if under400 > 0.25 else "rim" if rings < 0.08 else "clap"
+
+
+@_one_change
+def _add_import(samples_dir, sid, name, sound) -> dict:
+    d = load(samples_dir, True)
+    name = unique_name(samples_dir, name)                              # (a long import: another sound may have taken the name meanwhile)
+    d["sounds"][sid] = {"name": name, **sound}
+    _save(samples_dir, d)
+    return {"ok": True, "name": name}
 
 
 def _flatness(x) -> float:
@@ -712,16 +923,22 @@ def _sustains(x) -> bool:
     return b / a > 0.5
 
 
-def _write_wav(path, x):
+def _write_wav(path, x, peak: float = 0.89):
     """16-bit PCM WAV with the standard library only (no soundfile needed)."""
-    import wave
     y = np.clip(x, -1, 1)
     pk = float(np.abs(y).max())
     if pk > 0:
-        y = y * (0.89 / pk)
+        y = y * (peak / pk)
     pcm = (y * 32767).astype("<i2")
     with wave.open(path, "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
+
+
+def _read_wav(path):
+    """One of the files _write_wav made, mono."""
+    with wave.open(path, "rb") as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, w.getnchannels())
+    return (x.mean(1) / 32767).astype(np.float32)

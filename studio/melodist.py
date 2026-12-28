@@ -301,7 +301,7 @@ def _like(a, b) -> float:
         return 0.0
 
 
-def write(genre, seed, notes, span=16, minor=True, recent=(), ideas=24, own=False, over=None) -> dict:
+def write(genre, seed, notes, span=16, minor=True, recent=(), ideas=24, own=False, over=None, slots=0) -> dict:
     """A tune in four statements. notes: how many in a statement (lo, hi); span: how many sixteenths a statement may take.
     over(line, onset, length, note) -> (it would have to move, it is in the chord): the chords the tune is played over. 24 Dec: the ideas used to be judged
     without them, and up to a third of the chosen tune was then bent to fit - what he heard wasn't the tune that had won."""
@@ -311,6 +311,9 @@ def write(genre, seed, notes, span=16, minor=True, recent=(), ideas=24, own=Fals
     best = None
     for _ in range(ideas * 3 if over else ideas):
         t = (_own_idea if own else _idea)(r, genre, r.randint(lo, hi), int(span), minor, r.random() < T["penta"])
+        if slots:                                                             # version 49: a hook with room for two or three lines is judged as it will be heard
+            import genre_ways as GW
+            t = GW.lines_for(t, slots)
         m = marks(t, notes, recent)
         if own:
             m = _own_marks(t, WAY.get(genre) or WAY["hip hop"], m)

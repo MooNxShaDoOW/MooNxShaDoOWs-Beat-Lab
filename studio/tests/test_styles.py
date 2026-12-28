@@ -156,13 +156,14 @@ class Drums(unittest.TestCase):
 
     def test_snare_and_hat_lines_change_and_the_backbeat_stays(self):
         for g in C.GENRES:
-            hist, sn, hats = [], collections.Counter(), set()
+            hist, sn, hats, kicks = [], collections.Counter(), set(), set()
             for i in range(8):
                 S = beat(g, i * 13 + 1, hist[:6])
                 hist.insert(0, row(S))
                 sn[S.design["snares"]["name"]] += 1
+                kicks.add(str(S.design["groove"].get("kick")))
                 hats.add(str(S.design["groove"].get("drill") or S.design["groove"]["hats"]))
-                if g == "rage":                                               # plain eighths in most of them, as on the records: the rolls, accents and open hats differ
+                if g in ("rage", "pop"):                                               # plain eighths in most of them, as on the records: the rolls, accents and open hats differ
                     b = next(b0 for n, b0, _ in S.sections if n == "hook1")
                     hats.add(str([(round((t / S.bar_s - b) * 48), p, round(v, 1)) for t, p, v in S.drums if p in ("hat", "ohat") and b - .01 <= t / S.bar_s < b + 3.99]))
                 main = S.dna.get("snare") or {"bar1": [12, 36], "bar2": [12, 36]}
@@ -170,7 +171,7 @@ class Drums(unittest.TestCase):
                 at = {round((t / S.bar_s - b) * 48) for t, p, _ in S.drums if p in ("snare", "clap") and b - .01 <= t / S.bar_s < b + .99}
                 for m in main["bar1"]:
                     self.assertTrue(any(abs(m - x) <= 2 for x in at), (g, i, m, at))
-            self.assertGreaterEqual(len(sn), 3, g)
+            self.assertGreaterEqual(len(kicks) if g == "pop" else len(sn), 3, g)   # (pop: the snare stays on two and four, the kick has the ideas)
             self.assertGreaterEqual(len(hats), 5, g)
 
     def test_hooks_grow_the_same_way_every_time(self):

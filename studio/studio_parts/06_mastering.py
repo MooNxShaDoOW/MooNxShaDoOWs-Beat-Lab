@@ -4,7 +4,12 @@ Not a module of its own: studio_mcp.py loads every part, in order, into ONE shar
 use each other's names freely (and `import studio_mcp as S` still reaches everything). Edit here; the line
 numbers in error messages point to this file."""
 _FIXES = []   # repairs made by the last master (reported to the user)
-_FIXES_PRE = []   # repairs before mastering (e.g. a shortened intro)
+_FIXES_PRE = []   # what was put right in the mix before mastering, in words
+
+
+def _mix_line() -> str:
+    """The report's line about the mix: what was put right in it ("" = nothing). A step that ran twice is told once."""
+    return "in the mix: " + "; ".join(dict.fromkeys(_FIXES_PRE)) if _FIXES_PRE else ""
 
 def _hook_bus_gain(secs, verse_gain=0.76, rise=0.08) -> str:
     """Level automation for the whole mix AFTER compression (compressors would flatten a stem-level lift):
@@ -48,8 +53,6 @@ MASTER_BANDS = ("asplit=3[mb_l][mb_m][mb_h];"
 
 COMPOSED_VERSE_BUS = 0.62     # composed beats: everything outside the hooks sits ~3.3 dB lower on the bus (a release moves ~3.5 dB)
 MASTER_MAX_GR = 3.0          # the gentle master: at most 3 dB of peak limiting (more audibly dulls the take)
-STEMLESS_MIN_CLARITY = 0.85   # a take this clean is mastered as one mix: separating it cost clarity every time
-                              # (rock 12/15: take 0.83 -> stem mix 0.49; take 0.89 -> 0.56, while the clean master kept 0.83)
 _PER_INSTRUMENT_ONLY = True   # MooNxShaDoOW's rule: every tone move goes to ONE instrument; nothing is EQ'd across the whole mix
 
 
@@ -133,10 +136,12 @@ def _punchy_master(mix_wav: str, final_wav: str, mp3_out: str, meta_args: list) 
         shutil.copyfile(final_wav, _ADAPT["master_wav"])
 
 
-def _bass_back(inputs, mix_, mix_wav: str, work_dir: str, want: float) -> None:
+def _bass_back(inputs, mix_, mix_wav: str, work_dir: str, want: float, kick: bool = True) -> None:
     """24 Dec (variety 32): the beat left the composer with the record's low end and the instruments' compressors moved it - a trap beat went from 78% to
     86% (muddy), a phonk beat from 55% to 43%. The finished mix is read again and only the bass's own low end is moved back (3 dB at most)."""
-    share = lambda: float(_tc.mix_profile(mix_wav, FFMPEG).get("bass") or 0)
+    share = lambda: _tc.mix_share(mix_wav, "bass", FFMPEG)
+    if _ADAPT.get("low_both") is not None:
+        return _low_back(inputs, mix_, mix_wav, work_dir, want, float(_ADAPT["low_both"]) if kick else None, share)
     first = now = share()
     if first <= 0.02 or abs(first - want) < 0.03:
         return
@@ -156,7 +161,9 @@ def _bass_back(inputs, mix_, mix_wav: str, work_dir: str, want: float) -> None:
         if abs(now - want) < 0.02:
             break
     kick_db = 0.0
-    if _ADAPT.get("bass_room", 3.0) > 3.0 and now - want > 0.04:              # variety 34: still heavy - then it was the kick's deep end all along (four on the floor)
+    if not db and not kick:
+        return
+    if kick and _ADAPT.get("bass_room", 3.0) > 3.0 and now - want > 0.04:              # variety 34: still heavy - then it was the kick's deep end all along (four on the floor)
         d, sr = sf.read(inputs[0], dtype="float32", always_2d=True)
         deep = sosfiltfilt(butter(2, 110.0, "lp", fs=sr, output="sos"), d, axis=0).astype("float32")
         nd, nb_ = os.path.join(work_dir, "kick_back.wav"), new if db else inputs[1]
@@ -172,7 +179,188 @@ def _bass_back(inputs, mix_, mix_wav: str, work_dir: str, want: float) -> None:
             if abs(now - want) < 0.03:
                 break
     _STAGE["bass_back"] = {"before": round(first, 3), "after": round(now, 3), "want": round(want, 3), "db": round(db, 1), **({"kick_db": round(kick_db, 1)} if kick_db else {})}
-    _FIXES_PRE.append(f"the bass's low end {db:+.1f} dB{f', the kick' + chr(39) + 's {kick_db:+.1f} dB' if kick_db else ''}: the mix had moved it from the record it aims at ({first * 100:.0f}% -> {now * 100:.0f}%, aim {want * 100:.0f}%)")
+    _FIXES_PRE.append(f"the bass's low end {db:+.1f} dB{f', the kick {kick_db:+.1f} dB' if kick_db else ''}: the mix had moved it from the record it aims at ({first * 100:.0f}% -> {now * 100:.0f}%, aim {want * 100:.0f}%)")
+
+
+def _low_back(inputs, mix_, mix_wav: str, work_dir: str, want: float, beside, share) -> None:
+    """Version 58: _bass_back for a beat whose kick and bass share the low end (aims.LOW). The chains lift the drums some 3 dB and the tone step turns only the bass down, so
+    the two are heard one by one as they leave the mix: first the bass takes its place beside the kick (10 dB at most), then what is too much or too little goes from
+    both. beside: dB, the bass against the kick; None = their balance is right already."""
+    import aims as AIMS_
+    from scipy.signal import butter, sosfiltfilt
+    first = now = share()
+    if first <= 0.02:
+        return
+    (d, sr), (y, _) = (sf.read(p, dtype="float32", always_2d=True) for p in inputs[:2])
+    lp = butter(2, 120.0, "lp", fs=sr, output="sos")
+    low, deep = (sosfiltfilt(lp, x, axis=0).astype("float32") for x in (y, d))
+    new, nd, up, both, was = os.path.join(work_dir, "bass_back.wav"), os.path.join(work_dir, "low_back.wav"), 0.0, 0.0, None
+    if beside is not None:
+        alone, none = [], os.path.join(work_dir, "silence.wav")
+        sf.write(none, np.zeros_like(d), sr, subtype="FLOAT")                 # (as long as the beat: the mix ends with its first lane)
+        pair = ([none, inputs[1], none], [inputs[0], none, none])
+        mix_.ahead(*pair)
+        for files in pair:
+            mix_(files)
+            alone.append(sf.read(mix_wav, dtype="float32", always_2d=True)[0])
+        was = AIMS_.apart(*alone, sr)
+        up = float(np.clip(beside - was, 0.0, 10.0)) if was is not None else 0.0
+    for i in range(4):
+        if i or up:
+            sf.write(new, y + low * (10 ** ((up + both) / 20) - 1), sr, subtype="FLOAT")
+            sf.write(nd, d + deep * (10 ** (min(0.0, both) / 20) - 1), sr, subtype="FLOAT")
+            mix_([nd, new, inputs[2]])
+            now = share()
+        step = 10 * np.log10((want / (1 - want)) / max(1e-3, now / max(1e-3, 1 - now)))
+        nxt = max(-7.0, min(3.0, both + step))
+        if abs(now - want) < 0.02 or abs(nxt - both) < 0.2 or i == 3:
+            break
+        both = nxt
+    if not up and not both:
+        if beside is not None:
+            mix_(inputs)
+        return
+    k_ = min(0.0, both)
+    _STAGE["bass_back"] = {"before": round(first, 3), "after": round(now, 3), "want": round(want, 3), "db": round(up + both, 1), **({"kick_db": round(k_, 1)} if k_ else {}),
+                           **({"beside": [round(was, 1), beside]} if was is not None else {})}
+    _FIXES_PRE.append(f"the low end of the bass {up + both:+.1f} dB{f', of the kick {k_:+.1f} dB' if k_ else ''}: the two share it as on the genre's records ({first * 100:.0f}% -> {now * 100:.0f}% of the sound, aim {want * 100:.0f}%)")
+
+
+def _backbeat_back(lanes, mix_, mix_wav: str, work_dir: str, S, by_hand: float) -> None:
+    """Version 54: the hit on 2 and 4 is set again in the finished mix (backbeat.after_mix)."""
+    import backbeat as BACK_
+    new = os.path.join(work_dir, "backbeat_back.wav")
+
+    def write(y, sr):
+        sf.write(new, y.astype("float32"), sr, subtype="FLOAT")
+        return new
+
+    def mixed(files):
+        if files != state:
+            mix_(files)
+        state[:] = [None]                                                     # (the drum file changes under the same name)
+        return mix_wav
+    state = list(lanes)
+    if BACK_.calm(S) and "kick" not in (getattr(S, "own_drums", None) or {}):
+        box_ = os.path.join(work_dir, "unknock.wav")
+
+        def write_box(y, sr):
+            sf.write(box_, y.astype("float32"), sr, subtype="FLOAT")
+            return box_
+        k_ = BACK_.unknock(S, lanes, mixed, lambda p: sf.read(p, dtype="float32", always_2d=True), write_box)
+        if k_:
+            lanes[0] = box_
+            _STAGE["unknock"] = {"before": k_[0], "after": k_[1], "db": -k_[2]}
+            _FIXES_PRE.append(f"the kick's hollow middle -{k_[2]:.1f} dB: it knocked like a hand on a box, the thump and the click stay ({k_[0]:.1f} -> {k_[1]:.1f} dB)")
+    got = BACK_.after_mix(S, lanes, mixed, lambda p: sf.read(p, dtype="float32", always_2d=True), write, by_hand)
+    if got:
+        _STAGE["backbeat"] = {"before": got[0], "after": got[1], "db": got[2]}
+        _FIXES_PRE.append(f"the hit on 2 and 4 {got[2]:+.1f} dB: the mix had lifted it over the beat ({got[0]:.1f} -> {got[1]:.1f} dB)")
+
+
+def _stand_back(lanes, mix_, mix_wav: str, work_dir: str, S) -> None:
+    """Version 59: no drum hit stands out like a hand on a box (backbeat.stand_back)."""
+    import backbeat as BACK_
+    new, none = os.path.join(work_dir, "stand_back.wav"), os.path.join(work_dir, "silence.wav")
+    read = lambda p: sf.read(p, dtype="float32", always_2d=True)
+
+    def write(y, sr):
+        sf.write(new, y.astype("float32"), sr, subtype="FLOAT")
+        return new
+
+    def mixed(files):
+        mix_(files)
+        return mix_wav
+
+    def alone(drums):
+        if not os.path.isfile(none) or sf.info(none).frames != sf.info(drums).frames:
+            sf.write(none, np.zeros((sf.info(drums).frames, 2), np.float32), sf.info(drums).samplerate, subtype="FLOAT")
+        return mixed([drums, none, none])
+    got = BACK_.stand_back(S, lanes, mixed, alone, read, write)
+    now = lanes[0] if not got else new
+    for n in range(2):                                                        # the soft taps, held against the big hits as they come out
+        x, sr = read(now)
+        t_ = BACK_.softer_taps(S, x, sr, read(alone(now))[0])
+        if not t_:
+            break
+        now = os.path.join(work_dir, f"taps{n}.wav")
+        sf.write(now, t_[0], sr, subtype="FLOAT")
+        if not n:
+            _STAGE["taps"] = {"many": t_[1], "db": round(t_[2], 1)}
+            _FIXES_PRE.append(f"{t_[1]} soft taps {t_[2]:.0f} dB down: they had come out as loud as the big hits")
+    mixed([now] + list(lanes[1:]))
+    if got:
+        _STAGE["stand_back"] = got
+        say = {"kick": "the kick", "back": "the snare and the clap"}
+        _FIXES_PRE.append("no hand on a box, 250-2500 Hz against the whole music: " + ", ".join(f"{say[k]} {max(a - b for a, b in zip(v[0], v[1])):.0f} dB less" for k, v in got.items()))
+
+
+def _width_back(inputs, mix_, mix_wav: str, work_dir: str, want: float) -> None:
+    """Version 57: the finished mix came out narrower than its record (aims.wide_back): the instruments' sides come up, 5 dB at most, until it is as wide."""
+    import aims as AIMS_
+    wide = lambda: _tc.mix_share(mix_wav, "width", FFMPEG)
+    first = now = wide()
+    if first <= 0.01 or first >= want - 0.02:
+        return
+    y, sr = sf.read(inputs[2], dtype="float32", always_2d=True)
+    k, new = 1.0, os.path.join(work_dir, "width_back.wav")
+    for _ in range(2):
+        k = min(1.78, k * (want / now) ** 1.15)
+        sf.write(new, AIMS_.wider(y, k, sr), sr, subtype="FLOAT")
+        mix_([inputs[0], inputs[1], new])
+        now = wide()
+        if now >= want - 0.015 or k >= 1.77:
+            break
+    _STAGE["width_back"] = {"before": round(first, 3), "after": round(now, 3), "want": want, "sides_db": round(20 * float(np.log10(k)), 1)}
+    _FIXES_PRE.append(f"the instruments' sides {20 * np.log10(k):+.1f} dB: the mix had made the beat narrower than its record ({first:.2f} -> {now:.2f}, aim {want:.2f})")
+
+
+def _bass_body(inputs, mix_, mix_wav: str, work_dir: str, aim) -> None:
+    """Version 58 (aims.body): the finished mix had almost only the deepest part of its bass, a rumble without a note: its octave comes in until it is as full as real ones."""
+    import aims as AIMS_
+    least, want = aim
+    full = lambda: AIMS_.body_db(*sf.read(mix_wav, dtype="float32", always_2d=True))
+    first = now = full()
+    if first is None or first >= least:
+        return
+    y, sr = sf.read(inputs[1], dtype="float32", always_2d=True)
+    deep, up = AIMS_.octave(y, sr)
+    new, k, was = os.path.join(work_dir, "bass_body.wav"), 0.35, (0.0, first)
+    for _ in range(3):
+        sf.write(new, AIMS_.fuller(y, deep, up, k), sr, subtype="FLOAT")
+        mix_([inputs[0], new, inputs[2]])
+        now = full()
+        if abs(now - want) < 0.4 or now <= was[1] or k >= 0.7 and now < want:
+            break
+        k, was = min(0.7, max(0.1, k + (want - now) * (k - was[0]) / (now - was[1]))), (k, now)
+    if now <= first:                                                          # nothing down there to lift: as it was
+        mix_(inputs)
+        return
+    _STAGE["bass_body"] = {"before": round(first, 1), "after": round(now, 1), "want": want, "k": round(k, 2)}
+    _FIXES_PRE.append(f"the bass got more body: its deepest notes sound an octave higher too ({first:.1f} -> {now:.1f} dB, real songs {least:.1f} dB and up)")
+
+
+def _worn_tape(wav: str, drive: float, loud=()) -> None:
+    """Version 49 (genre_ways.tape): everything over about 150 Hz goes through one soft curve together, at 4x sample rate (no aliasing) and at the level it had.
+    loud: the hooks (s) - their level says where the curve begins. In pieces, so a long beat doesn't fill the memory."""
+    from scipy.signal import resample_poly
+    y, sr = sf.read(wav, dtype="float32", always_2d=True)
+    deep = _comp._onepole(_comp._onepole(y, 150.0, "lp"), 150.0, "lp").astype("float32")
+    top = y - deep
+    part = np.concatenate([top[int(a * sr):int(b * sr)] for a, b in loud] or [top])
+    level = 4 * float(np.sqrt(np.mean((part if len(part) else top) ** 2, dtype=np.float64)))
+    if level < 1e-6:
+        return
+    out, size, pad = np.empty_like(top), sr * 20, 512
+    for i in range(0, len(top), size):
+        a = max(0, i - pad)
+        up = resample_poly(top[a:i + size + pad], 4, 1, axis=0)
+        out[i:i + size] = resample_poly(np.tanh(up / level * drive) * (level / drive), 1, 4, axis=0)[i - a:i - a + len(top[i:i + size])]
+    out *= float(np.sqrt(np.mean(top ** 2, dtype=np.float64) / (np.mean(out ** 2, dtype=np.float64) + 1e-12)))
+    sf.write(wav, deep + out, sr, subtype="FLOAT")
+    _STAGE["tape"] = drive
+    _FIXES_PRE.append("a worn tape over the whole mix, the deep bass stays clean: the genre's own grit" if drive >= 3
+                      else "a touch of tape over the whole mix, the deep bass stays clean: it holds the parts together, as on the genre's records")
 
 
 def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_dir: str, bus_gain: str = "") -> None:
@@ -188,17 +376,35 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
                     + ("anull[out]" if _ADAPT.get("composed") and _ADAPT.get("punchy_master") else "alimiter=limit=0.97:level=false[out]"), fc)
     mix_wav = os.path.join(work_dir, "mix_pass1.wav")
     base_ = fc_mix
-    def mix_(files):
-        cmd = [FFMPEG, "-y", "-v", "error"]
-        for p in files:
-            cmd += ["-i", p]
-        subprocess.run(cmd + ["-filter_complex", fc_mix, "-map", "[out]", "-c:a", "pcm_f32le", mix_wav], check=True, capture_output=True)
+    last_ = list(inputs)
+    kept_, n_ = {}, iter(range(1, 1000))
+    def mix_(files, ahead=False):
+        """Mixes these lanes into mix_wav. A mix that was made a moment ago (the same files, unchanged, through the same filters) is taken from the last few instead of made again."""
+        key = (fc_mix, *((p, os.stat(p).st_size, os.stat(p).st_mtime_ns) for p in files))
+        made = kept_.get(key)
+        if made is None:
+            made = os.path.join(work_dir, f"mix_{next(n_)}.wav")
+            cmd = [FFMPEG, "-y", "-v", "error"]
+            for p in files:
+                cmd += ["-i", p]
+            subprocess.run(cmd + ["-filter_complex", fc_mix, "-map", "[out]", "-c:a", "pcm_f32le", made], check=True, capture_output=True)
+            kept_[key] = made
+        if ahead:                                                             # (made side by side with another one, for later)
+            return
+        last_[:] = files
+        shutil.copyfile(made, mix_wav)
+        while len(kept_) > 4:
+            try:
+                os.remove(kept_.pop(next(iter(kept_))))
+            except OSError:
+                pass
+    mix_.ahead = lambda *sets: [t.join() for t in [threading.Thread(target=mix_, args=(f, True)) for f in sets] if not t.start()]
     mix_(inputs)
     _stop_point()
     if _ADAPT.get("composed") and _ADAPT.get("wide_aim") and len(inputs) == 3:
         want_, db_, was_ = float(_ADAPT["wide_aim"]), 0.0, 0.0                # version 46: the instruments step forward, out of the drums' shadow (a pop record's
         for _ in range(3):                                                  # drums stick out less than ours did, and they are what stands in the middle)
-            now_ = float(_tc.mix_profile(mix_wav, FFMPEG).get("width") or 0)
+            now_ = _tc.mix_share(mix_wav, "width", FFMPEG)
             was_ = was_ or now_
             if now_ <= 0 or now_ >= want_ - 0.02 or db_ >= float(_ADAPT.get("forward") or 3.0) - 0.05:
                 break
@@ -214,6 +420,49 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
         except Exception as e:
             _warn(f"the low end couldn't be checked after the mix ({str(e)[-60:]})")
             mix_(inputs)
+    if _ADAPT.get("composed") and _ADAPT.get("backbeat") and len(inputs) == 3:
+        lanes_ = list(last_)
+        try:
+            _backbeat_back(lanes_, mix_, mix_wav, work_dir, *_ADAPT["backbeat"])
+            import backbeat as BACK_
+            if _ADAPT.get("bass_aim") and BACK_.calm(_ADAPT["backbeat"][0]) and {"backbeat", "unknock"} & set(_STAGE):
+                was_, said_ = _STAGE.get("bass_back"), [q for q in _FIXES_PRE if q.startswith(("the bass's low end", "the low end of the bass"))]
+                _bass_back(list(last_), mix_, mix_wav, work_dir, float(_ADAPT["bass_aim"]), kick=False)   # version 56: quieter drums leave the bass on top: once more, and not at the kick's cost
+                now_ = _STAGE.get("bass_back")
+                if was_ and now_ is not was_:                                 # one line for both rounds
+                    for k in ("db", "kick_db"):
+                        now_[k] = round(now_.get(k, 0.0) + was_.get(k, 0.0), 1)
+                    now_["before"] = was_["before"]
+                    _FIXES_PRE[:] = [q for q in _FIXES_PRE if q not in said_]
+        except Exception as e:
+            _warn(f"the backbeat couldn't be checked after the mix ({str(e)[-60:]})")
+            mix_(lanes_)
+    if _ADAPT.get("composed") and _ADAPT.get("no_knock") is not None and len(inputs) == 3:
+        lanes_ = list(last_)
+        try:
+            _stand_back(lanes_, mix_, mix_wav, work_dir, _ADAPT["no_knock"])
+        except Exception as e:
+            _warn(f"the drum hits couldn't be checked after the mix ({str(e)[-60:]})")
+            mix_(lanes_)
+    if _ADAPT.get("composed") and _ADAPT.get("bass_body") and len(inputs) == 3:   # after all that sets the low end, so nothing takes it away again
+        lanes_ = list(last_)
+        try:
+            _bass_body(lanes_, mix_, mix_wav, work_dir, _ADAPT["bass_body"])
+        except Exception as e:
+            _warn(f"the bass's body couldn't be checked after the mix ({str(e)[-60:]})")
+            mix_(lanes_)
+    if _ADAPT.get("composed") and _ADAPT.get("wide_back") and len(inputs) == 3:
+        lanes_ = list(last_)
+        try:
+            _width_back(lanes_, mix_, mix_wav, work_dir, float(_ADAPT["wide_back"]))
+        except Exception as e:
+            _warn(f"the width couldn't be checked after the mix ({str(e)[-60:]})")
+            mix_(lanes_)
+    if _ADAPT.get("composed") and _ADAPT.get("tape"):
+        try:
+            _worn_tape(mix_wav, float(_ADAPT["tape"]), _ADAPT.get("hook_secs") or ())
+        except Exception as e:                                                # the file is only written at the very end: the mix is as it was
+            _warn(f"the tape couldn't run ({str(e)[-60:]})")
     if _ADAPT.get("composed") and _ADAPT.get("punchy_master"):
         try:
             _punchy_master(mix_wav, os.path.join(work_dir, "mix_final.wav"), mp3_out, meta_args)
@@ -429,6 +678,38 @@ def _loud_stats(path: str):
         return None, None, None
 
 
+LOUD_LUFS, LOUD_TP = -10.0, -1.0   # the louder copy (an extra of the export): never past this loudness or these peaks
+
+
+def _louder(src: str, out_mp3: str, encode) -> tuple:
+    """The louder copy of a finished beat: one gain, then a limiter at 4x the sample rate that takes at most MASTER_MAX_GR dB off the highest peaks, so
+    nothing is squashed. A beat with high peaks ends up a little under LOUD_LUFS rather than flat. encode(wav, mp3) writes the MP3. -> (LUFS, true peak)"""
+    lu, tp, smax = _loud_stats(src)
+    if lu is None or tp is None:
+        raise RuntimeError("The loudness of this beat couldn't be measured. Try the export again.")
+    ceil = LOUD_TP - 0.3
+    gain = max(0.0, min(LOUD_LUFS - lu, ceil - tp + MASTER_MAX_GR, SAFE_SHORT_MAX - smax if smax is not None else 99.0))
+    wav, got = out_mp3 + ".loud.wav", (None, None)
+    try:
+        for k_ in range(5):   # the MP3 overshoots the WAV a little: settle the ceiling, never the gain
+            subprocess.run([FFMPEG, "-y", "-v", "error", "-i", src, "-map", "0:a", "-af", f"volume={gain:.2f}dB,aresample=176400,"
+                            f"alimiter=limit={10 ** (ceil / 20):.4f}:attack=5:release=120:level=false:latency=1,aresample=44100", "-c:a", "pcm_f32le", wav],
+                           check=True, capture_output=True)
+            encode(wav, out_mp3)
+            got = _loud_stats(out_mp3)[:2]
+            if got[1] is None or got[1] <= LOUD_TP:
+                break
+            ceil -= got[1] - LOUD_TP + 0.1
+            if k_ == 3:
+                gain -= 1.0
+    finally:
+        if os.path.exists(wav):
+            os.remove(wav)
+    if got[0] is None or got[1] is None or got[1] > LOUD_TP:
+        raise RuntimeError("The louder copy didn't come out clean. Export without it and use the normal beat.")
+    return got
+
+
 def _safe_level(mp3_path: str) -> dict:
     """Checks a finished file against the safe-level limits and, only when it breaks one, turns it down (tags kept)."""
     lu, tp, smax = _loud_stats(mp3_path)
@@ -444,6 +725,7 @@ def _safe_level(mp3_path: str) -> dict:
         tmp_ = mp3_path + ".safe.mp3"
         try:
             subprocess.run([FFMPEG, "-y", "-v", "error", "-i", mp3_path, "-map", "0:a", "-map_metadata", "0", "-id3v2_version", "3",
+                            "-metadata", "encoded_by=MooNxShaDoOW's Beat Lab",   # (ffmpeg drops this one when it copies tags)
                             "-af", f"volume={g:.2f}dB", *MP3_ARGS, tmp_], check=True, capture_output=True)
             os.replace(tmp_, mp3_path)
             out["cut_db"] = round(g, 1)
@@ -502,78 +784,6 @@ def _tonal_share(y, sr, lo=250.0):
     return float(E[mh].sum() / (E.sum() + 1e-12))
 
 GLITCH_DROP_DB, GLITCH_JUMP_MAD = 30, 7   # calibrated: a human-made beat scores 0
-
-def _glitch_map(path, win=10.0, span=None, ffmpeg=None):
-    """Per 10 s: (1) dropouts - the sound cuts out 40-250 ms inside a loud passage; (2) timbre jumps - the sound's
-    colour changes abruptly between two frames with no drum hit (onset) to explain it. Both are what listeners call glitches."""
-    y, sr = _pcm(path, 22050, ffmpeg=ffmpeg)
-    hop = 512; fps = sr / hop
-    S, f = _stft_mag(y, 1024, hop); f = f * sr
-    rms = np.sqrt((S ** 2).mean(axis=0)) + 1e-9
-    db = 20 * np.log10(rms)
-    k = int(2 * fps)
-    loc = _medfilt(db, 2 * (k // 2) + 1, 0)
-    low = db < loc - GLITCH_DROP_DB
-    drops = []; i = 0; g = int(0.08 * fps)
-    while i < len(low):
-        if low[i]:
-            j = i
-            while j < len(low) and low[j]: j += 1
-            pre, post = db[max(0, i - g):i], db[j:j + g]
-            if (0.04 <= (j - i) / fps <= 0.15 and len(pre) and len(post) and loc[i] > np.percentile(db, 40)
-                    and pre.min() > loc[i] - 6 and post.min() > loc[i] - 6):   # full sound right before AND after: a hole, not a rest
-                drops.append(i / fps)
-            i = j
-        else:
-            i += 1
-    edges = np.geomspace(60, 10000, 25)
-    B = np.stack([(S[(f >= a) & (f < b)] ** 2).sum(axis=0) for a, b in zip(edges[:-1], edges[1:])])
-    L = np.log(B + 1e-9); L = L - L.mean(axis=0)
-    d = np.linalg.norm(np.diff(L, axis=1), axis=0)
-    flux = np.maximum(0, np.diff(np.log(S + 1e-6), axis=1)).sum(axis=0)
-    thr_on = np.median(flux) + 3 * np.median(np.abs(flux - np.median(flux)))
-    near = np.convolve((flux > thr_on).astype(float), np.ones(9), mode="same") > 0
-    med = np.median(d); mad = np.median(np.abs(d - med)) + 1e-9
-    loud = db[1:] > np.percentile(db, 30)
-    jumps = [x / fps for x in np.where((d > med + GLITCH_JUMP_MAD * mad) & ~near & loud)[0]]
-    chokes = _isolated(_choke_times(y, sr))   # one-off cutoffs (rhythmic stabs repeat - those are music)
-    end = len(y) / sr
-    out = []
-    for t in np.arange(0, max(win, end - win + 0.01), win):
-        if span and not (t < span[1] and t + win > span[0]):
-            continue
-        nd = sum(1 for x in drops if t <= x < t + win); nj = sum(1 for x in jumps if t <= x < t + win)
-        nc = sum(1 for x in chokes if t <= x < t + win)
-        out.append({"t": float(t), "drops": nd, "jumps": nj, "chokes": nc, "glitches": nd + nj + nc})
-    return out
-
-
-CHOKE_DB = 20
-
-def _choke_times(y, sr, hop=256):
-    """Sustained (tonal, 200 Hz - 4 kHz) sound that falls > CHOKE_DB in < 40 ms and STAYS down (no new hit right after)
-    inside a loud passage - an instrument cut off as if choked. Natural notes decay more slowly."""
-    S, f = _stft_mag(y, 1024, hop); f = f * sr
-    mid = (S[(f >= 200) & (f < 4000)] ** 2).sum(axis=0) + 1e-12
-    db = 10 * np.log10(mid)
-    fps = sr / hop
-    k = max(1, int(0.04 * fps)); after = max(1, int(0.15 * fps))
-    loudthr = np.percentile(db, 60)
-    flux = np.maximum(0, np.diff(np.log(S + 1e-6), axis=1)).sum(axis=0)
-    fthr = np.median(flux) + 3 * np.median(np.abs(flux - np.median(flux)))
-    out, i = [], 0
-    while i < len(db) - k - after:
-        if db[i] > loudthr and db[i] - db[i + k] > CHOKE_DB and db[i + k:i + k + after].max() < db[i] - CHOKE_DB + 6 \
-                and not (flux[i + k:i + k + after] > fthr).any():
-            out.append(i / fps); i += k + after
-        else:
-            i += 1
-    return out
-
-def _isolated(ts, gap=2.0):
-    """Rhythmic stabs/chops repeat (musical); a choked instrument is a one-off - keep cutoffs with no other within `gap` s."""
-    ts = sorted(ts)
-    return [t for i, t in enumerate(ts) if (i == 0 or t - ts[i - 1] > gap) and (i == len(ts) - 1 or ts[i + 1] - t > gap)]
 
 
 def _instrument_quality(raw_wav: str, drums_w: str, bass_w: str, other_w: str) -> dict:
@@ -734,6 +944,12 @@ def _bass_top(S) -> int:
     return BASS_TOP.get(S.inst.get("bass"), BASS_TOP_REST)
 
 
+def _gentle(fc: str) -> str:
+    """Version 49: the compressors on the groups hold back. Squeezed hard, the instruments blur into each other; held against real instrumentals of
+    four genres, 8 of 12 finished beats came nearer with this and 3 went farther. The limiter at the end stays as it is."""
+    return re.sub(r"acompressor=threshold=(-?[\d.]+)dB:ratio=[\d.]+", lambda m: f"acompressor=threshold={float(m[1]) + 4:g}dB:ratio=1.8", fc)
+
+
 def _open_bass(fc: str, top: int) -> str:
     return re.sub(r"(\[1:a\][^;]*?lowpass=f=)\d+", rf"\g<1>{int(top)}", fc, count=1) if top else fc
 
@@ -785,22 +1001,6 @@ _CUR_GENRE = {"name": ""}   # the genre of the take being made (for the genre's 
 _RELEASE_SPREAD = [3.2, 5.1, 2.7, 4.8, 2.3, 3.6, 2.4, 1.9, 2.5, 2.1, 1.5, 2.4, 2.2, 3.1, 4.4, 2.9, 2.6, 2.3, 1.9]
 # ^ how much those releases differ per band (interquartile range, dB): inside it, a mix is 'like a release'.
 RELEASE_CURVES_FILE = os.path.join(LOG_DIR, "release_curves.json")
-
-
-def _remember_release_curve(path: str) -> None:
-    try:
-        c = _tc.spectral_curve(path, FFMPEG)
-        if not c:
-            return
-        data = _json.load(open(RELEASE_CURVES_FILE, encoding="utf-8")) if os.path.exists(RELEASE_CURVES_FILE) else {}
-        data[os.path.basename(path)[:120]] = {"curve": c, "t": int(time.time())}
-        if len(data) > 40:
-            for k in sorted(data, key=lambda k_: data[k_]["t"])[:len(data) - 40]:
-                data.pop(k)
-        with open(RELEASE_CURVES_FILE, "w", encoding="utf-8") as fh:
-            _json.dump(data, fh)
-    except Exception:
-        pass
 
 
 def _release_curve() -> np.ndarray:
@@ -962,25 +1162,8 @@ STEM_BUS_VERSE_MIN = 0.89            # stems already arranged: the bus adds at m
 MASTER_WIDE_OVER = 0.08              # a take this much WIDER than the target gets its side gently pulled in...
 MASTER_SIDE_MIN = 0.82               # ...to at most -18% side level (focus, less echo - still stereo)
 REMIX_MEL_WIDTH = 0.38               # a remix's melody bed narrower than this is widened (on its own) toward it
-AUD_TONE_W = 0.35                    # audition score lost per doubling/halving away from the target's highs (and bass)
 
 
-def _tone_penalty(wav: str, rp) -> float:
-    """How far a take's tone is from the target (the reference or the genre's sweet spot): |log2| of the high-share and
-    bass-share ratios, weighted. 0 when there is no target. Small next to clarity - it only decides between close takes."""
-    if not rp or rp.get("high") is None:
-        return 0.0
-    try:
-        b, h = _tc.tone_shares(wav, FFMPEG)
-    except Exception:
-        return 0.0
-    d = abs(np.log2(max(h, 1e-4) / max(float(rp["high"]), 1e-4)))
-    if rp.get("bass") is not None:
-        d += 0.5 * abs(np.log2(max(b, 1e-3) / max(float(rp["bass"]), 1e-3)))
-    return float(min(1.2, AUD_TONE_W * d))
-
-
-AUTO_HQ_GAP = 0.15                    # fast takes this far under the clarity bar -> switch to the best-quality engine
 HOOK_LIFT_TARGET = 3.5                 # dB the hooks should stand over the verses (the team wants +3 or more)
 VERSE_GAIN_MIN, VERSE_GAIN_MAX = 0.56, 0.92   # verses -5 dB at most (they must stay alive), -0.7 dB at least
 
@@ -1215,7 +1398,6 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
                     except Exception as e:
                         _warn(f"hat rolls skipped ({str(e)[-80:]})")
                     if fx:
-                        _FIXES_PRE.append("DJ touches: " + ", ".join(fx))
                         _STAGE["dj_fx"] = fx
                 except Exception as e:
                     _warn(f"hook arrangement skipped ({str(e)[-80:]})")
@@ -1228,6 +1410,7 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
             is_trap = bool(re.search(r"(?i)\b(slavic|balalaika|domra|bayan|accordion|trap|drill|hip\s*hop|rap|808|g-funk|reese)\b", tags_blob))
             fc = ORIENTAL_TRAP_FC if (is_oriental and is_trap) else ORIENTAL_FC if is_oriental else TRAP_FC if is_trap else DEFAULT_FC
             fc = _punch(_open_bass(fc, top_))
+            fc = _gentle(fc) if _ADAPT.get("gentle") else fc
             if _rp is not None and bpm and not _ADAPT.get("composed") and not _ADAPT.get("no_tag"):
                 try:   # MooNxShaDoOW's producer tag: ends where the beat drops in (the drums get 6+ dB louder on a bar line)
                     tg_, tgn_ = _rp.load_tag(os.path.join(STUDIO_DIR, "samples"))
@@ -1238,7 +1421,6 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
                         st_ = _rp.place_tag(other_w, tg_ if dsr_ == 44100 else _rp.load_tag(os.path.join(STUDIO_DIR, "samples"), dsr_)[0], te_ - 0.03)
                         if st_ is not None:
                             _STAGE["producer_tag"] = f"producer tag '{tgn_}' at {_mmss(st_)}, ending as the beat drops ({_mmss(te_)})"
-                            _FIXES_PRE.append(_STAGE["producer_tag"])
                 except Exception as e:
                     _warn(f"producer tag skipped ({str(e)[-60:]})")
             bus = ""

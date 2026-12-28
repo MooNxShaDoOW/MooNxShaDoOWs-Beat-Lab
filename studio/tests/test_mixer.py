@@ -128,7 +128,7 @@ class Replay(unittest.TestCase):
                 rp = S.replay
                 args = (rp["genre"], rp["bpm"], rp["key"], rp["seed"], rp["words"], rp["verse_bars"], rp["duration"],
                         set(rp["available"]), rp["felt_bpm"], rp["freedom"], None)
-                kw = dict(prefs=rp["prefs"], recent=rp["recent"], form_hist=rp["form_hist"])
+                kw = dict(prefs=rp["prefs"], recent=rp["recent"], form_hist=rp["form_hist"], beds=rp["beds"])
                 again = C.compose(*args, **kw)
                 self.assertEqual((again.sections, again.notes, again.drums), (S.sections, S.notes, S.drums))
                 take = C.compose(*args, alt=9, **kw)
@@ -212,7 +212,7 @@ class Settings(unittest.TestCase):
         S = _setup.studio()
         real, real_x = S.edit_beat, S.pro_export
         S.edit_beat = lambda b, c: "SUCCESS edited"
-        S.pro_export = lambda b, w=None: "SUCCESS exported"
+        S.pro_export = lambda b, w=None, *a: "SUCCESS exported"
         try:
             for p in ("chords", "lead", "counter", "pad", "double", "arp", "bass", "kick", "snare", "hats", "perc", "crash", "oud", "sitar"):
                 self.assertIn("SUCCESS", S._studio_sync("mixer edit " + json.dumps(

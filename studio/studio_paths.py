@@ -71,9 +71,6 @@ DESK = (CFG.get("desktop") if CFG.get("desktop") and os.path.isdir(CFG.get("desk
 _DATA = os.environ.get("BEATLAB_DATA", "")
 BEATS_DIR = os.path.join(_DATA, "beats") if _DATA else (CFG.get("beats_dir") or os.environ.get("BEATS_DIR") or os.path.join(STUDIO_DIR, "beats"))
 LOG_DIR = os.path.join(_DATA, "logs") if _DATA else (CFG.get("log_dir") or os.path.join(STUDIO_DIR, "logs"))
-# backups + the always-recent portable copy: studio_config.json "backup_dir", else D:\ai_studio_backups only where that
-# folder ALREADY exists (the creator's PC) - never a new folder on someone's D: drive - else next to the studio
-BACKUP_DIR = CFG.get("backup_dir") or ("D:\\ai_studio_backups" if os.path.isdir("D:\\ai_studio_backups") else os.path.join(STUDIO_DIR, "_backups_portable"))
 VENV_SCRIPTS = os.path.join(STUDIO_DIR, ".venv", "Scripts")
 ACE15_DIR = CFG.get("ace15_dir") or os.path.join(STUDIO_DIR, "ACE-Step-1.5")
 SEARCH_DIRS = list(dict.fromkeys([d for d in [BEATS_DIR, os.path.join(BEATS_DIR, "stems"), DESK, os.path.join(DESK, "beats"),
@@ -95,18 +92,27 @@ if FFMPEG_DIR and os.path.isdir(FFMPEG_DIR) and FFMPEG_DIR.lower() not in os.env
     os.environ["PATH"] = FFMPEG_DIR + os.pathsep + os.environ.get("PATH", "")
 FFPROBE = _first(os.path.join(FFMPEG_DIR, "ffprobe.exe"), os.path.join(FFMPEG_DIR, "ffprobe")) or (shutil.which("ffprobe") or "ffprobe")
 YTDLP = _pick("ytdlp", "YTDLP", os.path.join(VENV_SCRIPTS, "yt-dlp.exe"), shutil.which("yt-dlp") or "") or "yt-dlp"
+
+
+def ytdlp_cmd() -> list:
+    """How the downloader is started: through its own Python. The small yt-dlp.exe beside it remembers the folder it was installed in
+    and stops working ("uv trampoline failed") as soon as the studio's folder is moved or renamed."""
+    d = os.path.dirname(YTDLP)
+    py = os.path.join(d, "python.exe")
+    return [py, "-m", "yt_dlp"] if os.path.isfile(py) and os.path.isdir(os.path.join(os.path.dirname(d), "Lib", "site-packages", "yt_dlp")) else [YTDLP]
+
+
+YTDLP_CMD = ytdlp_cmd()
 DEMUCS_PY = _pick("python", "STUDIO_PYTHON", os.path.join(VENV_SCRIPTS, "python.exe"), sys.executable)
 NODE_EXE = _pick("node", "NODE_EXE", os.path.join(STUDIO_DIR, "runtime", "node", "node.exe"),   # Setup's own portable copy
                  r"C:\Program Files\nodejs\node.exe", shutil.which("node") or "") or "node"
-ACE15_UV = _pick("uv", "UV_EXE", os.path.join(HOME, ".local", "bin", "uv.exe"), shutil.which("uv") or "") \
-           or os.path.join(HOME, ".local", "bin", "uv.exe")
 
 
 def summary() -> dict:
     """What was found - for the health check and the export manifest."""
     return {"studio_dir": STUDIO_DIR, "beats_dir": BEATS_DIR, "log_dir": LOG_DIR, "desktop": DESK, "ffmpeg": FFMPEG,
             "ffprobe": FFPROBE, "yt-dlp": YTDLP, "python": DEMUCS_PY, "node": NODE_EXE, "ace15_dir": ACE15_DIR,
-            "uv": ACE15_UV, "config_file": CONFIG_FILE if os.path.exists(CONFIG_FILE) else ""}
+            "config_file": CONFIG_FILE if os.path.exists(CONFIG_FILE) else ""}
 
 
 if __name__ == "__main__":

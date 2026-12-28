@@ -26,6 +26,10 @@ BLOWN = ("horn", "trumpet", "trombone", "flute", "clarinet")
 #  how often the chord player comps instead of holding, and how busily (2 = up to three strikes a bar)
 COMP = {"neo soul": (.9, 2), "jazzhop": (.9, 2), "jazz rap": (.85, 2), "r&b": (.7, 1), "lo-fi": (.6, 1), "pluggnb": (.65, 1), "boom bap": (.55, 1), "deep house": (.35, 1),
         "jerk": (.3, 1)}
+#  version 55: how often held chords are struck instead - a loop cut from a record and played on pads (hip hop: 35 of 48 beats lay on held chords and leaned to r&b)
+HIT = {"hip hop": .85}
+#  ... and a chop rings until the next one cuts it off: short ones left holes, and the drums ticked out of the silence
+RINGS = {"hip hop"}
 #  strikes in one counted bar (16ths). 14 = the next chord comes early. The first list is for calm hands
 CALM = ((0,), (0, 10), (0,), (0, 6), (0, 11), (0, 14), (0, 7))
 BUSY = ((0, 10), (0, 7), (2, 10), (0, 3, 10), (0, 14), (0, 6, 11), (3, 10), (0, 11), (0, 6, 14), (2, 9))
@@ -104,8 +108,14 @@ class Hands:
         self.way = self._way(how)
         self.root_out = self.who in ROOTLESS and (self.x in KEYS or self.x in ORGANS or self.x == "vibraphone") and r.random() < .8
         self.down = self.who in DARK and self.x in KEYS and self.way != "line" and r.random() < .4
+        import tuning
+        self.high = self.who in HARD8 and tuning.now() >= 50                  # Detroit's piano is a high one: it never drops, and its low note leaves the bottom to the 808
+        self.down = self.down and not self.high
         self.par = self.who in PARALLEL and self.way == "stabs" and self.x not in BOWED | VOICES and r.random() < PARALLEL[self.who]
         self.quality = (0, 3, 7) if self.who == "tech house" or not seventh else (0, 3, 7, 10, 14) if self.who == "deep house" and r.random() < .5 else (0, 3, 7, 10)
+        if "planing" in (S.design or {}):                                     # version 49: decided with the chords, so the bass and the tune go along
+            self.par = bool(S.design["planing"]) and self.x not in BOWED | VOICES
+        self.rings = self.who in RINGS and tuning.now() >= 55
         self.prev_pad = self.prev_top = self.last = None
         a, b, c = r.sample(BUSY if COMP.get(self.who, (0, 1))[1] == 2 else CALM, 3)
         if len(a) == len(b) == 1:
@@ -129,8 +139,11 @@ class Hands:
             return "stabs"
         if who == "dance pop" and how == "pulse" and r.random() < .35 or who == "jersey club" and how == "pulse" and r.random() < .6:
             how = "stabs"
+        import tuning
+        if who in HIT and tuning.now() >= 55 and how in ("held", "broken") and x not in PADS and r.random() < (1.0 if tuning.now() >= 60 else HIT[who]):   # (60: a held one is the r&b way, always)
+            how = "stabs" if x in ORGANS or r.random() < .6 else "pulse"
         if x in PADS:
-            if how in ("stabs", "pulse") and who in PAD_STABS:
+            if how in ("stabs", "pulse") and (who in PAD_STABS or (self.S.design or {}).get("pop")):   # (pop from version 49: wide synths that pulse)
                 return "held" if who == "synth-pop" and r.random() < .6 else how
             return "held"
         if x in ORGANS:
@@ -202,20 +215,23 @@ class Hands:
     def chord(self, b, sec, kind, v, root, bars, vel, stabs, bass=True):
         """The chord that begins in bar b and lasts so many bars -> the notes he took. sec: (first bar, bars) of its section; v: a voicing; stabs: this beat's places in a bar."""
         st, way, T, t0, first, full = self.st, self.way, self.T, b * self.T, b == sec[0], v
+        slow = bool(((self.S.design or {}).get("pop") or {}).get("grow"))     # a slow pop song: the chords ring until the hook
+        if slow and kind != "hook":
+            way = "held"
         v = self.grip(v, root, bass)
         if way == "comp":
             self._comp(b, sec, v, bars, vel)
         elif way == "line":
             self._line(b, sec, bars, full, root, vel, bass)
         elif way in ("pulse", "eighths"):
-            n = 8 if way == "eighths" or kind == "hook" and self.who in ("synth-pop", "dance pop", "pop", "hip hop", "house") else 4
+            n = 8 if way == "eighths" or kind == "hook" and self.who in ("synth-pop", "dance pop", "pop", "hip hop", "house") and not slow else 4
             k_ = (1.0, .7, .85, .7) if n == 8 else (1.0, .8, .9, .78)
             step = T / n
             hand = v[-2:] if way == "eighths" else v
-            low = [root % 12 + (36 if root % 12 >= 4 else 48)] if way == "eighths" and not self.down else []
+            low = [root % 12 + (48 if self.high or root % 12 < 4 else 36)] if way == "eighths" and not self.down else []
             for k in range(bars * n):
                 if not (way == "eighths" and k % 16 == 15):                   # (a breath at the end of two bars)
-                    self._put(t0 + k * step, sorted(set(hand + (low if k % 4 == 0 else []))), step * (.5 if way == "eighths" else .58), vel * k_[k % 4])
+                    self._put(t0 + k * step, sorted(set(hand + (low if k % 4 == 0 else []))), step * (.5 if way == "eighths" else .94 if self.rings else .58), vel * k_[k % 4])
         elif way == "stabs":
             self._stabs(b, sec, bars, v, root, vel, stabs)
         elif way == "broken":                                                 # a guitar or a harp picks its chord
@@ -273,6 +289,8 @@ class Hands:
                     continue
                 w = (1.0 if s % 4 == 2 or i == 0 else .9) if self.who in EVEN else 1.0 - .11 * min(i, 3)
                 d = long_ * st * (2.2 if self.who in HOUSES and n % 2 and i == len(now) - 1 else 1.0)
+                if self.rings:
+                    d = max(d, ((now[i + 1] if i + 1 < len(now) else 16) - s) * st * .94)
                 t = (b + k) * T + s * st + self._swing(s)
                 self._put(t, v, d, vel * w)
                 if self.two_hands and i % 2 == 0:

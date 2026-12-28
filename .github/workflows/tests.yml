@@ -9,5 +9,10 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install numpy scipy soundfile
+      - name: ffmpeg, the same checked build Setup uses (the mastering tests need it)
+        run: |
+          python -c "import install; install.get_ffmpeg()"
+          Add-Content $env:GITHUB_PATH "$PWD\runtime\ffmpeg"
+        working-directory: studio
       - run: python run_tests.py
         working-directory: studio

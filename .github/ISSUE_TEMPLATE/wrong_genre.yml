@@ -1,0 +1,39 @@
+name: A beat doesn't sound like its genre
+description: Tell us which genre is off and what you hear - it takes a minute
+labels: [genre]
+body:
+  - type: markdown
+    attributes:
+      value: "Your ears make the Beat Lab better. / أذنك تحسّن البرنامج - تقدر تكتب بالعربي"
+  - type: input
+    id: genre
+    attributes:
+      label: Genre or style
+      description: Filled in when you come from the beat's report (e.g. trap, neo soul, deep house)
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: What gives it away?
+      multiple: true
+      options: [The drums, The bass or 808, The melody, The chords, The instruments, The tempo or groove, How the song is built, The mix, Something else]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What do you hear, and what should it be?
+      description: In your own words. A song or artist that has the right sound helps a lot
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Beat Lab version
+      description: Filled in when you come from the app
+  - type: textarea
+    id: logs
+    attributes:
+      label: The beat (optional)
+      description: Drag in the MP3 as a .zip, or the beat's TXT report. Only what you want to share - this page is public

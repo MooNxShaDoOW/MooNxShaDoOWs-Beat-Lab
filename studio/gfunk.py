@@ -14,6 +14,27 @@ BASS_SOUNDS = (0.30, 0.62)                                  # share of the time 
 TEMPO = (91, 98)
 VERSE_PARTS = 3                                             # melodic parts under a voice, at most
 
+# ---- version 48: the same music in more of its real forms (RESEARCH_V48_GFUNK_HOUSE.md, part A and C3). What is planned is written down in S.design, and the check reads it there
+WIDER = 48
+TEMPO48 = (86, 102)                                         # six of nine songs sit at 92-96, the others at 82, 87 and 105: the edges are rare (gfunk_play.TEMPOS)
+SIGNATURE = LEADS + ("square_lead",)                        # one of these is heard in every beat; the hollow or low synth sits under the whistle's place
+LOW_SYNTH = ("square_lead", "synth_lead")
+#  who plays in a new g-funk beat, the most frequent first: what the Mixer's page shows (test_gfunk_48.py counts it on real beats)
+PLAYERS = {"chords": ("epiano", "wurli", "epiano_soft", "clavinet", "organ", "organ_soft", "synth_pad", "analog_pad", "strings"),
+           "lead": ("gfunk_whistle", "talkbox", "guitar", "synth_lead", "square_lead", "epiano", "organ", "wurli"),
+           "counter": ("talkbox", "organ_soft", "organ", "square_lead", "epiano", "wurli", "gfunk_whistle", "synth_lead", "alto_sax", "flute", "guitar"),
+           "pad": ("synth_pad", "strings", "analog_pad", "organ_soft"),
+           "double": ("organ", "epiano_soft", "organ_soft", "synth_pad", "strings", "analog_pad"),
+           "arp": ("guitar", "wah_guitar", "clavinet"), "bass": ("moog_bass", "bass_guitar")}
+LOW_MID = 74                                                # D5: the middle of a low synth's tune stays under it, or it is a second whistle
+GUESTS = ("epiano", "wurli", "organ", "guitar")             # may carry the hook when that was planned and one of the signature sounds plays elsewhere in the beat
+WINDS = ("flute", "alto_sax")                               # on two albums of the genre: a phrase in the bridge or an answer, never the hook
+SOFT_BEDS = ("strings", "synth_pad", "analog_pad")          # chords that lie still: then somebody else has to keep the figure going
+STABS = "clavinet"                                          # chords as short strokes over a quiet pad: the strokes are the figure
+LONG_BASS = 0.80                                            # one long root a bar, only where that way was planned
+CORE48 = {**dict.fromkeys(("square_lead", "wurli", "epiano", "organ", "guitar"), 1.0), **dict.fromkeys(SOFT_BEDS + (STABS, "wah_guitar", "epiano_soft", "organ_soft"), 0.95), **dict.fromkeys(WINDS, 0.8)}   # how much each belongs (team_room.measure)
+INTRO48 = (8, 22.5)                                         # bars and seconds: the guides' eight bars
+
 
 def on(genre, version, plan=None, style=""):
     """Does the g-funk knowledge count for this beat?"""
@@ -28,6 +49,23 @@ NAMES = {"lead": "the lead", "height": "the whistle's height", "gliders": "one g
          "bass": "the bass rests", "tempo": "tempo", "verse": "few parts in the verses", "voice": "room for a voice",
          "figure": "the funk figure", "bed": "keys under it", "loop": "few chords", "bare": "a groove under the voice"}
 SOUNDS = {"gfunk_whistle": "whistle", "talkbox": "talk box", "synth_lead": "synth lead", "supersaw_lead": "supersaw", "supersaw_pad": "supersaw pad"}
+
+
+def wider(S):
+    """A beat of version 48 or later?"""
+    return int((getattr(S, "replay", None) or {}).get("variety") or 1) >= WIDER
+
+
+def knows(lines):
+    """What the team says it knows, with the numbers of version 48 (team_room.say)."""
+    return (lines[0].replace(f"{TEMPO[0]}-{TEMPO[1]} BPM", f"{TEMPO48[0]}-{TEMPO48[1]} BPM, most at {TEMPO[0]}-{TEMPO[1]}"),
+            "a lead played with one hand and often a second one that takes turns with it, a bass that lets go, few soft chords, a small funk figure", 
+            "the whistle (around C5-C6), the talk box or a low synth is in every beat; smooth and roomy, a dark trap mood is wrong")
+
+
+def intro_ok(S, seconds):
+    """Version 48: this music may take eight bars to open (composer.producer_review)."""
+    return counts(S) and wider(S) and S.sections[0][2] <= INTRO48[0] and seconds <= INTRO48[1]
 
 
 def counts(S):
@@ -93,6 +131,8 @@ def check(S):
     out = []
     say = lambda ok, key, words: out.append((bool(ok), key, words))
     mel = [p for p in MELODIC if notes.get(p)]
+    new = wider(S)
+    leads = SIGNATURE if new else LEADS
 
     def heard(p):
         """The notes of a part as they sound: with this beat's octave, when the instrument has it."""
@@ -102,7 +142,16 @@ def check(S):
     # 1. who leads
     if not mine("lead") and not muted("lead"):
         x = inst.get("lead") if notes.get("lead") else None
-        say(x in LEADS, "lead", f"the {name(x)} leads" if x in LEADS else f"{'the ' + name(x) + ' leads' if x else 'nobody leads'}: it should be the whistle, the talk box or the synth lead")
+        also = next((inst[p] for p in mel if p != "lead" and inst.get(p) in leads and len(notes[p]) >= 3), None) if new else None
+        if new and x in GUESTS and design.get("lead_role") == "guest":        # planned: the keys or the guitar have the hook, one of the signature sounds comes in elsewhere
+            say(also, "lead", f"the {name(x)} leads, the {name(also)} takes its turns" if also else f"the {name(x)} leads and none of the sounds of this music is heard: the whistle, the talk box or the synth lead should take a turn")
+        else:
+            say(x in leads, "lead", f"the {name(x)} leads" if x in leads else f"{'the ' + name(x) + ' leads' if x else 'nobody leads'}: it should be the whistle, the talk box or the synth lead")
+    hs_ = [(a, a + fb) for a, k in bars if k == "hook"]
+    if new and inst.get("counter") in WINDS and notes.get("counter") and not mine("counter"):
+        over = any(a - .03 <= x[0] < z - .03 for x in notes["counter"] for a, z in hs_)
+        if over:
+            say(False, "lead", f"the {name(inst['counter'])} plays in the hook: it is a guest for the bridge or an answer")
 
     # 2. where the whistle sings
     for p in mel:
@@ -119,6 +168,9 @@ def check(S):
         wrong = ([] if WHISTLE_MID[0] <= mid <= WHISTLE_MID[1] else [f"its middle belongs between {n(WHISTLE_MID[0])} and {n(WHISTLE_MID[1])}"]) \
             + ([] if WHISTLE_RANGE[0] <= lo else [f"nothing below {n(WHISTLE_RANGE[0])}"]) + ([] if hi <= WHISTLE_RANGE[1] else [f"nothing above {n(WHISTLE_RANGE[1])}"])
         say(not wrong, "height", f"the whistle sings {n(lo)} to {n(hi)}, mostly around {n(mid)}" + (": " + ", ".join(wrong) if wrong else ""))
+    if new and inst.get("lead") in LOW_SYNTH and notes.get("lead") and not mine("lead"):   # a low synth that climbs is a second whistle
+        mid = sorted(x[1] for x in heard("lead"))[len(notes["lead"]) // 2]
+        say(mid <= LOW_MID, "height", "the synth lead sits low, under the whistle's place" if mid <= LOW_MID else "the synth lead sits as high as a whistle: it belongs an octave lower")
 
     # 3. one gliding voice at a time (two that take turns are fine; a note that rings over the other's first is no duet)
     gl = [p for p in mel if inst.get(p) in GLIDERS]
@@ -131,6 +183,11 @@ def check(S):
                 if sa + sb - s2 > 0.15 * min(sa, sb) and not mine(p) and not mine(q):
                     both.append(f"the {name(inst[p])} ({p}) and the {name(inst[q])} ({q})")
         say(not both, "gliders", f"{both[0]} glide at the same time: only one voice may slide" if both else "only one voice glides at a time")
+    if new and design.get("second") and notes.get("lead") and notes.get("counter") and not mine("counter"):   # two leads take turns, they never talk at once
+        a, b = ([(x[0], x[0] + x[2]) for x in notes[z]] for z in ("lead", "counter"))
+        sa, sb, s2 = (_union(z, 0.0, 1e9)[0] for z in (a, b, a + b))
+        if sa + sb - s2 > 0.15 * min(sa, sb):
+            say(False, "gliders", f"the {name(inst.get('lead'))} and the {name(inst.get('counter'))} play at the same time: they should take turns")
 
     # 4. the kick
     beat_at = lambda parts, least=0.0: [[(t - a) / fb for t, p, v in drums if p in parts and v > least and a - 0.03 <= t < a + fb - 0.03] for a, _ in bars]
@@ -173,15 +230,17 @@ def check(S):
         got = [x for x in got if x[0] > 0]                                    # the bars it plays in
         share = round(sum(x[0] for x in got) / (fb * max(1, len(got))), 2)
         rests = sum(x[1] >= fb / 8 - 0.01 for x in got) / max(1, len(got))    # half a beat of silence, at least once in the bar
-        ok = BASS_SOUNDS[0] <= share <= BASS_SOUNDS[1] and rests >= 0.5
+        top = LONG_BASS if new and (design.get("bass_riff") or {}).get("way") == "long" else BASS_SOUNDS[1]
+        ok = BASS_SOUNDS[0] <= share <= top and rests >= 0.5
         say(ok, "bass", "no bass plays" if not got else f"the bass sounds {100 * share:.0f}% of the time and lets go in {100 * rests:.0f}% of its bars"
-            + ("" if ok else f": it should sound {100 * BASS_SOUNDS[0]:.0f} to {100 * BASS_SOUNDS[1]:.0f}% and really rest"))
+            + ("" if ok else f": it should sound {100 * BASS_SOUNDS[0]:.0f} to {100 * top:.0f}% and really rest"))
 
     # 8. the tempo
     if not (R.get("bpm") or R.get("felt_bpm") or ((getattr(S, "prefs", None) or {}).get("rules") or {}).get("bpm")):
         t = float(getattr(S, "felt", 0) or getattr(S, "bpm", 0) or 0)
-        ok = TEMPO[0] - 0.05 <= t <= TEMPO[1] + 0.05
-        say(ok, "tempo", f"{t:g} BPM" + ("" if ok else f": it should be {TEMPO[0]} to {TEMPO[1]}"))
+        lo, hi = TEMPO48 if new else TEMPO
+        ok = lo - 0.05 <= t <= hi + 0.05
+        say(ok, "tempo", f"{t:g} BPM" + ("" if ok else f": it should be {lo} to {hi}"))
 
     # 9. the verses stay open (instruments he asked for come on top)
     own = [p for p in mel if not mine(p)]
@@ -208,16 +267,29 @@ def check(S):
     # 10. the band: one small figure with a hole in it, over an electric piano or an organ, on a loop of few chords
     import gfunk_play as GP
     hooks = [a for a, k in bars if k == "hook"]
-    if hooks and not mine("arp") and not muted("arp") and F.get("density", "normal") == "normal":
-        on = [sorted({round((x[0] - a) / fb * 16) % 16 for x in notes.get("arp") or [] if a - .03 <= x[0] < a + fb - .03}) for a in hooks]
+    who = "chords" if new and inst.get("chords") == STABS and not mine("chords") else "arp"   # the clavinet's own strokes are the figure
+    none = new and design.get("figure") == "none"                             # planned: no figure, then somebody has to answer in the hooks
+    if hooks and none and not mine("arp") and not muted("arp") and F.get("density", "normal") == "normal":
+        got = sum(any(a - .03 <= x[0] < a + fb - .03 for x in notes.get("counter") or []) for a in hooks)
+        ok = got >= .2 * len(hooks) and inst.get("chords") in GP.KEYS
+        say(ok or muted("counter"), "figure", f"no funk figure in this one: the {name(inst.get('counter'))} answers in the hooks" if ok else "no funk figure and nobody answers in the hooks: it is empty there")
+    elif hooks and not mine("arp") and not muted(who) and F.get("density", "normal") == "normal":
+        on = [sorted({round((x[0] - a) / fb * 16) % 16 for x in notes.get(who) or [] if a - .03 <= x[0] < a + fb - .03}) for a in hooks]
         play = [q for q in on if q]
         hole = [max(z - y for y, z in zip(q, q[1:] + [q[0] + 16])) >= 4 and len(q) <= 7 for q in play]
         ok = len(play) >= .45 * len(hooks) and sum(hole) >= .9 * len(hole)
-        say(ok, "figure", f"the {name(inst.get('arp'))} keeps a small figure going in {100 * len(play) / len(hooks):.0f}% of the hooks" if ok else "nobody plays a funk figure in the hooks" if not play
+        say(ok, "figure", f"the {name(inst.get(who))} keeps a small figure going in {100 * len(play) / len(hooks):.0f}% of the hooks" if ok else "nobody plays a funk figure in the hooks" if not play
             else "the funk figure comes and goes: it should be there in the hooks" if len(play) < .45 * len(hooks) else "the figure never stops for breath: it needs a hole in every bar")
     if notes.get("chords") and not mine("chords"):
-        ok = inst.get("chords") in GP.KEYS
-        say(ok, "bed", f"the {name(inst.get('chords'))} lies under it" if ok else f"the {name(inst.get('chords'))} plays the chords: it should be an electric piano or an organ")
+        x, ok, why = inst.get("chords"), inst.get("chords") in GP.KEYS, "it should be an electric piano or an organ"
+        if new and not ok:
+            why = "it should be an electric piano, an organ, a soft pad or short clavinet strokes"
+            if x in SOFT_BEDS:                                                # a bed that lies still needs a player on top
+                ok, why = bool(notes.get("arp")) or mine("arp") or muted("arp"), "it lies still, so a funk figure has to play over it"
+            elif x == STABS:
+                short = sum(q[2] <= fb / 8 + .01 for q in notes["chords"]) >= .9 * len(notes["chords"])
+                ok, why = short and (bool(notes.get("pad")) or muted("pad")), "it is played in short strokes, never held" if not short else "it needs a quiet pad under it"
+        say(ok, "bed", f"the {name(x)} lies under it" if ok and x != STABS else f"the {name(x)} plays short strokes over a pad" if ok else f"the {name(x)} plays the chords: {why}")
     if design.get("loop"):
         n_ = len(set(str(design["loop"]).split()))
         say(n_ <= 3, "loop", f"{n_} chord{'s' if n_ > 1 else ''} in the loop" + ("" if n_ <= 3 else ": it should be one, two or three"))

@@ -696,6 +696,25 @@ def _section_curve(S, off, n, sr):
     return np.interp(np.arange(n) / sr, np.arange(m) / res, g).astype(np.float32)
 
 
+def as_loud_as(new, old, voice=None):
+    """The gain that puts the new music where the song's own music was under its singer, and never under the voice itself:
+    drums, bass and chords together carry more than one voice does (at most 11 dB up, 3 down)."""
+    power = lambda parts: sum(float(np.mean(np.asarray(x, np.float64) ** 2)) for x in parts) + 1e-12
+    return float(min(3.5, max(0.71, math.sqrt(max(power(old), power([voice]) if voice is not None else 0.0) / power(new)))))
+
+
+def bass_up(out, genre):
+    """The bass as loud as on the genre's records (their share under 120 Hz), at most 10 dB: a normal beat gets this from aim_at_refs, a remix went without."""
+    want = float((C.ref_targets(genre) or {}).get("bass") or 0)
+    gain = 1.0
+    if want and float(np.abs(out["bass"]).max()) > 1e-5:
+        for _ in range(14):
+            if C._mix_read(out["drums"], out["bass"] * gain, out["melody"])["bass"] >= want - .03 or gain >= 3.1:
+                break
+            gain *= 1.09
+    return gain
+
+
 def build_backing(orig, song_bpm, key_str, dur, genre, samples_dir, lib, out_dir, ffmpeg="ffmpeg", seed=None, words="", swap=False,
                   orig_instruments=None, hooks_hint=None):
     """orig: the song's separated stems {vocals, drums, bass, harmony_all}. Returns (stems dict, description, Song).
@@ -740,8 +759,11 @@ def build_backing(orig, song_bpm, key_str, dur, genre, samples_dir, lib, out_dir
         except Exception:
             S.chops = []
     out = C.render(S, samples_dir, lib, variant, ffmpeg)
+    if not swap:
+        out["bass"] = out["bass"] * bass_up(out, g)
     pad = int(off * SR)
     L = int(dur * SR)
+    level = 1.0 if swap else as_loud_as([out[k] for k in ("drums", "bass", "melody")], [drums, bass, harm], vox)
     os.makedirs(out_dir, exist_ok=True)
     stems = {}
     for k, key_ in (("drums", "drums"), ("bass", "bass"), ("melody", "harmony_all")):
@@ -749,7 +771,7 @@ def build_backing(orig, song_bpm, key_str, dur, genre, samples_dir, lib, out_dir
         if len(y) < L:
             y = np.concatenate([y, np.zeros((L - len(y), 2), np.float32)])
         p = os.path.join(out_dir, f"composed_{k}.wav")
-        sf.write(p, y, SR, subtype="FLOAT")
+        sf.write(p, y * level, SR, subtype="FLOAT")
         stems[key_] = p
     stems["other"] = stems["harmony_all"]
     if swap:   # 2A: the real groove - the song's own drums (and its bass unless a new bass was asked for)

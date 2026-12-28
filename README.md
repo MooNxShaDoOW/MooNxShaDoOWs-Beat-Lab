@@ -2,7 +2,7 @@
 
 [![Download](https://img.shields.io/github/v/release/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab?label=download&color=8b5cf6)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest) [![Downloads](https://img.shields.io/github/downloads/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/total?color=22d3ee)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest) [![Tests](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/actions/workflows/tests.yml/badge.svg)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A free, open-source AI-assisted music studio for Windows. Pick a genre, click **Make it**, and in a minute or two you have a full beat to rap, sing or
+A free, open-source AI-assisted music studio for Windows. Pick a genre, click **Make it**, and in two or three minutes you have a full beat to rap, sing or
 talk over - written note by note, played on real recorded instruments, mixed, mastered and reviewed. Everything runs on your own PC.
 
 ![MooNxShaDoOW's Beat Lab - Create](studio/docs/screenshots/create.png)
@@ -10,35 +10,37 @@ talk over - written note by note, played on real recorded instruments, mixed, ma
 ## What it does
 
 **Makes beats**
-- **11 genres** - drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop - and **28 styles** inside them, from UK drill and Detroit to
-  drift phonk, neo soul and new jack swing.
-- **Every beat is its own.** It gets its own drums and 808, made for it, its own drum patterns, melody and song shape, all chosen to be unlike your
-  last beats.
-- **As long as you need it.** A song of two to five minutes with hooks, or background music of up to ten minutes that keeps moving without them.
-- **Room for your voice.** The melody leaves space in every phrase, the hook is the same hook each time it returns, and hooks get fuller, not louder.
-- **More than 80 instruments**, played the way musicians play them ([the instrument book](studio/docs/INSTRUMENTS.md)).
-- **A beat like a song you link**: its feel, tempo and sound - never its melody. "Follow it closely" also follows its chords and layout.
-- *Experimental:* remixes in another genre and instrument swaps. They work, but they aren't at the level of new beats yet.
+- **12 genres** - drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop and house - and **27 styles** inside them, from UK drill and
+  Detroit to drift phonk, neo soul and afro house.
+- **Each genre by its own rules**: which drums, chords, basses and instruments it uses and how they are played, from research and 297 measured songs.
+- **Every beat is its own.** It gets its own drums and 808, its own patterns, melody and song shape, all chosen to be unlike your last beats.
+- **As long as you need it.** Two to five minutes with hooks, or background music of up to ten minutes without them.
+- **Room for your voice.** The melody leaves space in every phrase, and hooks get fuller, not louder.
+- **A beat like a song** you link or pick from your PC: its feel, tempo and sound - never its melody.
+- *Experimental:* remixes in another genre and instrument swaps. They aren't at the level of new beats yet.
 
-**Lets you take control**
-- **The Mixer**: which instruments play, volumes, hooks, lengths, tempo, key, swing, 808 slides, tone, and how much room a voice gets - per genre, or for one
-  finished beat. Your choices always win and never cost points. Save your settings and share them as a file.
-- **My sounds**: shape your own drums, 808s and instruments, or import recordings of your own (you're responsible for the rights to those).
+**Lets you be the producer** - with buttons, nothing to type
+- **Part by part**: keep the drums, get a new melody, give the bass another sound. What you keep is played exactly as before.
+- **Change single notes** of any part, and hear it right away.
+- **Record your voice** over the beat and save the song.
+- **The Mixer**: instruments, volumes, hooks, length, tempo, key, swing, tone and room for a voice - per genre, per style, or for one finished beat. Your
+  choices always win and never cost points.
+- **Your own sounds**: drum files, 808s and instruments (you're responsible for the rights to those).
 - **Export** to FL Studio, Ableton, Logic and others: one WAV per instrument, MIDI, the master and the mix.
-- **AI assistants** can use it too (Claude, LM Studio and any app with MCP): double-click `studio/connect_agents.bat` once.
+- **AI assistants** can use it too: connect Claude, LM Studio and others with one button in Settings.
 
-**Tells you how good it is**
-- Every beat is measured against real songs of its genre and heard by a team of seven AI judges. You get one grade, one thing to fix and a full report. It's a
-  machine's opinion - your ears decide, and your ratings teach it.
+**Tells you why**
+- Every beat is compared with real songs of its genre. You get Beat Lab's own opinion, its weakest point and why the beat is built this way. It's a machine's
+  opinion - your ears decide, and your ratings teach it.
 
 15 languages, and a **Guide** page inside the app that explains everything.
 
-## New in v1.6
+## New in v1.7
 
-- **Every genre by its own rules**, measured against 297 real songs - g-funk most of all.
-- **House**: house, deep house, tech house and afro house.
-- **Beats up to 10 minutes** (over 5:00 without hooks, for videos and background).
-- **Half the size**, and every download is checked before it is opened.
+- **Closer to every genre**: drums, chords, bass and mix reworked for all of them. No hit knocks through the music any more.
+- **Be the producer**: change parts and single notes, record your voice, use your own drum files.
+- **A page for every style** in the Mixer, and house as a genre of its own.
+- **Works without an NVIDIA card**, by keyboard and with screen readers, and in 15 languages.
 
 Everything that changed, in this version and the ones before: **[CHANGELOG.md](CHANGELOG.md)**. Beats you made before re-play exactly as they were.
 
@@ -47,12 +49,21 @@ Everything that changed, in this version and the ones before: **[CHANGELOG.md](C
 - It makes **instrumentals** - it doesn't sing.
 - **You may use your beats for anything, money included**: every sound is CC0 or made by the studio. Remixes are different - they keep the original song's
   vocals, which belong to its owners.
-- Everything you make and everything the studio learns about your taste stays on your PC.
+- YouTube may still flag a beat by mistake (Content ID), because other producers use the same free recordings. You can answer such a claim: the sounds are CC0.
+- Everything you make and everything the studio learns about your taste stays on your PC. The internet is used only for song links, looking up a song or an
+  unknown style, keeping the YouTube downloader working and telling you about a new version.
 
 ## Requirements
-- Windows 10/11 (64-bit), with the internet for the install (about 9 GB of downloads)
-- An NVIDIA graphics card (6 GB or more recommended) with a recent driver (nvidia.com/drivers) - the AI ears and the vocal separator run on it
-- About 18 GB of free disk space while it installs; about 8.5 GB stay in use (more on FAT32 / exFAT drives)
+- Windows 10/11 (64-bit), with the internet for the install
+- An NVIDIA graphics card is best (6 GB or more, with a recent driver from nvidia.com/drivers), but you don't need one:
+
+| | With an NVIDIA card | Without one (AMD, Intel or none) |
+|---|---|---|
+| New beats | 2 to 3 minutes | 3 minutes or more |
+| Remixes and instrument swaps | minutes | about 5 to 20 minutes |
+| Downloads during the install | about 9 GB | about 7 GB |
+| Free disk space while it installs | about 18 GB | about 16 GB |
+| Stays in use (more on FAT32 / exFAT drives) | about 8.5 GB | about 6 GB |
 
 ## Install
 1. Open the **[latest release](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab/releases/latest)**, download the `MooNxShaDoOWs-Beat-Lab` zip under *Assets* and unzip it where you have space,
@@ -62,20 +73,21 @@ Everything that changed, in this version and the ones before: **[CHANGELOG.md](C
 2. Double-click **`Setup`** (`Setup.exe`, at the top of the folder). A setup window opens: pick where the Beat Lab
    should go (**Install to** - the unzipped folder, or **Change...** for another drive), then it checks your graphics card
    and sets everything up in that folder with a progress bar: Python, the studio's packages, ffmpeg, Node.js (for YouTube), the AI models, the free instruments and the
-   app window. About 9 GB of downloads (usually 30-90 minutes) - you can leave the PC alone, it won't go to sleep.
+   app window. About 7 to 9 GB of downloads (usually 30-90 minutes) - you can leave the PC alone, it won't go to sleep.
    Stopped half way? Open Setup again - it continues where it stopped.
    If `Setup.exe` vanished (some antivirus apps remove new unsigned programs), double-click **`studio\Setup.bat`**
    instead - it's the same setup.
+   Got an NVIDIA card later? Open `Setup` again and choose **Repair / update**: it switches to the faster version.
 3. Open **MooNxShaDoOW's Beat Lab** from the Desktop shortcut, click what you want (a genre, then **Make it**).
    The **Guide** page in the app explains everything.
    Your beats land in the **`My Beats`** folder.
 
 **Uninstall:** Windows Settings -> Apps -> Installed apps -> MooNxShaDoOW's Beat Lab -> Uninstall (or `Uninstall` in the folder).
-Your beats and what the studio learned about your taste are kept unless you tick them.
+Your beats, your own sounds and what the studio learned about your taste are kept unless you tick them.
 
 ## Screenshots
 
-**Library** - every beat with the Head of Quality's grade, your rating and the team's score
+**Library** - every beat with Beat Lab's own grade, your rating and the team's score. The grade is an opinion made of measurements, not proof that a beat is good: your ears decide
 ![Library](studio/docs/screenshots/library.png)
 
 **Mixer** - your instruments, volumes, song rules and sound per genre
@@ -121,7 +133,7 @@ Feedback from real PCs is the fastest way to make the Beat Lab better. Want to c
 | `trap_family.py`, `drillphonk.py`, `rnbpop.py`, `movement.py` | the rules of the other genres and their styles |
 | `keys.py`, `bass_ways.py`, `drum_ways.py`, `choirs.py`, `twice.py`, `in_place.py` | how chords, basses, drummers, choirs and doubled guitars play, and every instrument kept in its place |
 | `maker_808.py`, `maker_drums.py`, `oneoff.py` | build each beat's own 808, drums and small percussion, unlike the last 40 beats |
-| `styles.py`, `progressions.py`, `melodist.py`, `story.py` | the 28 styles, each genre's chord loops, the tune written for them, and how the song moves from verse to hook to ending |
+| `styles.py`, `progressions.py`, `melodist.py`, `story.py` | the 27 styles and house, each genre's chord loops, the tune written for them, and how the song moves from verse to hook to ending |
 | `aims.py`, `density.py`, `rests.py`, `touch.py` | the balance of one real record, fuller instruments, who rests when, how hard each note is played |
 | `session_player.py` | the Session Player's knowledge: how each instrument is played and how each genre places and colours it (with sources) |
 | `style_songs.json`, `logs/genre_library.json` | what was measured on real songs - numbers only, never their audio |
@@ -130,17 +142,19 @@ Feedback from real PCs is the fastest way to make the Beat Lab better. Want to c
 | `logs/mixer.json` | the Mixer settings in use (made when you change something - "Restore our defaults" or "Studio defaults" resets it; named copies live in `My Beats/Mixer Settings/`) |
 | `logs/projects/` | each beat's notes and sounds, so the Mixer can re-play it |
 | `install.py`, `fetch_parts.py`, `checked_files.py`, `locks/` | Setup: what it downloads, only the parts the studio plays, and the fingerprint of every file |
-| `quick_check.py` | Setup's last step: does everything work? |
+| `graphics.py` | is there an NVIDIA card, and what is slow without one |
+| `quick_check.py` | Setup's last step: makes one short beat the whole way and listens to the file |
+| `safe_files.py` | saves your lists and settings so that a crash or a full disk can't lose them |
 | `tests/` | `run_tests.bat` - no GPU or internet needed (in the repository, not in the download); GitHub runs them on every push |
 
 ## Credits
-Created by **MooNxShaDoOW**. The producer tag at the start of each beat is his - a credit you can switch off or replace
-with your own in Settings -> You.
+Created by **MooNxShaDoOW**. Settings -> You can put his producer tag at the start of each beat as a credit, or your
+own; it is off until you switch it on.
 
 Every sound is free to use: CC0 / public-domain sample libraries (downloaded by the installer from their original
 sources - see `samples/_licences` after install), the studio's own synthesized instruments, and MooNxShaDoOW's own drum
 kits and 808s:
-- Versilian Studios - VSCO 2 Community Edition, VCSL, VCSL Keys (CC0)
+- Versilian Studios (Sam Gossner), with Simon Dalzell of Ivy Audio - VSCO 2 Community Edition, VCSL, VCSL Keys (CC0)
 - Karoryfer Samples - Meatbass, Shinyguitar, Black And Green Guitars, Emilyguitar, Fashionbass, Black And Blue Basses,
   Weresax, Bear Sax, Swirly Drums, Big Rusty Drums (CC0)
 - AI models: LAION CLAP (the listening model), Meta Audiobox Aesthetics (second ear), Meta Demucs, and the RoFormer

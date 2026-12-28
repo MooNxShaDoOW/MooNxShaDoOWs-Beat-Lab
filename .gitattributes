@@ -7,3 +7,10 @@
 /studio/tests export-ignore
 /studio/run_tests.py export-ignore
 /studio/run_tests.bat export-ignore
+/studio/benchmark.py export-ignore
+/studio/calibrate_team.py export-ignore
+/studio/code_map.py export-ignore
+/studio/details.py export-ignore
+/studio/ear_lab.py export-ignore
+/studio/make_locks.py export-ignore
+/studio/tuning_rules.py export-ignore

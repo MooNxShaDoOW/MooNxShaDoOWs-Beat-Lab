@@ -121,16 +121,18 @@ class WestCoast(unittest.TestCase):
         import tuning as T
         if T.latest() < 40:
             self.skipTest("version 40")
-        av, rec, seen, high = set(I.SPECS) | set(I.SYNTHS), [], collections.Counter(), []
+        av, rec, seen, high, whine = set(I.SPECS) | set(I.SYNTHS), [], collections.Counter(), [], 0
         for s in range(30):                                                    # (the snare the clap lies on is a fat one)
             S = C.compose("g-funk", None, None, s * 31 + 2, "", None, 180.0, av, prefs={}, recent=rec[:6])
             rec.insert(0, {"inst": dict(S.inst), "genre": "g-funk"})
             seen[S.inst["lead"]] += 1
-            self.assertIn(S.design["drumkit"]["snare"]["name"], ("fat", "crack"))
+            whine += bool({"gfunk_whistle", "talkbox", "synth_lead", "square_lead"} & {S.inst["lead"], S.inst.get("counter")})
+            self.assertIn(S.design["drumkit"]["snare"]["name"], ("fat", "crack", "tight", "dry"))
             self.assertNotIn(S.inst.get("arp"), ("gfunk_whistle", "talkbox"))
             if S.inst["lead"] == "gfunk_whistle" and S.notes["lead"]:
                 high.append(sum(n[1] for n in S.notes["lead"]) / len(S.notes["lead"]))
-        self.assertGreaterEqual(seen["gfunk_whistle"] + seen["talkbox"] + seen["synth_lead"], 25, seen)
+        self.assertEqual(whine, 30, seen)                                      # one of them is in every beat (version 48: keys or a guitar may lead while it answers)
+        self.assertGreaterEqual(seen["gfunk_whistle"] + seen["talkbox"] + seen["synth_lead"] + seen["square_lead"], 20, seen)
         self.assertGreaterEqual(seen["gfunk_whistle"], 8, seen)
         self.assertGreaterEqual(min(high), 73)
         named = C.compose("g-funk", None, None, 5, "", None, 180.0, av, prefs={"inst": {"lead": {"piano": 100}}}, recent=[])

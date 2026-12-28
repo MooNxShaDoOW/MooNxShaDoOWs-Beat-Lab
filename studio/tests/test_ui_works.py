@@ -231,7 +231,7 @@ const MX = {genre: "trap", cfg: {genres: {}}, tab: "genre"};
 const api = async (p, d) => { await new Promise(r => setTimeout(r, 20));
   if (p.endsWith("/save")) { sent.push(d.genre); file.genres[d.genre] = {feel: d.feel}; }
   return {ok: true, settings: JSON.parse(JSON.stringify(file))}; };
-""" + self.part("mixer.js", "function mxTarget()", "\n}\n") + "\n}\n" + self.part("mixer.js", "async function mxLoad()", "async function mxLoadBeat") \
+""" + self.part("mixer.js", "function mxTarget(", "\n}\n") + "\n}\n" + self.part("mixer.js", "async function mxLoad()", "async function mxLoadBeat") \
             + self.part("mixer.js", "function mxSave()", "function mxWire") + """
 (async () => { mxTarget().feel = {swing: "heavy"}; mxSave(); MX.genre = "drill"; await mxLoad();
   mxTarget().feel = {tone: "dark"}; mxSave(); const p = mxFlush(); mxTarget().feel = {tone: "dark", space: "big"}; mxSave(); await p; await mxFlush();

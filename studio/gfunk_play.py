@@ -11,6 +11,7 @@ import random
 import statistics
 
 import gfunk as GF
+import tuning as _TUNE
 from bass_ways import like as _like
 
 #         where the middle of its tune lies, no note outside this (under 70 the whistle has no sound of its own: instrument_book.py). The talk box is a sung voice, the mono synth sits just under the whistle
@@ -29,13 +30,15 @@ HOLD = 2.0                                                                     #
 
 def mine(S):
     """Is this a g-funk beat led by one of its own leads?"""
-    return bool(getattr(S, "gf", False)) and (S.inst or {}).get("lead") in PLACE
+    return bool(getattr(S, "gf", False)) and ((S.inst or {}).get("lead") in PLACE or GF.wider(S) and bool((getattr(S, "design", None) or {}).get("lead_role")))
 
 
 # ---------------------------------------------------------------- who plays
 def lead(seed, recent, avail, weights=None):
     """The beat's lead: the whistle about every second time, the other two take turns. None: he turned them all off, or none is installed."""
     w_ = weights or {}
+    if _TUNE.now() >= GF.WIDER:
+        return _lead48(seed, recent, avail, w_)
     can = [x for x in GF.LEADS if x in avail and w_.get(x, 1) > 0]
     if not can or any(v > 1 for x, v in w_.items() if x not in GF.LEADS):     # (he turned another one up: his choice)
         return None
@@ -58,7 +61,9 @@ def company(inst, seed, recent, avail, keep=(), weights=None):
         for v in set((x.get("inst") or {}).values()):
             late[v] = late.get(v, 1.0) * (0.15, 0.35, 0.6, 0.75, 0.9)[i]
     out = dict(inst)
-    for p in ("chords", "counter", "pad", "double", "arp"):
+    if _TUNE.now() >= GF.WIDER:
+        out["chords"] = _bed48(seed, out, recent, avail, keep, (weights or {}).get("chords") or {})
+    for p in ("chords", "counter", "pad", "double", "arp")[_TUNE.now() >= GF.WIDER:]:
         w = (weights or {}).get(p) or {}
         x = out.get(p)
         others = {v for q, v in out.items() if q != p}
@@ -157,9 +162,12 @@ def _more(r, bars):
     return r.choice(ways) if ways else None
 
 
-def riff(seed, kicks=(), recent=(), roots=()):
+def riff(seed, kicks=(), recent=(), roots=(), bass=None):
     """This beat's bass figure: {"bars": [bar, bar], "more": the hook's extra word}. A bar is [(place in 16ths, length in 16ths, note, strength)].
-    kicks: the kick's lines, each its places in two bars (0-31); recent: the figures of the last beats; roots: the roots of the chords (0-11)."""
+    kicks: the kick's lines, each its places in two bars (0-31); recent: the figures of the last beats; roots: the roots of the chords (0-11).
+    bass: who plays it; from version 48 it has more than one way."""
+    if bass and _TUNE.now() >= GF.WIDER:
+        return _bass48(seed, kicks, recent, roots, bass)
     r = random.Random(f"{seed}:gfunk-riff")
     lines, best = [set(k) for k in kicks or () if k], None
     deep = not any(LOW + (x - LOW) % 12 < LOW + 2 for x in roots)             # is there a seventh below every root?
@@ -222,6 +230,13 @@ def own_way(S, seed, named=()):
     d["space"] = round(r.uniform(.7, .9), 2)                                   # a small room: drums and bass stand in front, dry
     if S.inst.get("arp") in FIGURE:
         d["tone"]["arp"] = r.choice(("soft", "open"))
+    if GF.wider(S):
+        _own48(S, r, named)
+
+
+def _gap(on):
+    """The longest hole between the strokes of a bar that goes round (16ths)."""
+    return max(b - a for a, b in zip(on, on[1:] + [on[0] + 16]))
 
 
 def figure(seed, inst, bass=None, recent=()):
@@ -229,13 +244,17 @@ def figure(seed, inst, bass=None, recent=()):
     r = random.Random(f"{seed}:gfunk-figure")
     _, (l0, l1), two, (lo, hi) = HANDS[inst]
     low = [{x[0] for x in b} for b in (bass or {}).get("bars") or [(), ()]]
-    recent, best = [x for x in recent or [] if x], None
+    recent, best = [x for x in recent or [] if isinstance(x, dict)], None
     weigh = [1.0 if p % 4 == 2 else .9 if p % 2 else .45 if p in (4, 12) else .6 for p in range(16)]   # off the beat first; 2 and 4 are the snare's
-    for _ in range(160):
+    shy = _TUNE.now() >= 52                                                   # 25 of 30 beats had a stroke right behind the snare: with the clap's tail it was one sound, "daah", and everybody knew it
+    away = set() if not shy else {5, 13} if random.Random(f"{seed}:gfunk-answer").random() < .3 else {5, 6, 13, 14}   # three beats in ten answer the snare, on the "and", as funk keys do
+    for _ in range(900 if shy else 160):
         on = set()
         for _ in range(r.randint(lo, hi)):
             on.add(r.choices(range(16), weigh)[0])
         on = sorted(on)
+        if away & set(on):
+            continue
         if len(on) < lo or max(b - a for a, b in zip(on, on[1:] + [on[0] + 16])) < 5 or any(x + 1 in on and x + 2 in on for x in on):
             continue
         say, v = [], r.choice((1, 2, 3))
@@ -244,11 +263,11 @@ def figure(seed, inst, bass=None, recent=()):
             say.append([p, round(r.uniform(l0, l1), 2), v, round((.92 if p % 4 == 2 else .78 if p % 4 == 0 else .66) + r.uniform(-.05, .05), 2)])
         b = [list(x) for x in say]
         if r.random() < .6:                                                   # the second bar answers: its last stroke goes somewhere else, or stays out
-            free = [p for p in range(8, 16) if p not in on and p - 1 not in on and p + 1 not in on]
+            free = [p for p in range(8, 16) if p not in away and p not in on and p - 1 not in on and p + 1 not in on]
             last = b.pop()
             if free and r.random() < .7:
                 b = sorted(b + [[r.choice(free), last[1], (last[2] + 1) % 3, last[3]]])
-        if len(b) < 3:
+        if len(b) < 3 or _TUNE.now() >= GF.WIDER and _gap([x[0] for x in b]) < 5:
             continue
         s = r.random() * .5 - 2.2 * max([_like({"bars": [say, b]}, q) for q in recent] or [0])
         s -= .8 * sum(abs(len({x[0] for x in q} & k) / len(q) - .35) for q, k in zip((say, b), low))   # beside the bass, not on top of it
@@ -257,6 +276,8 @@ def figure(seed, inst, bass=None, recent=()):
             best = (s, say, b)
     _, a, b = best
     turn = [list(x) for x in b[:-1]] if len(b) > 3 and r.random() < .5 else sorted([list(x) for x in b if x[0] < 13] + [[14, l0, 2, .6], [15, l0, 1, .5]])
+    if _TUNE.now() >= GF.WIDER:                                               # (its ending needs a breath too)
+        turn = turn if len(turn) <= 7 and _gap([x[0] for x in turn]) >= 5 else [list(x) for x in b]
     return {"bars": [a, b], "turn": turn}
 
 
@@ -310,18 +331,22 @@ HAND = {"tambourine": .55, "shaker": .45}                                      #
 
 def hand(S, seed):
     """A soft tambourine with the clap (a hair early), or a quiet shaker in eighths, from the first hook on. It takes the place of the odd answering hits."""
-    r, T, d = random.Random(f"{seed}:gfunk-hand"), S.bar_s, S.design
+    r, T, d, new = random.Random(f"{seed}:gfunk-hand"), S.bar_s, S.design, GF.wider(S)
     d.pop("hand", None)
     hook = next((b * T for n, b, _ in S.sections if n.startswith("hook")), None)
-    if hook is None or r.random() > .67 or ((getattr(S, "feel", None) or {}).get("groove") in ("off", "less")):
+    if hook is None or r.random() > (.75 if new else .67) or ((getattr(S, "feel", None) or {}).get("groove") in ("off", "less")):
         return
-    d["hand"] = kind = r.choices(list(HAND), list(HAND.values()))[0]
+    d["hand"] = kind = r.choices(list(HAND), list(HAND.values()))[0] if not new else _draw(r, {k: w * (.35 if k in [x.get("hand") for x in _late((S.replay or {}).get("recent"))[:1]] else 1) for k, w in HAND48.items()})
+    skin = r.sample(CONGAS, 2) if kind == "conga" else ()                     # a hand drum: soft, off the beat, two bars that answer each other
     early, out = r.uniform(.006, .012), [n for n in S.drums if n[1] != "perc"]
     for name, b0, nb in S.sections:
         if name.rstrip("0123456789") not in ("hook", "verse", "bridge") or b0 * T < hook - .01:
             continue
         soft = 1.0 if name.startswith("hook") else .8
         for b in range(b0, b0 + nb):
+            if skin:
+                out += [(b * T + p * T / 16 + r.gauss(.003, .003), "perc", .22 * k * soft * r.uniform(.88, 1.08)) for p, k in skin[(b - b0) % 2]]
+                continue
             for p in (4, 12) if kind == "tambourine" else range(0, 16, 2):
                 v = .30 if kind == "tambourine" else .17 if p % 4 else .24
                 out.append((b * T + p * T / 16 - (early if kind == "tambourine" else 0) + r.gauss(0, .002), "perc", v * soft * r.uniform(.9, 1.1)))
@@ -362,7 +387,9 @@ def band(S, seed, bass=None, recent=(), named=()):
     """The figure into the hooks and the verses (the first verse gets it halfway in), and the bed's one soft push."""
     T, inst, d = S.bar_s, S.inst.get("arp"), S.design
     s16 = T / 16
-    if inst in FIGURE and inst not in named:
+    if GF.wider(S) and _band48(S, seed, bass, recent, named):
+        pass
+    elif inst in FIGURE and inst not in named:
         d["figure"] = figure(seed, inst, bass, recent)
         S.notes["arp"] = sorted(_strokes(S))
     push = d.get("push")
@@ -380,9 +407,9 @@ def band(S, seed, bass=None, recent=(), named=()):
 
 
 # ---------------------------------------------------------------- 3. where the tune lies
-def _shift(ms, inst):
+def _shift(ms, inst, at=None):
     """How far (in octaves) a tune moves so that its middle note lies in its place and as few notes as possible stick out."""
-    (m0, m1), (lo, hi) = PLACE[inst]
+    (m0, m1), (lo, hi) = at or PLACE[inst]
     med = statistics.median(ms)
     ways = [12 * k for k in range(-5, 6) if m0 <= med + 12 * k <= m1] or [min((12 * k for k in range(-5, 6)), key=lambda x: abs(med + x - (m0 + m1) / 2))]
     return min(ways, key=lambda x: (sum(not lo <= m + x <= hi for m in ms), abs(med + x - (m0 + m1) / 2)))
@@ -392,7 +419,7 @@ def place(S):
     """The whole tune into its place, by octaves only: its shape is the tune."""
     ns = S.notes.get("lead") or []
     if mine(S) and ns:
-        x = _shift([n[1] for n in ns], S.inst["lead"])
+        x = _shift([n[1] for n in ns], S.inst["lead"], _where(S, S.inst["lead"]))
         S.notes["lead"] = [(n[0], n[1] + x) + tuple(n[2:]) for n in ns]
 
 
@@ -410,7 +437,7 @@ def keep_place(S):
     """After everybody has touched the notes: the tune still lies in its place. A note that sticks out goes to the nearest note of the chord, not an octave away."""
     if not mine(S) or not S.notes.get("lead"):
         return 0
-    (m0, m1), (lo, hi) = PLACE[S.inst["lead"]]
+    (m0, m1), (lo, hi) = _where(S, S.inst["lead"])
     moved = 0
     for _ in range(3):
         ns = S.notes["lead"]
@@ -465,6 +492,9 @@ def sing(S, window):
             stop = min(t1, t0 + (int((t - t0 + .03) / ph) + b) * ph)
         stop -= .03
         nx = ns[i + 1][0] if i + 1 < len(ns) else None
+        if GF.wider(S) and _owner(S, t) in GF.GUESTS + ("organ_soft", "epiano_soft"):   # keys and a guitar say it short and lift the finger
+            out.append((t, m, max(.08, min(d * .92, beat, stop - t, nx - t - .03 if nx is not None else 9e9))) + tuple(n[3:]))
+            continue
         if nx is not None and nx <= stop + .09:
             gap = nx - (t + d)
             if gap < JOIN:                                                    # into the next one (and never on top of it)
@@ -503,10 +533,13 @@ def space(S, seed, window, named=()):
     on = lambda p, t0, t1: any(t0 - .03 <= n[0] < t1 - .03 for n in S.notes.get(p) or [])
     hooks = [(b * T, (b + n) * T) for k, b, n in S.sections if k.startswith("hook")]
     most = GF.VERSE_PARTS
-    if hooks:
+    if hooks and not (GF.wider(S) and (_stabs(S) or (S.design or {}).get("figure") == "none")):   # (those need their pad under the voice)
         most = min(most, max(2, sum(on(p, *hooks[0]) for p in MEL) - 1))
     r = random.Random(f"{seed}:gfunk-space")
-    if (S.design or {}).get("figure") and S.inst.get("arp") in FIGURE:        # the players before took it out of the verses: the bounce goes on under the voice, each stroke by hand
+    if GF.wider(S):
+        _touch48(S, seed)
+        _beds48(S, seed, named)
+    if _fig(S) and S.inst.get("arp") in FIGURE:        # the players before took it out of the verses: the bounce goes on under the voice, each stroke by hand
         vs = [(b * T, (b + n) * T) for k, b, n in S.sections if k.startswith("verse")]
         S.notes["arp"] = sorted([n for n in S.notes.get("arp") or [] if not any(a - .03 <= n[0] < z - .03 for a, z in vs)]
                                 + [(max(0.0, n[0] + min(.012, max(-.006, r.gauss(.003, .003)))), n[1], n[2], n[3] * r.uniform(.93, 1.07)) for n in _strokes(S, ("verse",))])
@@ -522,11 +555,20 @@ def space(S, seed, window, named=()):
             soft = [p for p in ("double", "pad", "counter", "arp") if p in here]
             k_ += 1
             soft = soft[k_ // 2 % max(1, len(soft)):] + soft[:k_ // 2 % max(1, len(soft))]   # who stays takes turns, every eight bars
-            soft.sort(key=lambda p: (S.inst.get(p) not in named, not (p == "arp" and (S.design or {}).get("figure")), not (p == bed and name == "verse1")))   # (the figure is the bounce: it stays)
+            soft.sort(key=lambda p: (S.inst.get(p) not in named, not (p == "arp" and _fig(S)) and not (p == "pad" and _stabs(S)), not (p == bed and name == "verse1")))   # (the figure is the bounce: it stays)
             room = max(0, most - len([p for p in here if p in ("chords", "lead")]))
             for p in soft[room:] + [p for p in ("double", "pad", "counter", "arp") if p not in here]:   # (what isn't here doesn't ring into it either)
                 _drop(S, p, t0, t1)
-        S.notes["chords"] = _few(S.notes.get("chords") or [], b0, nb, T, back)
+        if not _stabs(S):
+            S.notes["chords"] = _few(S.notes.get("chords") or [], b0, nb, T, back)
+    if GF.wider(S) and (S.design or {}).get("figure") == "none" and S.inst.get("pad") not in named:   # no figure to ride on: a quiet pad carries the verses
+        vs = [(b * T, (b + n) * T) for k, b, n in S.sections if k.startswith("verse")]
+        for p in ("double", "counter"):
+            S.notes[p] = [n for n in S.notes.get(p) or [] if not any(a - .03 <= n[0] < z - .03 for a, z in vs)]
+        rest = [n for n in S.notes.get("pad") or [] if not any(a - .03 <= n[0] < z - .03 for a, z in vs)]
+        _lie(S, "pad", only=("verse",))
+        S.notes["pad"] = sorted(rest + S.notes["pad"])
+        _pad_early(S.design)
     return most
 
 
@@ -560,6 +602,10 @@ def voices_plan(S, seed, avail, recent=(), named=(), weights=None):
         return None
     r, late = random.Random(f"{seed}:gfunk-voices"), [(q or {}).get("who") for q in list(recent or [])[:2]]
     can = {k: v * (.5 if k in late else 1) for k, v in VOICES.items() if k in avail and k not in [i for p, i in S.inst.items() if p != "counter"] and (weights or {}).get(k, 1) > 0}
+    if (S.design or {}).get("lead_role") == "guest":                          # (the keys or the guitar lead: only the talk box may be the other voice)
+        can = {k: v for k, v in can.items() if k in GF.SIGNATURE}
+    if GF.wider(S):
+        can = {k: v * _rested(S, k) for k, v in can.items()}
     if not can or r.random() > .6:
         return None
     S.inst["counter"] = r.choices(list(can), weights=list(can.values()))[0]
@@ -589,6 +635,9 @@ def voices(S):
         last = t0
     many = len({round(n[0], 2) for n in out})
     if many < 2:
+        if S.design.get("figure") == "none":                                  # no answers after all: then the figure plays
+            S.design["figure"] = figure((S.seed or 0) * 10 + int(getattr(S, "alt", 0) or 0), S.inst["arp"], S.design.get("bass_riff"))
+            S.notes["arp"] = sorted(_strokes(S))
         return 0
     d["on"], S.notes["counter"] = True, sorted(out)
     return many
@@ -601,6 +650,8 @@ def behind(S, mel, sr, his=None):
     """The voices as they sound: slow to speak, soft on top (nothing bright from 3 kHz up), and a step behind the lead. his: his own volumes, which stay on top of that."""
     import numpy as np
     from scipy.signal import butter, sosfilt
+    if GF.wider(S):
+        return _levels(S, mel, sr, his or {})
     x, lead, his = mel.get("counter"), mel.get("lead"), his or {}
     if x is None or lead is None or not S.notes.get("counter") or not S.design["voices"].get("on"):
         return
@@ -772,6 +823,9 @@ def lead_plan(S, seed, recent=(), window=("answer", .5, 1.0), u=1, wide=False):
     recent, best = [x for x in recent or [] if x], None
     sung = any(k.startswith("hook") for k, _, _ in S.sections)
     secs = [(k, b, n) for k, b, n in S.sections if k.startswith(("intro", "verse", "hook"))]
+    who = _second(S, seed, (getattr(S, "replay", None) or {}).get("recent")) if GF.wider(S) else None   # version 48: somebody takes turns with it
+    alone = any(k == "bridge" and n // u >= (8 if wide else 4) for k, _, n in S.sections)
+    guest = who and S.design.get("lead_role") == "guest"
     for _ in range(60):
         role = r.choices(list(ROLES), weights=list(ROLES.values()))[0]
         p = {"role": role, "opens": 0 if role == "saved" else 4 if role == "signature" and r.random() < .7 else r.choice(OPENS), "late": role != "signature" and r.random() < .35,
@@ -779,6 +833,8 @@ def lead_plan(S, seed, recent=(), window=("answer", .5, 1.0), u=1, wide=False):
              "words": r.choice((0, 1)), "bridge": r.random() < .5, "closes": role == "signature" or r.random() < .55}
         if not sung:                                                          # no hook at all: the tune lives in the verses
             p.update(role="answer", every=4, since=1)
+        if who:                                                               # there is something to take turns with
+            p.update(bridge=p["bridge"] or alone, every=p["every"] or (8 if guest or not alone else 0), closes=p["closes"] or bool(guest))
         at = _entrances(S, p, window, u, wide)
         line = 2 * (window[2] - window[1])
         part = sum((x[2] if x[3] == "opens" else line * len(x[4]) * u) * .75 for x in at if x[3] in ("opens", "theme", "answer")) / max(1, sum(n for _, _, n in secs))
@@ -791,6 +847,12 @@ def lead_plan(S, seed, recent=(), window=("answer", .5, 1.0), u=1, wide=False):
         s -= sum(w * _plan_like(p, q) for w, q in zip((1.2, .8, .6, .4, .3, .2), recent)) + 1.5 * any(_plan_like(p, q) == 1 for q in recent) + .6 * (bool(recent) and recent[0].get("role") == role)
         if best is None or s > best[0]:
             best = (s, dict(p, at=at))
+    if who:
+        jobs = _jobs(S, best[1], seed, who)
+        S.design["second"] = {"who": who, "jobs": jobs} if jobs else None
+        S.inst["counter"] = who if jobs else S.inst["counter"]
+    if GF.wider(S) and S.design.get("lead_role") == "guest" and not S.design.get("second"):
+        _signature(S)
     return dict(best[1], flick=random.Random(f"{seed}:gfunk-hand").random() < FLICK)
 
 
@@ -876,6 +938,8 @@ def settle(S, seed):
     p["at"] = sorted((x for x in p["at"] if len(_mine_at(S, x)) >= 2), key=lambda x: x[1])
     ok = {n for x in p["at"] for n in _mine_at(S, x)}
     S.notes["lead"] = [n for n in S.notes["lead"] if n in ok]
+    if p["flick"] and GF.wider(S) and (S.inst.get("lead") in GF.GUESTS or (S.design.get("second") or {}).get("who") in GF.GUESTS + GF.WINDS + ("organ_soft",)):
+        p["flick"] = False                                                    # (a trick of a synth player's hand)
     if p["flick"]:
         p["flick"] = _flick(S, [x for x in p["at"] if x[3] not in ("theme", "opens")] or [x for x in p["at"] if x[3] == "opens"], seed)
     sung = [(b * S.bar_s, (b + n) * S.bar_s) for k, b, n in S.sections if k.startswith(("intro", "verse", "hook"))]
@@ -885,12 +949,15 @@ def settle(S, seed):
         for ln in ([("answer", x[4][0])] if x[3] == "answer" else [("line", q) for q in x[4]]):
             words[ln] = words.get(ln, 0) + 1
     p["returns"] = max(words.values(), default=1) - 1
+    if GF.wider(S):
+        _hand_over(S)
+        _tidy48(S)
 
 
 def _flick(S, at, seed):
     """One held note, once in the beat: the hand taps the next key two or three times while the note is held."""
     r = random.Random(f"{seed}:gfunk-flick")
-    lo, hi = PLACE.get(S.inst.get("lead"), ((0, 0), (0, 127)))[1]
+    lo, hi = (_where(S, S.inst["lead"]) if mine(S) else ((0, 0), (0, 127)))[1]
     can = [n for x in at for n in _mine_at(S, x)[-1:] if n[2] >= 1.2 * S.bar_s / 4 and n[0] + max(.4 * n[2], .25) + .5 < (x[1] + x[2]) * S.bar_s]
     if not can:
         return False
@@ -918,7 +985,7 @@ def _say_plan(S):
     p = (S.design or {}).get("lead_plan")
     if not p or not p["at"]:
         return ""
-    who, of = NAMES.get(S.inst.get("lead"), "lead"), lambda w: [x for x in p["at"] if x[3] == w]
+    who, of = NAMES.get(S.inst.get("lead"), "lead") if not GF.wider(S) else GF.SOUNDS.get(S.inst.get("lead"), str(S.inst.get("lead")).replace("_", " ")), lambda w: [x for x in p["at"] if x[3] == w]
     b = []
     if of("opens"):
         b.append(f"opens the beat for {sum(x[2] for x in of('opens'))} bars")
@@ -942,12 +1009,15 @@ def say(S):
         return ""
     f = (S.design or {}).get("bass_riff")
     b = []
-    if f:
+    if f and not f.get("way"):
         b.append(f"the bass says one figure of two bars ({len(f['bars'][0])} and {len(f['bars'][1])} notes) and rests after it" + (", with one more word in the hooks" if f.get("more") else ""))
+    if GF.wider(S):
+        b += _say48(S)
     if (S.design or {}).get("figure"):
         if S.inst.get("bass") == "moog_bass" and S.design.get("bass_patch"):
             b.append(f"a {S.design['bass_patch']['name']} synth bass")
-        b.append(f"the {str(S.inst.get('arp')).replace('_', ' ')} plays one small figure with a hole in it, over the {str(S.inst.get('chords')).replace('_', ' ')}")
+        if _fig(S):
+            b.append(f"the {str(S.inst.get('arp')).replace('_', ' ')} plays one small figure with a hole in it, over the {str(S.inst.get('chords')).replace('_', ' ')}")
     if mine(S) and getattr(S, "held", 0):
         b.append("the lead's notes lean into each other and the last one of a phrase is held")
     if _say_plan(S):
@@ -955,7 +1025,554 @@ def say(S):
     d = S.design or {}
     if (d.get("voices") or {}).get("on"):
         b.append(f"where the lead rests in the hook, {d['voices']['notes']} soft voices answer ({d['voices']['who'].replace('_', ' ')})")
-    if d.get("lick"):
+    if d.get("lick") and (_fig(S) or not GF.wider(S)):
         b.append(f"the {str(S.inst.get('chords')).replace('_', ' ')} and the {str(S.inst.get('arp')).replace('_', ' ')} take turns ending eight bars")
     b.append(f"at most {GF.VERSE_PARTS} parts under the voice")
     return "g-funk: " + "; ".join(b)
+
+# ---------------------------------------------------------------- 6. version 48: more of the forms this music really has (RESEARCH_V48_GFUNK_HOUSE.md, part A)
+# Two leads that take turns, five kinds of lead, four kinds of bed, six ways for the bass. What is drawn is written into S.design; gfunk.check reads it there.
+# Shares without a source are the studio's own choice, for the ear to judge.
+_LOW, _KEYS_HI, _GUITAR = ((63, 74), (60, 79)), ((66, 77), (60, 83)), ((63, 74), (57, 79))
+PLACE48 = {"square_lead": _LOW, "synth_lead": _LOW, "epiano": _KEYS_HI, "epiano_soft": _KEYS_HI, "wurli": _KEYS_HI, "organ": _KEYS_HI, "organ_soft": _KEYS_HI, "guitar": _GUITAR,
+           "flute": ((72, 83), (67, 88)), "alto_sax": ((60, 70), (55, 77))}
+#            weight, its sounds. As no kind follows itself, these come out near 35 / 25 / 15 / 15 / 10 in a hundred beats
+LEADS48 = {"whistle": (35, ("gfunk_whistle",)), "talk box": (30, ("talkbox",)), "low synth": (22, ("square_lead", "square_lead", "synth_lead")), "keys": (12, ("organ", "wurli", "epiano")),
+           "guitar": (8, ("guitar",))}
+# who takes turns with it. The wind players are rare guests; no plucked sound at all
+SECONDS = {"whistle": {"talkbox": 38, "wurli": 14, "epiano": 14, "organ": 14, "guitar": 12, "flute": 2, "alto_sax": 2},
+           "talk box": {"square_lead": 20, "wurli": 16, "epiano": 16, "organ": 16, "guitar": 14, "gfunk_whistle": 10, "flute": 2, "alto_sax": 2},
+           "low synth": {"talkbox": 45, "wurli": 13, "epiano": 13, "organ": 13, "guitar": 10, "flute": 2, "alto_sax": 2},
+           "guest": {"talkbox": 50, "square_lead": 22, "synth_lead": 8, "gfunk_whistle": 20}}
+BEDS = {"keys": (55, ("epiano", "epiano_soft", "wurli")), "organ": (15, ("organ", "organ_soft")), "pad": (20, GF.SOFT_BEDS), "stabs": (10, (GF.STABS,))}
+KEY_STABS = ((0, 6), (0, 10), (0, 7), (0, 6, 10), (0, 3))                      # an electric piano that touches and lets go (16ths)
+WAYS_BASS = {"figure": 35, "octave": 20, "eighths": 15, "slide": 18, "passing": 8, "long": 4}
+BASS_SAYS = {"figure": "one short figure of two bars that rests", "octave": "the root and its octave, bouncing, short", "eighths": "round eighths on the root with a hole in every bar",
+             "slide": "a short figure that slides up into its root now and then", "passing": "a short figure with a passing note towards the next chord", "long": "one long low root a bar"}
+TEMPOS = (((91, 98), 75), ((86, 90), 15), ((99, 102), 10))                     # beats a minute, share
+COLOURS = {7: 50, 9: 40, 11: 10}                                               # how far the chords are built up
+STAYS = .2                                                                     # how many beats keep their verses on the home chord
+OPENS8 = .3                                                                    # how many beats open for eight bars, where there is time
+NO_FIGURE = .3                                                                 # of the beats that could go without a funk figure
+HAND48 = {"tambourine": .40, "shaker": .33, "conga": .27}                      # in three beats of four
+CONGAS = (((3, .7), (6, 1), (11, .6), (14, 1)), ((2, .6), (7, 1), (10, .8)), ((6, 1), (7, .6), (14, .9)), ((3, .8), (10, 1), (11, .6)), ((1, .5), (6, 1), (9, .6), (14, .9)))   # where, how strong; the snare's places stay free
+SECOND_DB = -1.0                                                               # the second lead beside the first one
+
+
+def _late(recent):
+    """The designs of the last beats, newest first."""
+    return [(x or {}).get("design") or {} for x in recent or []]
+
+
+def _kind(x):
+    return next((k for k, (_, xs) in LEADS48.items() if x in xs), None)
+
+
+def _draw(r, w):
+    w = {k: v for k, v in w.items() if v > 0}
+    return r.choices(list(w), weights=list(w.values()))[0] if w else None
+
+
+def _where(S, x):
+    """Where a voice sings: (its middle, its limits)."""
+    return PLACE48[x] if GF.wider(S) and x in PLACE48 else PLACE[x]
+
+
+def tempo(seed, recent):
+    """Most beats where most of the songs are, some a little slower or quicker, and not the last beats' tempo again."""
+    r = random.Random(f"{seed}:gfunk-tempo")
+    last = [float((x or {}).get("bpm") or 0) for x in list(recent or [])[:4]]
+    (lo, hi), _ = r.choices(TEMPOS, weights=[w * (.4 if last and a <= last[0] <= b and w < 50 else 1) for (a, b), w in TEMPOS])[0]
+    ts = range(lo, hi + 1)
+    return float(r.choices(ts, weights=[min([1.0] + [(.05, .3)[abs(t - b) > .5] if abs(t - b) < 1.6 else 1.0 for b in last]) for t in ts])[0])
+
+
+def _lead48(seed, recent, avail, w_):
+    """Five kinds of lead at their shares. A whistle never follows a beat that had one, nor an old beat's high synth; no kind comes twice in a row."""
+    if any(v > 1 for x, v in w_.items() if x not in GF.LEADS):                # (he turned another one up: his choice)
+        return None
+    top = [x for x in GF.LEADS if x in avail and w_.get(x, 1) >= 100]
+    late, r = list(recent or [])[:6], random.Random(f"{seed}:gfunk-lead")
+    was = [((x.get("inst") or {}).get("lead"), set((x.get("inst") or {}).values()), (x.get("design") or {}).get("lead_role")) for x in late]
+    high = bool(was) and ("gfunk_whistle" in was[0][1] or was[0][0] == "synth_lead" and not was[0][2])
+    w, no = {}, set()
+    for k, (share, xs) in LEADS48.items():
+        can = [x for x in xs if x in avail and w_.get(x, 1) > 0 and (not top or x in top)]
+        n = [i for i, (x, _, _) in enumerate(was) if _kind(x) == k]
+        if can:
+            w[k] = share * max(w_.get(x, 1) for x in can) * (.7 if 1 in n else 1.0) * (1.9 if k == "whistle" else .4 if k == "low synth" and high else 1.0)   # (1.9: it sits out after itself, so it comes more often when it may)
+            if 0 in n or k == "whistle" and high:
+                no.add(k)
+    k = _draw(r, {x: v for x, v in w.items() if x not in no} or w)
+    if k is None:
+        return None
+    last = next((x for x, _, _ in was if _kind(x) == k), None)
+    can = [x for x in LEADS48[k][1] if x in avail and w_.get(x, 1) > 0 and (not top or x in top)]
+    return r.choice([x for x in can if x != last] or can)
+
+
+def _bed48(seed, inst, recent, avail, keep, w):
+    """What the chords are played on. A sound he named or turned up stays."""
+    x, r = inst.get("chords"), random.Random(f"{seed}:gfunk-bed")
+    if x in keep or w.get(x, 1) > 1:
+        return x
+    late = [((q.get("inst") or {}).get("chords")) for q in list(recent or [])[:4]]
+    kind = lambda y: next((k for k, (_, xs) in BEDS.items() if y in xs), None)
+    ws = {k: share * (.45 if late and kind(late[0]) == k and k != "keys" else 1) for k, (share, xs) in BEDS.items() if any(y in avail and w.get(y, 1) > 0 and y != inst.get("lead") for y in xs)}
+    if inst.get("lead") in KEYS and "pad" in ws:                              # keys on top: something else lies under them
+        ws["pad"] *= 2
+    k = _draw(r, ws)
+    if k is None:
+        return x
+    can = {y: w.get(y, 1) * (.15 if y in late[:1] else .5 if y in late[1:3] else 1) for y in BEDS[k][1] if y in avail and w.get(y, 1) > 0 and y != inst.get("lead")}
+    return _draw(r, can) or x
+
+
+def _stabs(S):
+    """Is the bed the clavinet's short strokes? (Then they are the figure, and a quiet pad lies under them.)"""
+    return GF.wider(S) and S.inst.get("chords") == GF.STABS and bool((S.design or {}).get("clav"))
+
+
+def _fig(S):
+    """The figure the third player keeps going, if this beat has one."""
+    f = (S.design or {}).get("figure")
+    return f if isinstance(f, dict) and not _stabs(S) else None
+
+
+def _his48(S, part):
+    """(his Mixer weights for a part, may the studio still choose it?)"""
+    import composer as C
+    w = {x: C._wnum(v) for x, v in (((S.prefs or {}).get("inst") or {}).get(part) or {}).items()}
+    return w, C.mix_gains(S).get(part, 1.0) > 0 and not any(v > 1 for v in w.values())
+
+
+def _own48(S, r, named):
+    """The rest of own_way: who leads in which role, and how a new bed is played."""
+    d, x, lead_ = S.design, S.inst.get("chords"), S.inst.get("lead")
+    w, free = _his48(S, "lead")
+    role = None if lead_ in named or w.get(lead_, 1) > 1 else "guest" if lead_ in GF.GUESTS else "low" if lead_ in GF.LOW_SYNTH else "lead" if lead_ in PLACE else None
+    open_ = S.inst.get("counter") not in named and _his48(S, "counter")[1] and ((S.prefs or {}).get("feel") or {}).get("voice") != "off"
+    if role:
+        d["lead_role"] = role
+    if role == "guest" and not open_:
+        _signature(S)
+        role = d["lead_role"]
+    S.turns_free = bool(open_ and role)
+    if role in ("low", "guest"):
+        d["tone"]["lead"] = "warm" if S.inst["lead"] == "synth_lead" else r.choice(("soft", "warm"))
+    if x in named:
+        return
+    if x in GF.SOFT_BEDS:
+        d["chords"], d["oct"]["chords"], d["tone"]["chords"] = "held", 0, r.choice(("dark", "warm"))
+    elif x == GF.STABS:
+        d["chords"], d["oct"]["chords"], d["tone"]["chords"], d["clav"] = "held", 0, r.choice(("soft", "open")), True
+    elif x in KEYS and "organ" not in x and r.random() < .25:
+        d["push"], d["stabs"] = None, list(r.choice(KEY_STABS))
+
+
+def _rested(S, x):
+    """A second voice that was in the last beats, in any part, waits a little: no sound is in every beat."""
+    late = [set((q.get("inst") or {}).values()) for q in list((S.replay or {}).get("recent") or [])[:3]]
+    return .15 if x in set().union(*late[:1]) else .5 if x in set().union(*late[1:3]) else 1
+
+
+def _signature(S):
+    """The keys or the guitar would lead, but nobody can take turns with them: one of the signature sounds leads after all."""
+    avail, w = set((S.replay or {}).get("available") or ()) or set(GF.LEADS), _his48(S, "lead")[0]
+    late = [(q.get("inst") or {}).get("lead") for q in ((S.replay or {}).get("recent") or [])[:1]]
+    can = [y for y in ("talkbox", "square_lead", "gfunk_whistle") if y in avail and w.get(y, 1) > 0]
+    can = [y for y in can if y not in late] or can
+    if can:
+        S.inst["lead"], S.design["lead_role"] = can[0], "low" if can[0] in GF.LOW_SYNTH else "lead"
+
+
+def _second(S, seed, recent):
+    """The second lead: the voices that answer in the hook have a sound already, else one is drawn. None: nobody."""
+    if not getattr(S, "turns_free", False):
+        return None
+    d, r = S.design, random.Random(f"{seed}:gfunk-second")
+    role, v = d.get("lead_role"), d.get("voices")
+    if v and (role != "guest" or v["who"] in GF.SIGNATURE):
+        return v["who"]
+    avail, w = set((S.replay or {}).get("available") or ()), _his48(S, "counter")[0]
+    taken = {i for p, i in S.inst.items() if p != "counter"}
+    late = [(q.get("second") or {}).get("who") for q in _late(recent)[:3]]
+    had = "gfunk_whistle" in set(((list(recent or []) or [{}])[0].get("inst") or {}).values())
+    can = {k: n * w.get(k, 1) * (.3 if k in late else 1) * _rested(S, k) for k, n in SECONDS["guest" if role == "guest" else _kind(S.inst["lead"]) or "whistle"].items()
+           if k in avail and k not in taken and not (k == "gfunk_whistle" and had)}
+    return _draw(r, can)
+
+
+def _jobs(S, p, seed, who):
+    """Which of the lead's entrances the second one takes. The hook is never one of them."""
+    r, there = random.Random(f"{seed}:gfunk-jobs"), {x[3] for x in p["at"]}
+    if (S.design or {}).get("lead_role") == "guest":
+        ways = [["bridge", "answer", "closes"], ["bridge", "answer", "closes", "opens"]] if "theme" in there else [["bridge", "closes"], ["bridge"]]   # (no hook in this song: it keeps the verses)
+    else:
+        ways = [["bridge"], ["bridge"], ["answer"], ["bridge", "answer"]] if {"bridge", "answer"} <= there else [["bridge"], ["answer"]]
+    ways = [[j for j in x if j in there] for x in ways]
+    ways = [x for x in ways if x]
+    return r.choice(ways) if ways else []
+
+
+def _owner(S, t):
+    """Who plays the lead's line at this moment."""
+    sec, p = (S.design or {}).get("second"), (S.design or {}).get("lead_plan")
+    if sec and p and any(x[3] in sec["jobs"] and x[1] * S.bar_s - .05 <= t < (x[1] + x[2]) * S.bar_s - .05 for x in p["at"]):
+        return sec["who"]
+    return S.inst["lead"]
+
+
+def _hand_over(S):
+    """The second lead gets its entrances, in its own place. Everything before this treats the two as one line, so they can't meet."""
+    d = S.design
+    sec, p = d.get("second"), d.get("lead_plan")
+    if not sec or not p:
+        return
+    at = [x for x in p["at"] if x[3] in sec["jobs"]]
+    mine_ = [n for x in at for n in _mine_at(S, x)]
+    keep = (S.notes.get("counter") or []) if (d.get("voices") or {}).get("on") else []
+    S.notes["counter"] = keep
+    if len(mine_) < 3:
+        d["second"] = None
+        if d.get("lead_role") == "guest":                                     # its turns were cut away: then the signature sound leads
+            S.inst["lead"], d["lead_role"] = sec["who"], "low" if sec["who"] in GF.LOW_SYNTH else "lead"
+            S.inst["counter"] = next((x for x in WARM["counter"] if x not in S.inst.values()), S.inst["counter"]) if not keep else S.inst["counter"]
+        return
+    who, gone = sec["who"], set(mine_)
+    (_, (lo, hi)), up, art, out = _where(S, who), _shift([n[1] for n in mine_], who, _where(S, who)), ((getattr(S, "art", None) or {}).get("lead")) or {}, []
+    S.art = dict(getattr(S, "art", None) or {})
+    theirs = S.art["counter"] = dict(S.art.get("counter") or {}) if keep else {}
+    for t, m, ln, v, *more in sorted(mine_):
+        m += up
+        if not lo <= m <= hi:
+            pcs = _chord_at(S, t)
+            m = min((x for x in range(lo, hi + 1) if x % 12 in pcs), key=lambda x: abs(x - m), default=max(lo, min(hi, m)))
+        art.pop(round(t, 3), None)                                            # (a slide written for the other instrument)
+        if who in GF.WINDS and ln >= .8:
+            theirs[round(t, 3)] = {"vib": {"after": .5 * ln, "depth": .06 if who == "flute" else .14, "rate": 5.1}}
+        out.append((t, m, ln * (.94 if who in GF.WINDS else 1), v) + tuple(more))
+    S.notes["lead"] = [n for n in S.notes["lead"] if n not in gone]
+    S.notes["counter"] = sorted(keep + out)
+    d["oct"]["counter"] = 0
+    if d.get("hook_sound") == "counter":                                      # (it is heard outside the hooks now)
+        d.pop("hook_sound")
+    sec["at"] = [[round(x[1] * S.bar_s, 3), round((x[1] + x[2]) * S.bar_s, 3)] for x in at]
+
+
+# ---- the bass: one way in a beat
+OCTAVES = (((0, "R"), (6, "8"), (8, "R"), (14, "5")), ((0, "R"), (7, "8"), (10, "R"), (11, "8")), ((0, "R"), (3, "8"), (8, "R"), (11, "8")), ((0, "R"), (6, "8"), (7, "8"), (14, "5")), ((0, "R"), (2, "8"), (8, "R"), (14, "8")),
+           ((0, "R"), (6, "8"), (10, "5")), ((0, "R"), (7, "8"), (8, "R"), (14, "5")), ((0, "R"), (4, "R"), (10, "8"), (14, "5")), ((0, "R"), (10, "8"), (14, "5")), ((0, "R"), (3, "R"), (10, "8")))
+
+
+def _bounce(r):
+    a, b = r.sample(OCTAVES, 2)
+    b = a[:2] + tuple(x for x in b if x[0] > a[1][0] + 1)[-2:]                 # bar two starts the same and ends another way
+    bars = []
+    for bar in (a, b):
+        end = [x[0] for x in bar[1:]] + [16]
+        bars.append([(p, round(min(e - p - .4, r.uniform(2.2, 3.4) if k == "R" else r.uniform(1.0, 1.5) if k == "8" else r.uniform(1.4, 2.0)), 2), k, _strength(i, p)) for i, ((p, k), e) in enumerate(zip(bar, end))])
+    return bars
+
+
+def _round(r):
+    long_, out = r.uniform(1.0, 1.2), []
+    a = set(r.sample((4, 6, 10, 12, 14), r.choice((1, 2))))
+    for gone in (a, a if r.random() < .3 else (a - {max(a)}) | {r.choice((10, 12, 14))}):
+        on = [p for p in range(0, 16, 2) if p not in gone]
+        out.append([(p, round(long_ * (1.15 if p == 0 else 1), 2), "R", .88 if p == 0 else .74 if p % 4 == 0 else .64) for p in on])
+    p, ln, _, v = out[1][-1]
+    out[1][-1] = (p, ln, r.choice(("R", "5", "7", "8")), v)
+    return out
+
+
+def _bass48(seed, kicks, recent, roots, bass):
+    """The figure and its way: drawn from the shares, never the last beat's way; a slide needs the synth."""
+    r = random.Random(f"{seed}:gfunk-bass-way")
+    last = [(x or {}).get("way", "figure") for x in list(recent or [])[:6] if x]
+    way = _draw(r, {k: 0 if k == "slide" and bass != "moog_bass" or k == "long" and k in last else w * (0 if last[:1] == [k] else .6 if last[1:2] == [k] else 1) for k, w in WAYS_BASS.items()})
+    if way in ("figure", "slide", "passing"):
+        f = riff(seed, kicks, recent, roots)
+        if way == "slide":
+            f["slide"] = [sorted(r.sample(range(4), r.choice((1, 2)))), -r.choice((2, 3, 4, 5)), round(r.uniform(40, 90))]
+        return dict(f, way=way)
+    if way == "long":
+        ln = round(r.uniform(11.4, 12.4), 2)
+        return {"bars": [[[0, ln, "R", .84]], [[0, ln, "R", .8]]], "more": None, "way": way}
+    lines, best = [set(k) for k in kicks or () if k], None
+    for _ in range(60):
+        bars = (_bounce if way == "octave" else _round)(r)
+        sound = sum(x[1] for b in bars for x in b) / 32
+        if not all(_rest(b) >= 2.4 for b in bars) or not .33 <= sound <= .56:
+            continue
+        on = [16 * b + x[0] for b in (0, 1) for x in bars[b]]
+        s = r.random() * .5 - 2.2 * max([_like({"bars": bars}, q) for q in recent or [] if q] or [0])
+        for K in lines:                                                       # a 16th beside a kick that stands alone stumbles
+            s -= .5 / len(lines) * sum(x not in K and any(y in K and y not in on for y in (x - 1, x + 1)) for x in on)
+        if best is None or s > best[0]:
+            best = (s, bars)
+    if best is None:
+        return dict(riff(seed, kicks, recent, roots), way="figure")
+    return {"bars": [[list(x) for x in b] for b in best[1]], "more": None, "way": way}
+
+
+def _touch48(S, seed):
+    """The bass by hand, after the other players: its slides, the note on the way to the next chord, a quiet dead stroke on a bass guitar, and a fourth bar that isn't the same again."""
+    import composer as C
+    f, T = (S.design or {}).get("bass_riff"), S.bar_s
+    if not f or not f.get("way") or not S.notes.get("bass"):
+        return
+    r, s16, way = random.Random(f"{seed}:gfunk-bass-touch"), T / 16, f["way"]
+    S.art = dict(getattr(S, "art", None) or {})
+    art = S.art["bass"] = {k: {a: b for a, b in v.items() if a != "glide"} for k, v in (S.art.get("bass") or {}).items()}
+    moog, bars, many = S.inst.get("bass") == "moog_bass", {}, {"slides": 0, "passing": 0, "ghosts": 0}
+    for n in sorted(S.notes["bass"]):
+        bars.setdefault(int((n[0] + .03) / T), []).append(n)
+    at = lambda n, b: round((n[0] - b * T) / s16)
+    every = 4 if way == "passing" else 8 if way in ("figure", "octave", "eighths", "slide") and r.random() < .4 else 0
+    side, two = r.choice((-1, -1, 1)), r.random() < .4
+    thin = way in ("figure", "slide", "octave", "eighths") and r.random() < .6   # the fourth bar lets its last note go
+    spots = [x[0] for x in f["bars"][1][1:] if x[0] - 1 not in [y[0] for y in f["bars"][1]] and x[0] > 2]
+    ghost = r.choice(spots) if spots and not moog and way in ("figure", "passing", "octave") and r.random() < .7 else None
+    for name, b0, nb in S.sections:
+        for i in range(nb):
+            b, g = b0 + i, bars.get(b0 + i)
+            if not g:
+                continue
+            g = [n[:3] + (max(.08, min(1.0, n[3] * r.uniform(.89, .99))),) + tuple(n[4:]) for n in g]
+            done = False
+            if every and i % every == every - 1 and b + 1 < S.n_bars and bars.get(b + 1):
+                (d0, sc0), (d1, sc1) = S.chords[b], S.chords[b + 1]
+                here, goal = C.chord_notes(sc0, S.tonic, d0, 7)[1] % 12, C.chord_notes(sc1, S.tonic, d1, 7)[1] % 12
+                low = LOW + (goal - LOW) % 12
+                steps = [m for m in range(max(LOW, low - 5), low + 6) if m != low and (m - S.tonic) % 12 in {q % 12 for q in sc0}]
+                line = sorted([m for m in steps if (m - low) * side > 0] or steps, key=lambda m: abs(m - low))[:2]
+                if here != goal and line:
+                    g = [n for n in g if at(n, b) < 13]
+                    if g and g[-1][0] + g[-1][2] > b * T + 13.6 * s16:
+                        g[-1] = (g[-1][0], g[-1][1], b * T + 13.6 * s16 - g[-1][0]) + tuple(g[-1][3:])
+                    new = [(14, line[1]), (15, line[0])] if two and len(line) > 1 else [(14, line[0])]
+                    g += [(b * T + p * s16, m, (.85 if len(new) > 1 else 1.5) * s16, .6, None) for p, m in new]
+                    many["passing"], done = many["passing"] + 1, True
+            if thin and not done and i % 4 == 3 and len(g) > 3:
+                g = g[:-1]
+            if ghost and i % 2 and any(at(n, b) == ghost for n in g):
+                n = next(n for n in g if at(n, b) == ghost)
+                before = max((q[0] + q[2] for q in g if q[0] < n[0]), default=b * T)
+                if before < n[0] - s16:
+                    g.append((n[0] - s16, n[1], .3 * s16, .24, None))
+                    many["ghosts"] += 1
+            if way == "slide" and moog and i % 4 in f["slide"][0] and at(g[0], b) == 0 and g[0][2] >= 1.1 * s16:
+                art[round(g[0][0], 3)] = {**(art.get(round(g[0][0], 3)) or {}), "glide": (f["slide"][1], f["slide"][2])}
+                many["slides"] += 1
+                last = bars.get(b - 1)
+                if last and last[-1][0] + last[-1][2] > g[0][0] - .07:        # the note before it has let go: one slide, not two
+                    last[-1] = (last[-1][0], last[-1][1], max(.06, g[0][0] - .07 - last[-1][0])) + tuple(last[-1][3:])
+            bars[b] = sorted(g)
+    S.notes["bass"] = sorted(n for g in bars.values() for n in g)
+    S.design["bass_riff"] = dict(f, did=many)
+
+
+# ---- the beds
+def _lie(S, part, lo=52, hi=70, loud=.36, only=("",)):
+    """A quiet chord that lies under the band: three notes, struck again when the chord changes, or after two bars."""
+    import composer as C
+    out, prev, T = [], None, S.bar_s
+    for name, b0, nb in S.sections:
+        i = 0 if name.startswith(tuple(only)) else nb
+        while i < nb:
+            deg, sc = S.chords[b0 + i]
+            n = 2 if i % 2 == 0 and i + 1 < nb and S.chords[b0 + i + 1] == S.chords[b0 + i] else 1
+            pcs, root = C.chord_notes(sc, S.tonic, deg, 7)
+            prev = C.voice([p for p in pcs if p != root] or pcs, prev, lo, hi)
+            out += [((b0 + i) * T, m, n * T - .04, loud) for m in prev]
+            i += n
+    S.notes[part] = sorted(out)
+
+
+def _pad_early(d):
+    """The pad is needed in the verses: then it isn't the sound that waits for the hook."""
+    d["hook_grows"] = [x for x in d.get("hook_grows") or [] if not x.startswith("the pad waits")]
+    if d.get("hook_sound") == "pad":
+        d.pop("hook_sound")
+
+
+def _beds48(S, seed, named):
+    """The new beds as they are played, written after everybody else: strokes over a pad, or chords that lie for two bars."""
+    d, T = S.design, S.bar_s
+    if _stabs(S) and isinstance(d.get("figure"), dict):
+        r, f, out = random.Random(f"{seed}:gfunk-strokes"), d["figure"], []
+        for name, b0, nb in S.sections:
+            kind = name.rstrip("0123456789")
+            for i in range(nb):
+                v = _voicing(S, b0 + i, GF.STABS)
+                for p, ln, k, st in f["turn"] if i % 8 == 7 else f["bars"][i % 2]:
+                    t = (b0 + i) * T + p * T / 16 + (r.gauss(.002, .003) if p else 0)
+                    out += [(max(0.0, t), m, ln * T / 16, st * {"hook": .54, "verse": .5}.get(kind, .42) * r.uniform(.94, 1.05)) for m in (v if k in (1, 3) else v[1:])]
+        S.notes["chords"] = sorted(out)
+        if S.inst.get("pad") not in named:
+            _lie(S, "pad")
+            _pad_early(d)
+    elif S.inst.get("chords") in GF.SOFT_BEDS and S.inst["chords"] not in named:
+        by = {}
+        for n in sorted(S.notes.get("chords") or []):
+            by.setdefault(int((n[0] + .04) / T), []).append(n)
+        for name, b0, nb in S.sections:
+            for b in range(b0, b0 + nb - 1, 2):
+                a, z = by.get(b), by.get(b + 1)
+                if a and z and sorted(n[1] for n in a) == sorted(n[1] for n in z) and len({n[1] for n in a}) == len(a):   # the same chord again: it goes on lying
+                    till = max(n[0] + n[2] for n in z)
+                    by[b], by[b + 1] = [(n[0], n[1], till - n[0]) + tuple(n[3:]) for n in a], []
+        S.notes["chords"] = sorted(n for g in by.values() for n in g)
+
+
+def _band48(S, seed, bass, recent, named):
+    """Before the players: a beat without a figure, the clavinet's strokes, an electric piano that lets go. -> is the figure's part taken care of?"""
+    d, T, x = S.design, S.bar_s, S.inst.get("chords")
+    if d.get("second") and not d.get("voices"):                               # two leads are enough: no third line in the hook
+        S.notes["counter"] = []
+    if d.get("stabs") and x in KEYS and x not in named:
+        out, at = [], d["stabs"]
+        for n in S.notes.get("chords") or []:
+            b = int((n[0] + .04) / T)
+            if n[2] < .8 * T or n[0] > b * T + T / 16:
+                out.append(n)
+                continue
+            for i, p in enumerate(at):
+                end = (at + [16])[i + 1] - p
+                out.append((n[0] + p * T / 16, n[1], min(end - .6, 3.2 if i == 0 else 2.2) * T / 16, n[3] * (1 if i == 0 else .8)) + tuple(n[4:]))
+        S.notes["chords"] = sorted(out)
+    if S.inst.get("arp") in named:
+        return False
+    if _stabs(S):
+        d["figure"], S.notes["arp"] = figure(seed, GF.STABS, bass, recent), []
+        return True
+    r = random.Random(f"{seed}:gfunk-no-figure")
+    if d.get("voices") and x in KEYS and d.get("lead_role") != "guest" and "none" not in list(recent or [])[:3] and r.random() < NO_FIGURE:
+        d["figure"], S.notes["arp"] = "none", []                              # the answers in the hook carry it (voices)
+        return True
+    return False
+
+
+# ---- chords, form
+def colour(S, seed, ext):
+    """How far this beat's chords are built up: to the 7th, the 9th or the 11th. His own choice in the Mixer stays."""
+    if ((S.prefs or {}).get("feel") or {}).get("chords"):
+        return ext
+    last = [x.get("colour") for x in _late((S.replay or {}).get("recent"))[:1]]
+    c = S.design["colour"] = _draw(random.Random(f"{seed}:gfunk-colour"), {k: w * (.6 if k in last else 1) for k, w in COLOURS.items()})
+    return {9: 90}.get(c, c)
+
+
+def stay(S, seed):
+    """One beat in five keeps its verses on the home chord, and the loop starts to turn in the hook."""
+    loop = (S.design.get("loop") or "").split()
+    if len(set(loop)) < 2 or not any(k.startswith("hook") for k, _, _ in S.sections) or any(x.get("stay") for x in _late((S.replay or {}).get("recent"))[:2]) or random.Random(f"{seed}:gfunk-stay").random() > STAYS * 1.5:
+        return
+    import composer as C
+    S.design["stay"] = True
+    for k, b, n in S.sections:
+        if k.startswith("verse"):
+            S.chords[b:b + n] = [(0, C.SCALES[S.scale_name])] * n
+
+
+def opens8(S, secs, fb, duration, seed):
+    """Eight bars to open, where the song has the time. secs: [(name, bars)]"""
+    hook = next((i for i, (k, _) in enumerate(secs) if k.startswith("hook")), None)
+    if getattr(S, "rules", None) or hook is None or secs[0][0] != "intro" or not 4 <= secs[0][1] < 8 or 8 * fb > GF.INTRO48[1] or random.Random(f"{seed}:gfunk-opens").random() > OPENS8:
+        return secs
+    new = [("intro", 8)] + list(secs[1:])
+    return new if sum(n for _, n in new[:hook]) * fb <= 66 and sum(n for _, n in new) * fb <= 1.1 * duration else secs
+
+
+def marks(S, X):
+    """The team's ranges for this beat's way of playing the bass (team_room.judge)."""
+    way = ((S.design or {}).get("bass_riff") or {}).get("way") if GF.wider(S) and GF.counts(S) else None
+    return dict(X, bass={"eighths": (5, 7.5), "long": (.9, 2.5)}[way]) if way in ("eighths", "long") else X
+
+
+def _levels(S, mel, sr, his):
+    """Both jobs of the counter part as they sound: the second lead as loud as the first, the soft voices behind it."""
+    import numpy as np
+    from scipy.signal import butter, sosfilt
+    x, lead_ = mel.get("counter"), mel.get("lead")
+    ns, sec = S.notes.get("counter"), S.design.get("second") or {}
+    if x is None or lead_ is None or not ns or not S.notes.get("lead"):
+        return
+    solo = [n for n in ns if any(a - .06 <= n[0] < b for a, b in sec.get("at") or ())]
+    back = [n for n in ns if n not in solo] if (S.design.get("voices") or {}).get("on") else []
+
+    def level(z, notes):
+        on = np.zeros(len(z), bool)
+        for q in notes:
+            on[int(q[0] * sr):int((q[0] + q[2]) * sr)] = True
+        return float(np.sqrt(np.mean(np.square(z[on])))) if on.any() else 0.0
+    ref, out = level(lead_, S.notes["lead"]) / max(1e-6, his.get("lead", 1.0)), np.zeros_like(x)
+    for notes, db, slow in ((solo, SECOND_DB, .004), (back, VOICES_DB, .07)):
+        if not notes:
+            continue
+        y = sosfilt(butter(2, 3000, "lp", fs=sr, output="sos"), x, axis=0).astype(np.float32) if notes is back else x
+        env, n = np.zeros(len(x), np.float32), int(slow * sr)
+        for t, d in {(round(q[0], 3), round(q[2], 3)) for q in notes}:
+            a = max(0, int(t * sr) - 200)
+            z = min([len(x), int((t + d + .6) * sr)])
+            env[a:z] = np.maximum(env[a:z], np.minimum(1.0, np.arange(z - a, dtype=np.float32) / n))
+        y = y * (env[:, None] if y.ndim > 1 else env)
+        mine_ = level(y, notes) / max(1e-6, his.get("counter", 1.0))
+        out += y * (min(6.0, ref * 10 ** (db / 20) / mine_) if mine_ > 1e-7 and ref > 1e-7 else 1.0)
+    mel["counter"] = out
+
+
+def _tidy48(S):
+    """The last look: a foot that plays more than this music has loses its weakest places, all through the beat; a verse bar with one part alone gets a quiet pad."""
+    T, bars, feel = S.bar_s, [b0 + i for k, b0, nb in S.sections if k.startswith(("hook", "verse")) for i in range(nb)], getattr(S, "feel", None) or {}
+    spot = lambda t: (int((t + .03) / T), round(((t + .03) % T - .03) / T * 16) % 16)
+    for _ in range(4):
+        if feel.get("drums") == "wild" or not bars:
+            break
+        ks = [(spot(t), v) for t, p, v in S.drums if p == "kick" and spot(t)[0] in set(bars)]
+        play = len({b for (b, _), _ in ks})
+        if not ks or len({x for x, _ in ks}) / play <= GF.KICKS_BAR[1] - .1:
+            break
+        by = {}
+        for (_, q), v in ks:
+            by.setdefault(q, []).append(v)
+        can = [q for q in by if q not in (0, 8)]
+        if not can:
+            break
+        weak = min(can, key=lambda q: (sum(by[q]) / len(by[q]) - .1 * (q % 2 == 0), len(by[q])))
+        S.drums = [d for d in S.drums if not (d[1] == "kick" and spot(d[0])[1] == weak)]
+    if S.inst.get("pad") and not _his48(S, "pad")[0] and feel.get("density", "normal") == "normal":
+        on = lambda p, b: any(n[0] < (b + 1) * T - .05 and n[0] + n[2] > b * T + .05 for n in S.notes.get(p) or [])
+        bare = [b0 + i for k, b0, nb in S.sections if k.startswith("verse") for i in range(nb) if sum(on(p, b0 + i) for p in MEL) < 2 and not on("pad", b0 + i)]
+        if bare:
+            had = list(S.notes.get("pad") or [])
+            _lie(S, "pad", only=("verse",))
+            cut, new = [b for b in bare], []
+            for n in S.notes["pad"]:
+                a, z = int((n[0] + .03) / T), int((n[0] + n[2] - .05) / T)
+                here = [b for b in range(a, z + 1) if b in cut]
+                if here:
+                    new.append((here[0] * T, n[1], (here[-1] + 1 - here[0]) * T - .04, n[3]))
+            S.notes["pad"] = sorted(had + new)
+            _pad_early(S.design)
+
+
+def _say48(S):
+    """What is new in this beat, for the report."""
+    d, b = S.design or {}, []
+    n = lambda x: {"gfunk_whistle": "whistle", "talkbox": "talk box", "square_lead": "hollow synth", "synth_lead": "low synth", "epiano": "electric piano", "alto_sax": "sax"}.get(x, str(x).replace("_", " "))
+    if (d.get("bass_riff") or {}).get("way"):
+        b.append("the bass plays " + BASS_SAYS[d["bass_riff"]["way"]])
+    if d.get("second"):
+        where = {"bridge": "the bridge", "answer": "the answers in the verses", "closes": "the goodbye", "opens": "the opening"}
+        b.append(f"two leads take turns: the {n(S.inst.get('lead'))} has the hook, the {n(d['second']['who'])} has " + " and ".join(where[j] for j in d["second"]["jobs"]))
+    if d.get("figure") == "none":
+        b.append("no funk figure in this one: the answers in the hook have the room")
+    elif _stabs(S):
+        b.append("the clavinet's short strokes are the figure, a quiet pad lies under them")
+    if d.get("stay"):
+        b.append("the verses stay on the home chord, the hook turns the loop")
+    if d.get("colour") in (9, 11):
+        b.append(f"the chords go up to the {d['colour']}th")
+    return b

@@ -11,6 +11,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import composer as C  # noqa: E402
+import rnbpop as RP  # noqa: E402
 import genre_instruments as gi  # noqa: E402
 import instruments as I  # noqa: E402
 import my_sounds as M  # noqa: E402
@@ -129,7 +130,7 @@ class NewInstruments(unittest.TestCase):
     def test_out_of_genre_never_picked_by_itself(self):
         avail = set(I.SPECS) | set(I.SYNTHS)
         for g in C.GENRES:
-            own = set(C.genre_own(g))
+            own = set(C.genre_own(g)) | (set(RP.CORE) if g == "pop" else set())   # (its kinds bring their own)
             for seed in range(6):
                 S = C.compose(g, seed=seed, duration=60, available=avail)
                 for role, inst in S.inst.items():

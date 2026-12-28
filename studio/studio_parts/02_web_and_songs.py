@@ -7,29 +7,29 @@ _AMBIGUOUS_GENRE_WORDS = {"pop", "house", "metal", "acoustic", "indie", "ambient
                           "disco", "gospel", "blues", "trance", "grunge"}
 
 
-def _removed_genre_asked(msg: str) -> str:
-    """A request NAMING a genre that was removed from the studio (and no studio genre besides it) -> a clear answer.
+def _not_made_here(msg: str) -> str:
+    """A request NAMING a genre the Beat Lab doesn't make (and none it does make besides it) -> a clear answer.
     Only genre NAMES count ('techno', 'russian rap') - instrument words like oud or darbuka never block a request."""
     t = re.sub(r"https?://\S+", " ", str(msg or ""))   # links are judged by their song, not their address
     for a_, b_ in _SPELLING:   # 'dnb' -> 'drum and bass', 'synth wave' -> 'synthwave'
         t = re.sub(a_, b_, t, flags=re.I)
-    t = re.sub(r"(?i)\bg[\s\-]*funk\b", " g-funk-genre ", t)   # g-funk is a studio genre: its 'funk' is not the removed one
-    for name, _pat in sorted(getattr(_gs, "REMOVED_GENRES", []), key=lambda x: -len(x[0])):
+    t = re.sub(r"(?i)\bg[\s\-]*funk\b", " g-funk-genre ", t)   # g-funk is a studio genre: its 'funk' is not the other one
+    for name in sorted(_gs.NOT_MADE, key=len, reverse=True):
         nm_ = r"[\s\-]*".join(map(re.escape, name.replace("-", " ").split()))
         rx = r"(?i)(?<![\w-])" + nm_ + r"(?![\w-])"   # 'g-funk' is a studio genre - it never counts as 'funk'
         if name in _AMBIGUOUS_GENRE_WORDS:   # everyday words ('make the hook pop'): only as a genre ('a pop beat', 'to house')
             rx = (r"(?i)\b(?:a|an|to|into|some|the|like)\s+" + nm_ + r"\b|\b" + nm_
                   + r"\s+(?:beat|beats|remix|version|song|style|track|type|vibe|vibes)\b")
         if re.search(rx, t) and not _genres_in_text(re.sub(rx, " ", t)):
-            active = sorted({g["name"] for g in _gs.GENRES})
-            return (f"'{name}' was removed from your studio (it now focuses on the genres you rap on). "
-                    f"Available genres: {', '.join(active)}. Ask again with one of these.")
+            active = sorted({g["name"] for g in _gs.GENRES} | {"house"})     # (house: a style inside, a genre on the page)
+            return (f"The Beat Lab doesn't make '{name}'. Its genres: {', '.join(active)} - and their styles, "
+                    "like Detroit, UK drill or deep house. Ask again with one of these.")
     return ""
 
 
 def _removed_instrument_asked(msg: str) -> str:
     """A request naming an instrument that none of the studio's genres use (genre_instruments.py - e.g. oud, qanun,
-    sitar, from genres that were removed) -> a clear answer instead of a beat built around it."""
+    sitar) -> a clear answer instead of a beat built around it."""
     try:
         import genre_instruments as gi_
     except Exception:
@@ -48,8 +48,7 @@ def _removed_instrument_asked(msg: str) -> str:
         return ""
     g_ = next((g for g in gi_.GENRE_INSTRUMENTS if re.search(r"(?<![\w-])" + re.escape(g) + r"(?![\w-])", t)), "")
     offer = gi_.GENRE_INSTRUMENTS[g_] if g_ else gi_.all_instruments()
-    return (f"{', '.join(repr(h) for h in hits)} {'is' if len(hits) == 1 else 'are'} not in your studio's instruments "
-            f"(the studio plays only its composer's real instruments). Instruments you can use{' for ' + g_ if g_ else ''}: "
+    return (f"The Beat Lab doesn't play {', '.join(repr(h) for h in hits)}. Instruments you can use{' for ' + g_ if g_ else ''}: "
             f"{', '.join(offer)}. Ask again with these.")
 
 
@@ -62,6 +61,14 @@ def _genres_in_text(text: str) -> list:
             out.append(g["name"])
             fams.add(g["family"])
     return out
+
+_CLUB_SAID = {}                                   # "title|url" -> the kind of house the song databases call it (house is a style here, no genre word of the library)
+
+
+def _club_in(text: str) -> str:
+    """'deep house', 'afro house', 'tech house' or 'house' when a tag or a title says so."""
+    m = re.search(r"(?i)\b(?:(afro|deep|tech)[ -]?)?house\b(?! of\b)", str(text or ""))
+    return ((m[1].lower() + " ") if m[1] else "") + "house" if m else ""
 
 # MusicBrainz asks every app for a real name/version + contact, or it rate-limits it (18 Dec: every lookup got HTTP 503).
 # The contact comes from studio_config.json ("contact": the project's GitHub page or an e-mail) once there is one.
@@ -129,8 +136,9 @@ def _web_genres(title: str, url: str = "") -> tuple:
     except Exception:
         cache = {}
     if key in cache:
+        _CLUB_SAID[key] = cache[key][2] if len(cache[key]) > 2 else ""
         return cache[key][0], cache[key][1]
-    artist, track, yt_text = "", "", ""
+    artist, track, yt_text, club = "", "", "", []
     info = _yt_info(url) if str(url).startswith(("http://", "https://")) else {}   # ONE cached metadata call, shared
     if info:
         artist = str(info.get("artist") or "").split(",")[0].strip()
@@ -183,6 +191,7 @@ def _web_genres(title: str, url: str = "") -> tuple:
                     a = _web_json(f"https://musicbrainz.org/ws/2/artist/{aid}?inc=genres&fmt=json")
                     tags = sorted(a.get("genres") or [], key=lambda t: -int(t.get("count", 0)))
             for t in tags[:8]:
+                club.append(_club_in(t.get("name", "")))
                 for g in _genres_in_text(t.get("name", "")):
                     if g not in found:
                         found.append(g)
@@ -211,6 +220,7 @@ def _web_genres(title: str, url: str = "") -> tuple:
             a_l, t_l = artist.lower(), track.lower()
             for r in res.get("results") or []:
                 if a_l.split()[0] in str(r.get("artistName", "")).lower() and t_l.split()[0] in str(r.get("trackName", "")).lower():
+                    club.append(_club_in(r.get("primaryGenreName", "")))
                     for g in _genres_in_text(str(r.get("primaryGenreName", ""))):
                         if g not in found:
                             found.append(g)
@@ -228,6 +238,7 @@ def _web_genres(title: str, url: str = "") -> tuple:
             if alb:
                 a = _web_json(f"https://api.deezer.com/album/{alb}")
                 for gg in (a.get("genres") or {}).get("data") or []:
+                    club.append(_club_in(gg.get("name", "")))
                     for g in _genres_in_text(str(gg.get("name", ""))):
                         if g not in found:
                             found.append(g)
@@ -241,9 +252,11 @@ def _web_genres(title: str, url: str = "") -> tuple:
         found += yt
         how.append("YouTube tags")
     out = (found[:4], " + ".join(how))
-    if found:   # never cache a failed/empty lookup (the internet may just have been down)
+    said = sorted([c for c in club if c], key=lambda c: c == "house")          # (the exact kind first)
+    _CLUB_SAID[key] = said[0] if said else ""
+    if found or said:   # never cache a failed/empty lookup (the internet may just have been down)
         try:
-            cache[key] = list(out)
+            cache[key] = [*out, _CLUB_SAID[key]]
             os.makedirs(REF_CACHE_DIR, exist_ok=True)
             with open(cache_f + ".tmp", "w", encoding="utf-8") as fh:
                 _json.dump(dict(list(cache.items())[-200:]), fh)
@@ -253,11 +266,13 @@ def _web_genres(title: str, url: str = "") -> tuple:
     return out
 
 
-def _detect_genre(title: str, audio_path: str, url: str = "") -> tuple:
+def _detect_genre(title: str, audio_path: str, url: str = "", backing: bool = False, club: bool = False, drums: str = "") -> tuple:
     """Identify a song's genre. Genre words in the YouTube title count only when the AI listening agrees
     (song names like 'Soul Survivor' or 'Dance Monkey' are not genres), or when it is clearly a beat title
     ('... Drill Type Beat', '... Instrumental'). Otherwise the AI critic listens to the vocal-free instrumental.
     The internet (MusicBrainz genres, YouTube tags) is asked first; the listening model confirms or breaks ties.
+    backing: the sound is the song's whole instrumental - then real records of every genre are the ear, not genre words. club: 'house' and its kinds may
+    be the answer (a beat can be house, a remix can't); drums: the song's drums alone, for its kick.
     Returns (genre name, how) or ("", "")."""
     named = _genres_in_text(title)
     try:
@@ -265,14 +280,24 @@ def _detect_genre(title: str, audio_path: str, url: str = "") -> tuple:
     except Exception:
         web, web_src = [], ""
     beat_title = bool(re.search(r"(?i)type\s*beat|\bbeat\b|instrumental|prod\.?\s*by", str(title or "")))
-    heard = []
+    heard, like = [], []
     if _cr is not None and audio_path and os.path.exists(audio_path):
         try:
             emb = _cr.embed_audio(audio_path, FFMPEG)
             if emb is not None:
                 heard = list(_cr.genre_scores(emb).items())
+                if backing:
+                    import judged_as as JA_
+                    like = JA_.closest(emb, () if club else ("house",))
         except Exception as e:
             _warn(f"genre detection skipped ({str(e)[-80:]})")
+    if club:
+        said = _CLUB_SAID.get(f"{title}|{url}".strip("|"), "")
+        near_house = "house" in [g for g, _ in like[:3]]
+        if _club_in(title) and (near_house or not like):
+            return _club_in(title), "title + AI listening agree"
+        if said and (not web or (like and like[0][0] == "house")):
+            return said, "internet (song databases)" + (" + AI listening agree" if near_house else "")
     if web:
         ranks = {k: i for i, (k, _) in enumerate(heard)}
         strong = any(s_ in web_src for s_ in ("MusicBrainz", "Apple Music", "Deezer"))   # people / labels name these, not a guess
@@ -305,6 +330,16 @@ def _detect_genre(title: str, audio_path: str, url: str = "") -> tuple:
             return " ".join(fam_agreed[:2]), f"from the title (AI hears the same family: {heard[0][0]})"
     if named and beat_title:
         return " ".join(named[:2]), "from the beat title"
+    if club and drums and like and like[0][1] >= LIKE_ENOUGH:
+        try:
+            import trackcheck as TC_
+            if TC_.steady_kick(drums, FFMPEG) >= TC_.STEADY:                  # a kick on every beat at 114-134: dance music, whatever the chords sound like
+                best = max((x for x in like if x[0] in ("house", "pop", "phonk")), key=lambda x: x[1])[0]
+                return ("dance pop" if best == "pop" else best), f"AI listened: a steady kick on every beat, closest to real {best} records"
+        except Exception as e:
+            _warn(f"steady kick check skipped ({str(e)[-60:]})")
+    if like and like[0][1] >= LIKE_ENOUGH:
+        return like[0][0], f"AI listened: closest to real {like[0][0]} records ({like[0][1]:.2f}), then {like[1][0]} ({like[1][1]:.2f})"
     if heard and re.search(r"(?i)\b(ft\.?|feat\.?|featuring)\s|official\s+(audio|video|music\s+video)|\blyrics?\b", str(title or "")):
         # 22 Dec fail-safe (MooNxShaDoOW: "lofi again" - 'Prznt - Rollie Ft. Watrcup', no catalogue knew it): a released song
         # with a featured artist / an official audio is a VOCAL song - the ear's 'lo-fi' (an instrumental style) is wrong
@@ -331,6 +366,9 @@ def _detect_genre(title: str, audio_path: str, url: str = "") -> tuple:
                                   + f"); closest library genre in that family: {best}")
         return g1, f"AI listened: {g1} {p1 * 100:.0f}%, next {g2} {p2 * 100:.0f}%"
     return "", ""
+
+LIKE_ENOUGH = 0.62                                # under this a song sounds like none of the genres' records (rock, a waltz): the wider list of genre words decides
+
 
 def _gs_fam(name: str) -> str:
     return next((g["family"] for g in _gs.GENRES if g["name"] == name), "")
@@ -377,7 +415,8 @@ _GENRE_PRETTY = {"r&b": "R&B", "rnb": "R&B", "lo-fi": "Lo-Fi", "lofi": "Lo-Fi", 
 
 def _beat_tags(genre: str, short_key: str, bpm, comment: str) -> list:
     """Proper MP3 tags for a finished beat: a readable title, the producer as artist, album, genre, BPM and key - so it
-    shows up nicely in Explorer, phones and players. The artist name is a setting: "artist" in studio_config.json."""
+    shows up nicely in Explorer, phones and players. The artist is whoever made the beat (Settings -> You); the studio is
+    named in "encoded by"."""
     g = str(genre or "beat").strip()
     gp = _GENRE_PRETTY.get(g.lower()) or " ".join(w[:1].upper() + w[1:] for w in g.split())
     k = str(short_key or "").strip()
@@ -386,13 +425,10 @@ def _beat_tags(genre: str, short_key: str, bpm, comment: str) -> list:
         b = int(round(float(bpm)))
     except Exception:
         b = 0
-    artist = str(_sp.CFG.get("artist") or "MooNxShaDoOW").strip()
-    # "Contributing artists" (the artist field) always credits MooNxShaDoOW, the studio's creator - with the user's own name
-    # first when it's someone else; "Album artist" is the user
-    contrib = "MooNxShaDoOW" if artist.lower() in ("shadoow", "moonxshadoow") else f"{artist}; MooNxShaDoOW"   # the creator's credit, once
+    artist = str(_sp.CFG.get("artist") or "").strip() or "Producer"
     title = " · ".join(x for x in (gp, kf, f"{b} BPM" if b else "") if x)
-    out = ["-metadata", f"title={title}", "-metadata", f"artist={contrib}", "-metadata", f"album_artist={artist}",
-           "-metadata", f"album={_sp.CFG.get('album') or 'MooNxShaDoOW' + chr(39) + 's Studio Beats'}", "-metadata", f"genre={gp}",
+    out = ["-metadata", f"title={title}", "-metadata", f"artist={artist}", "-metadata", f"album_artist={artist}",
+           "-metadata", f"album={_sp.CFG.get('album') or artist + chr(39) + 's Beats'}", "-metadata", f"genre={gp}",
            "-metadata", f"date={time.strftime('%Y')}", "-metadata", "encoded_by=MooNxShaDoOW's Beat Lab",
            "-metadata", f"comment={comment}", "-id3v2_version", "3"]   # ID3 v2.3: what Windows Explorer reads best
     if b:
@@ -400,6 +436,21 @@ def _beat_tags(genre: str, short_key: str, bpm, comment: str) -> list:
     if k:
         out += ["-metadata", f"TKEY={k}"]
     return out
+
+def _name_remix(path: str, song: str, style: str, short_key: str, bpm) -> None:
+    """The finished remix gets its tags too: "<song> (Boom Bap Remix)". Only the tags are written, the sound is copied."""
+    args = _beat_tags(style or "remix", short_key, bpm, "a remix: the song's own vocal on new music")
+    look = next(a for a in args if a.startswith("genre="))[6:]
+    args[1] = f"title={song} ({look if look.lower().endswith('remix') else look + ' Remix'})"
+    named = path + ".named.mp3"
+    try:
+        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", path, "-map", "0:a", "-c", "copy", *args, named], check=True, capture_output=True)
+        os.replace(named, path)
+    except Exception as e:   # a remix without a title is still a remix
+        _warn(f"the remix has no title tag ({str(e)[-60:]})")
+        if os.path.exists(named):
+            os.remove(named)
+
 
 def _genre_file_part(name: str) -> str:
     """'boom bap' -> 'BoomBap', 'trap slavic folk' -> 'TrapSlavicFolk' (for file names)."""
@@ -417,41 +468,6 @@ def _format_analysis(title: str, src: str, a: dict) -> str:
 
 HOOK_RISE_MIN, HOOK_OFF_SEC = 0.12, 3.0   # the critic's own 'HOOK MARKER OFF' test (critic.py)
 
-
-def _place_hooks_on_sections(wav: str, h1: int, h2: int, dur: float, h1_max=62.0) -> tuple:
-    """ARRANGER: check each planned hook against where the take's music REALLY starts a new section (the critic's own
-    test). If a clear section start sits more than 3 s away, the marker moves there - MooNxShaDoOW's rules still hold
-    (Hook 1 from 0:30 to ~1:00, Hook 2 at least 40 s later, room for an 8-bar hook). The beat is then mastered
-    around the moved markers (lift, riser, impact), so no remake is needed for a misplaced marker."""
-    out, notes = [int(h1), int(h2)], []
-    for i in (0, 1):
-        s_, rise = _tc.section_rise(wav, float(out[i]), ffmpeg=FFMPEG)
-        if rise <= HOOK_RISE_MIN or abs(s_ - out[i]) <= HOOK_OFF_SEC:
-            continue
-        new = int(round(s_))
-        lo = 30 if i == 0 else out[0] + 40
-        hi = (h1_max or dur - 40) if i == 0 else dur - 35
-        if i == 0 and new + 40 > out[1]:
-            hi = min(hi, out[1] - 40)
-        if lo <= new <= hi:
-            notes.append(f"Arranger (did): Hook {i + 1} moved {_mmss(out[i])} -> {_mmss(new)} - the music's new section "
-                         f"really starts there (rise {rise:.2f})")
-            out[i] = new
-        else:
-            notes.append(f"Arranger (checked): Hook {i + 1}'s section starts at {_mmss(s_)} - outside the hook rules, "
-                         f"kept the marker at {_mmss(out[i])}")
-    _STAGE["arranger"] = notes or [f"Arranger (checked): both hook markers sit on real section starts "
-                                   f"({_mmss(out[0])}, {_mmss(out[1])})"]
-    return out[0], out[1]
-
-
-def _detect_hooks(audio_path: str, bpm: float = 0.0) -> tuple[int, int]:
-    """Hook = the START of a high-energy section (chorus / drop), snapped to a bar line, so a singer knows
-    exactly where to come in. Hook 1 >= 30 s; Hook 2 >= Hook 1 + 40 s; both leave room for an 8-bar hook."""
-    try:
-        return _tc.find_section_starts(audio_path, bpm or 0.0, ffmpeg=FFMPEG)
-    except Exception:
-        return 32, 80
 
 def _trim_leading_intro(audio_path: str) -> str:
     try:
@@ -601,7 +617,7 @@ def _clean_audio_upload(artist: str, track: str, sec):
     """The same song as a plain audio upload ('Artist - Topic' album audio first) whose length matches the catalogues
     (sec=None: no catalogue length known -> any normal song length, the artist's own upload only)."""
     try:
-        out = subprocess.run([YTDLP, "--flat-playlist", "-J",
+        out = subprocess.run([*YTDLP_CMD, "--flat-playlist", "-J",
                               *(["--js-runtimes", f"node:{NODE_EXE}"] if os.path.exists(NODE_EXE) else []),
                               f"ytsearch10:{artist} {track} audio"], capture_output=True, text=True, encoding="utf-8",
                              errors="ignore", timeout=60).stdout
@@ -745,6 +761,13 @@ def _download_yt_audio(query_or_url: str, trim_intro: bool = True, song_check: b
     safe_q = _safe_slug(q, "ytref")
     cached_mp3 = os.path.join(REF_CACHE_DIR, f"{safe_q}.mp3")
     title_file = os.path.join(REF_CACHE_DIR, f"{safe_q}.title.txt")
+    own_ = _song_file.find(q, LOG_DIR)                                        # a song file from this PC: its copy is the download
+    if own_:
+        if not os.path.exists(cached_mp3):
+            shutil.copyfile(own_["path"], cached_mp3 + ".part")
+            os.replace(cached_mp3 + ".part", cached_mp3)
+        with open(title_file, "w", encoding="utf-8") as tf:
+            tf.write(own_["title"])
     if not os.path.exists(cached_mp3):
         out_tmpl = os.path.join(REF_CACHE_DIR, f"{safe_q}.%(ext)s")
         batch_file = os.path.join(REF_CACHE_DIR, f"{safe_q}_query.txt")
@@ -765,7 +788,7 @@ def _download_yt_audio(query_or_url: str, trim_intro: bool = True, song_check: b
         def _run(line):
             with open(batch_file, "w", encoding="utf-8") as bf:
                 bf.write(line)
-            r_ = subprocess.run([YTDLP, "--batch-file", batch_file, "-f", "ba/b", "-x", "--audio-format", "mp3",
+            r_ = subprocess.run([*YTDLP_CMD, "--batch-file", batch_file, "-f", "ba/b", "-x", "--audio-format", "mp3",
                                  "--ffmpeg-location", FFMPEG_DIR, "--no-playlist",
                                  *(["--js-runtimes", f"node:{NODE_EXE}"] if os.path.exists(NODE_EXE) else []),
                                  "--remote-components", "ejs:github",

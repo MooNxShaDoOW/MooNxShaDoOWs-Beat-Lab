@@ -20,6 +20,9 @@ except Exception:  # pragma: no cover
     S = None
 
 
+WHEEL = {}   # track name -> its pitch bends and controllers, from the last file read
+
+
 def read_midi(path):
     """-> (ppq, [track: (name, tempo bpm, markers, [(start tick, end tick, channel, note)])]) - a small strict reader."""
     b = open(path, "rb").read()
@@ -29,7 +32,7 @@ def read_midi(path):
     for _ in range(ntr):
         assert b[i:i + 4] == b"MTrk"
         end = i + 8 + struct.unpack(">I", b[i + 4:i + 8])[0]
-        j, t, on, notes, name, bpm, marks = i + 8, 0, {}, [], "", None, []
+        j, t, on, notes, name, bpm, marks, wheel = i + 8, 0, {}, [], "", None, [], []
 
         def vlq(j):
             v = 0
@@ -55,12 +58,17 @@ def read_midi(path):
                 continue
             st, m, v = b[j], b[j + 1], b[j + 2]
             j += 3
+            assert m < 128 and v < 128
+            if st & 0xF0 in (0xE0, 0xB0):
+                wheel.append((t, st, m, v))
+                continue
             if st & 0xF0 == 0x90:
                 assert (st, m) not in on, "the same key struck while it is still down"
                 on[(st, m)] = t
             else:
                 notes.append((on.pop((st | 0x10, m)), t, st & 15, m))
         assert not on, "a note never ends"
+        WHEEL[name] = wheel
         out.append((name, bpm, marks, notes))
         i = end
     assert i == len(b)
@@ -88,6 +96,90 @@ class Midi(unittest.TestCase):
             first = min(n[0] for n in Sg.notes["chords"])
             self.assertAlmostEqual(min(c[0] for c in chords) / ppq * 60 / Sg.bpm, first, delta=0.002)
             self.assertTrue(all(c == 9 for _a, _b, c, _m in next(x for x in tr if x[0] == "Drums")[3]))
+
+    def bends(self, S_, start):
+        """The file's own pitch curve of a track: [(seconds, semitones)]."""
+        d = tempfile.mkdtemp()
+        ppq, tr = read_midi(os.path.join(d, X.write_midi(S_, d, X.info(S_, "x", C), C)[0]))
+        name = next(x[0] for x in tr if x[0].startswith(start))
+        w = WHEEL[name]
+        self.assertEqual([x[2:] for x in w[:6]], [(101, 0), (100, 0), (6, X.BEND), (38, 0), (101, 127), (100, 127)])
+        return [(t / ppq * 60 / S_.bpm, (lo + hi * 128 - 8192) / 8192 * X.BEND) for t, st, lo, hi in w if st & 0xF0 == 0xE0]
+
+    def test_808_slides(self):
+        Sg = beat("trap", 140, 5)
+        b = 60 / 140
+        Sg.inst["bass"], Sg.art = "808", {}
+        Sg.notes["bass"] = [(0.0, 36, 2 * b, .9, 48), (2 * b, 48, b, .9, None), (4 * b, 36, 2 * b, .9, 31), (8 * b, 36, b, .9, 36)]
+        w = self.bends(Sg, "Bass")
+        at = lambda t: next((y for x, y in reversed(w) if x <= t + 0.002), 0.0)
+        self.assertEqual(at(0.1), 0.0)
+        self.assertAlmostEqual(at(2 * b - 0.003), 12, delta=0.05)               # it arrives an octave up ...
+        self.assertEqual(at(2 * b), 0.0)                                      # ... and the next note starts straight
+        self.assertAlmostEqual(at(6 * b), -5, delta=0.1)
+        self.assertTrue(0 < at(2 * b - 0.09) < 12)
+        self.assertEqual(at(8 * b + .1), 0.0)
+        self.assertEqual(w[-1][1], 0.0)
+
+    def test_a_player_slides_too_but_never_a_chord(self):
+        Sg = beat("boom bap", 90, 4)
+        Sg.inst["lead"], Sg.notes["lead"] = "oud", [(1.0, 60, .5, .8), (1.5, 62, .5, .8), (3.0, 64, 1.0, .8), (3.0, 67, 1.0, .8), (5.0, 60, 1.0, .8)]
+        Sg.art = {"lead": {1.5: {"glide": (-2, 80)}, 3.0: {"glide": (-2, 80)}, 5.0: {"fall": (3.0, .2)}}}
+        w = self.bends(Sg, "Lead")
+        self.assertAlmostEqual(next(y for x, y in w if abs(x - 1.5) < .002), -2, delta=.02)
+        self.assertEqual([x for x, _ in w if 2.0 < x < 4.9], [])
+        self.assertAlmostEqual(min(y for x, y in w if x > 5), -3, delta=.05)
+
+    def test_the_whistle_as_it_is_played(self):
+        import gfunk_voice as V
+        Sg = beat("g-funk", 94, 3)
+        Sg.inst["lead"], Sg.notes["lead"] = "gfunk_whistle", [(2.0, 72, .4, .8), (2.4, 76, .4, .8), (2.8, 74, 1.6, .8)]
+        self.assertTrue(C.gfunk_on(Sg))
+        w = self.bends(Sg, "Lead")
+        self.assertLess(min(y for x, y in w if 2.39 < x < 2.42), -2)           # it leaves from the note before
+        self.assertLess(abs(next(y for x, y in reversed(w) if x < 2.75)), 1.2)
+        self.assertEqual(X._octave(Sg, C, "lead"), V.octave(Sg.notes["lead"], (Sg.design.get("oct") or {}).get("lead", 0)))
+
+    def test_no_slides_no_bends(self):
+        Sg = beat("trap", 140, 5)
+        Sg.art, Sg.inst["bass"] = {}, "808"
+        Sg.notes = {k: [tuple(n[:4]) + (None,) if k == "bass" else n for n in v] for k, v in Sg.notes.items()}
+        d = tempfile.mkdtemp()
+        read_midi(os.path.join(d, X.write_midi(Sg, d, X.info(Sg, "x", C), C)[0]))
+        self.assertEqual(WHEEL[next(k for k in WHEEL if k.startswith("Bass"))], [])
+
+    def test_percussion_as_it_sounds(self):
+        Sg = beat("trap", 140, 5)
+        Sg.design = dict(Sg.design or {}, timekeeper=None)
+        Sg.drums = [(0.0, "kick", .9), (.5, "perc", .5), (1.0, "perc", .2), (1.5, "hat", .5), (2.0, "cowbell", .5), (2.5, "scratch", .6), (3.0, "chop", .6), (3.5, "rim", .5)]
+
+        def tracks():
+            d = tempfile.mkdtemp()
+            tr = read_midi(os.path.join(d, X.write_midi(Sg, d, X.info(Sg, "x", C), C)[0]))[1]
+            return {x[0]: [m for _a, _b, c, m in x[3] if c == 9] for x in tr}
+        for kind, notes in (("conga", [63, 62]), ("bongos", [60, 60]), ("shaker", [70, 70]), ("tambourine", [54, 54]), ("darbuka", [60, 60]), (None, [37, 37])):
+            Sg.perc_kind = kind
+            got = tracks()
+            self.assertEqual(sorted(got["Drums"]), sorted([36, 42, 56, 37] + notes), kind)
+            self.assertEqual(got["Scratches"], [29])
+        del Sg.perc_kind
+        self.assertIn(63, tracks()["Drums"])
+        Sg.design["timekeeper"] = {"kind": "shaker"}
+        self.assertIn(70, tracks()["Drums"])
+        Sg.mix_edit = {"mute": ["perc"]}
+        got = tracks()
+        self.assertEqual((sorted(got["Drums"]), "Scratches" in got), ([36, 70], False))
+
+    def test_names_as_people_write_them(self):
+        """The genre with its spaces, the instrument as the app calls it, times rounded like the app's."""
+        assert [X.spaced(x) for x in ("DriftPhonk", "UKDrill", "PluggnB", "GFunk", "RB", "House")] == ["Drift Phonk", "UK Drill", "PluggnB", "G-Funk", "R&B", "House"]
+        d = tempfile.mkdtemp()
+        Sg = beat("trap", 140, 5)
+        files = X.write_midi(Sg, d, X.info(Sg, "x", C), C, lambda i: "my own name")
+        assert any("(my own name)" in f for f in files), files
+        X.write_readme(os.path.join(d, "r.txt"), {"name": "x", "duration": 210.6, "bar_s": 2.0, "sections": [("hook1", 21, 8)], "genre": "drift phonk"})
+        text = open(os.path.join(d, "r.txt"), encoding="utf-8").read()
+        assert "3:31" in text and "Genre: drift phonk" in text
 
     def test_a_muted_part_stays_out(self):
         Sg = beat()

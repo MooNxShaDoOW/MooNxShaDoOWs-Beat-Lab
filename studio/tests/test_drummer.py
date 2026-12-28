@@ -4,6 +4,7 @@ import unittest
 import _setup  # noqa: F401
 import maker_808  # noqa: F401  (loads scipy before the studio puts a stand-in torch in place)
 import composer as C
+import gfunk_play as GP
 import instruments as I
 
 AV = set(I.SPECS) | set(I.SYNTHS)
@@ -36,7 +37,7 @@ class Drummer(unittest.TestCase):
         self.assertGreater(len(bars_of(old, ("rim",))) / old.n_bars, 0.7)
 
     def test_a_steady_hand_is_steady(self):
-        """The tambourine only with the clap, the shaker only on eighths, and nearly the same number in every bar it plays."""
+        """The tambourine only with the clap, the shaker only on eighths, the conga (version 48) only in its own two bars, and nearly the same number in every bar it plays."""
         seen = set()
         for sd in range(1, 17):
             s = make("g-funk", sd)
@@ -44,7 +45,8 @@ class Drummer(unittest.TestCase):
             if not kind:
                 continue
             seen.add(kind)
-            steps = {4, 12} if kind == "tambourine" else set(range(0, 16, 2))
+            steps = {4, 12} if kind == "tambourine" else {p for bar in GP.CONGAS for p, _ in bar} if kind == "conga" else set(range(0, 16, 2))
+            most = max(len(bar) for bar in GP.CONGAS) if kind == "conga" else len(steps)
             bars = {}
             for t, p, _ in s.drums:
                 if p == "perc":
@@ -52,9 +54,11 @@ class Drummer(unittest.TestCase):
                     self.assertLess(abs(x - round(x)), .2, (sd, kind))
                     self.assertIn(round(x) % 16, steps, (sd, kind))
                     bars[round(x) // 16] = bars.get(round(x) // 16, 0) + 1
-            full = sum(n >= len(steps) - 1 for n in bars.values())
+            if kind == "conga":
+                self.assertFalse(steps & {4, 12})                              # the snare's places stay free
+            full = sum(n >= most - 1 for n in bars.values())
             self.assertGreaterEqual(full / len(bars), .9, (sd, kind))
-        self.assertEqual(seen, {"tambourine", "shaker"})
+        self.assertEqual(seen, {"tambourine", "shaker", "conga"})
 
     def test_two_hands(self):
         for g, sd, s in self.beats(5):

@@ -20,7 +20,8 @@ def _stamp(ts=None) -> str:
     t_ = time.localtime(ts if ts is not None else time.time())
     return time.strftime("%Y-%m-%d ", t_) + time.strftime("%I:%M:%S %p", t_).lstrip("0")
 
-def _guarded_run(*args, **kw):
+def _guarded_run(*args, stop=None, **kw):
+    """subprocess.run that never opens a window and never waits forever. stop: asked every half second; what it raises ends the program too."""
     kw.setdefault("timeout", 1800)
     if os.name != "nt":
         return _SUBPROCESS_RUN(*args, **kw)
@@ -33,8 +34,19 @@ def _guarded_run(*args, **kw):
         kw.setdefault("stdin", subprocess.PIPE)
     with subprocess.Popen(*args, **kw) as p:
         try:
-            out, err = p.communicate(inp, timeout=timeout)
-        except subprocess.TimeoutExpired:
+            end = time.time() + timeout if stop and timeout is not None else None
+            while True:
+                try:
+                    out, err = p.communicate(inp, timeout=0.5 if stop else timeout)
+                    break
+                except subprocess.TimeoutExpired:
+                    if not stop:
+                        raise
+                    inp = None   # handed over already
+                    stop()
+                    if end and time.time() > end:
+                        raise subprocess.TimeoutExpired(p.args, timeout) from None
+        except BaseException:   # too long, or stopped
             # kill the WHOLE tree (yt-dlp -> ffmpeg ...): grandchildren would otherwise keep the pipes open forever
             _SUBPROCESS_RUN(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=nw)
             try:
@@ -61,6 +73,7 @@ torchaudio.save = _sf_save
 from mcp.server.mcpserver import MCPServer as FastMCP
 
 mcp = FastMCP("ai-music-studio")
+import graphics as _gfx     # is there an NVIDIA card? (time limits, warnings)
 import studio_paths as _sp   # every folder and tool, found on ANY PC (export / share) - see studio_paths.py
 
 
@@ -72,23 +85,20 @@ STUDIO_DIR = _sp.STUDIO_DIR
 FFMPEG = _sp.FFMPEG
 FFMPEG_DIR = _sp.FFMPEG_DIR
 FFPROBE = _sp.FFPROBE
-YTDLP = _sp.YTDLP
+YTDLP, YTDLP_CMD = _sp.YTDLP, _sp.YTDLP_CMD
 DEMUCS_PY = _sp.DEMUCS_PY
 NODE_EXE = _sp.NODE_EXE            # JS runtime yt-dlp needs for YouTube (since yt-dlp 2025.11)
 DESK = _sp.DESK
 BEATS_DIR = _sp.BEATS_DIR
 LOG_DIR = _sp.LOG_DIR
+try:
+    os.makedirs(LOG_DIR, exist_ok=True)   # a new data folder: without it the first request was not remembered ('again')
+except OSError:
+    pass
 REF_CACHE_DIR = os.path.join(tempfile.gettempdir(), "bionic_ref_cache")
 SEARCH_DIRS = _sp.SEARCH_DIRS
-ACE15_DIR = _sp.ACE15_DIR          # ACE-Step 1.5 (installed by install_acestep15.bat)
-ACE15_URL = "http://127.0.0.1:8001"
-ACE15_UV = _sp.ACE15_UV
-ACE15_STEPS = 8          # turbo model: 8 steps recommended
-QUALITY_STEPS = 50       # best quality: the full (non-distilled) model, 50 steps + CFG (ACE-Step's recommended setting)
-QUALITY_CFG = 7.0
-_QUALITY = {"on": False}   # set by Mode 1's quality="best" for the length of that call
-GPU_HOT_C = 82             # pause before the next generation above this GPU temperature ...
-GPU_COOL_C = 74            # ... until it is back under this (max 3 minutes)
+ACE15_DIR = _sp.ACE15_DIR          # files of the retired AI engine, on PCs that still have them (the health check says they can go)
+GPU_HOT_C = 82             # the health check calls the GPU hot from here
 
 
 def _gpu_stats():
@@ -103,19 +113,6 @@ def _gpu_stats():
         return None
 
 
-def _cool_down():
-    """Protect the PC: if the GPU is hot from the last take, wait (max 3 min) before starting the next one."""
-    g = _gpu_stats()
-    if not g or g[2] < GPU_HOT_C:
-        return
-    t0 = time.time()
-    while time.time() - t0 < 180:
-        time.sleep(10)
-        g = _gpu_stats()
-        if not g or g[2] <= GPU_COOL_C:
-            break
-    _STAGE["cool_down_sec"] = round(time.time() - t0)
-    _FIXES_PRE.append(f"paused {time.time() - t0:.0f}s to let the GPU cool down (it was over {GPU_HOT_C} C)")
 KEEP_STEMS = False        # False: stems live only in a temp folder for the self-check, then are deleted (saves ~110 MB per song)
 CACHE_MAX_GB = 3.0       # temp download/analysis cache is trimmed to this size
 CACHE_MAX_DAYS = 3       # and anything older than this is removed
@@ -147,20 +144,34 @@ _WARNINGS = []
 
 from instruments_pro import INSTRUMENT_PROFILES
 import trackcheck as _tc
+import song_file as _song_file
 try:   # the studio's own instrument library (signature kit, 808s) - optional: the studio runs without it
     import sample_library as _sl
 except Exception:
     _sl = None
 _SLIB = {}
-try:   # the studio's own composer + real instruments (MooNxShaDoOW 16 Dec: "the engine uses them instead of hallucinating")
+try:   # the studio's own composer + real instruments - every beat is made with them
     import composer as _comp
     import instruments as _ins
-except Exception:
+    _COMP_WHY = ""
+except Exception as _e_:   # nothing else can make a beat: every request that needs it says so (COMPOSER_GONE)
     _comp = _ins = None
+    _COMP_WHY = f"{type(_e_).__name__}: {str(_e_)[:160]}"   # for the health check
 try:   # Mode 2B played by the composer on the song's own grid
     import remix_composer as _rc
 except Exception:
     _rc = None
+COMPOSER_GONE = "The composer, the part of Beat Lab that writes every beat and remix, couldn't be loaded. Open Setup -> Repair (your beats are kept)."
+
+
+def _composer_missing(remix: bool = False) -> str:
+    """The answer to any request that needs the composer when it couldn't be loaded ("" = it's there)."""
+    if _comp is not None and (_rc is not None or not remix):
+        return ""
+    return ("ERROR: Nothing was made - the composer, the part of Beat Lab that writes every beat and remix, couldn't be loaded.\n"
+            "What you can do: open Setup -> Repair (your beats are kept).")
+
+
 try:   # the Researcher's own ears for genre: measures drums/bass/melody against the genre DNA (MooNxShaDoOW 16 Dec)
     import genre_fingerprint as _gf
 except Exception:
@@ -199,56 +210,10 @@ except Exception:
     _CAL = {}
 AUTO_REMAKE_MAX = 2               # per tool call: a take judged BAD is remade once (new seed), the better one is kept
 
-# Genre sound profiles (shared with the critic): genre_styles.py - (regex, caption, default bpm, rhythm genre?)
+# Genre sound profiles (shared with the critic): genre_styles.py
 import genre_styles as _gs
-GENRE_STYLES = [(g["pat"], g["caption"], g["bpm"], g["rhythm"], g["family"]) for g in _gs.GENRES]
-PRODUCTION_TAIL = _gs.PRODUCTION_TAIL
-DEFAULT_KEYS = ["A minor", "C minor", "D minor", "E minor", "F minor", "G minor", "F# minor", "B minor"]
-
-def _style_match(text: str) -> list:
-    """Genres named in the request, most specific first; a later match from the same family is skipped
-    ('hard rock' wins over 'rock', 'deep house' over 'house')."""
-    t = re.sub(r"([a-z])([A-Z])", r"\1 \2", str(text or ""))
-    out, fams = [], set()
-    for pat, cap, bpm, rhythm, fam in GENRE_STYLES:
-        if fam not in fams and re.search(pat, t, re.I):
-            out.append((cap, bpm, rhythm, fam))
-            fams.add(fam)
-    return out
-
-def _style_caption(genre, tags, ref_prof=None, lean=False) -> str:
-    """ACE-Step 1.5 caption: genre sound profile(s) first, then the user's own words, then the production target."""
-    if isinstance(tags, list):
-        tags = ", ".join(str(x) for x in tags)
-    genre = re.sub(r"([a-z])([A-Z])", r"\1 \2", str(genre or ""))   # 'DarkSlavicTrap' -> 'Dark Slavic Trap'
-    parts, seen = [], set()
-    for w in re.split(r"\s*,\s*", f"{genre}, {tags or ''}"):
-        k = w.strip().lower()
-        if k and k not in seen:
-            seen.add(k)
-            parts.append(w.strip())
-    user = re.sub(r"\s+", " ", ", ".join(parts)).strip(" ,")
-    prof = _style_match(user)
-    # lean = locked to a linked song whose genre was only GUESSED: the genre profile's instrument words (e.g. boom bap's
-    # "jazzy sampled chords, vinyl crackle") would fight the song's own sound - keep just the genre name + the song's mix
-    parts = [c for c, _, _, _f in prof[:2]] if not lean else []
-    fams = [f for _, _, _, f in prof[:2]]
-    if "hiphop" in fams and "electronic" not in fams:
-        # at 110-130 BPM the model otherwise slips into a house four-on-the-floor kick
-        parts.append("half-time hip hop drum groove, kick not on every beat, no four-on-the-floor")
-    boosters = [] if lean else [desc for kw, desc in INSTRUMENT_PROFILES.items() if re.search(rf"(?i)\b{re.escape(kw)}\b", str(tags or ""))]
-    parts += boosters[:2]
-    parts.append(user)
-    parts.append(_gs.production_from_profile(ref_prof) if ref_prof else PRODUCTION_TAIL)
-    return ", ".join(p for p in parts if p)
-
-def _style_bpm(genre, tags) -> float:
-    prof = _style_match(f"{genre or ''} {tags if isinstance(tags, str) else ' '.join(map(str, tags or []))}")
-    rhythm = [b for _, b, r, _f in prof if r]
-    return float(rhythm[0] if rhythm else prof[0][1] if prof else 100)
 
 REMIX_STRENGTH = {"swap": 0.9, "restyle": 0.8}   # how closely remixes follow the original song (0-1)
-LINK_STRENGTH = 0.6   # 'like <link>': very similar - full original backing as the guide, its tempo + key (0.72 = lock notes)
 
 
 # ---------- the rest of the studio lives in studio_parts/ (one shared namespace, loaded in order) ----------
@@ -257,31 +222,28 @@ LINK_STRENGTH = 0.6   # 'like <link>': very similar - full original backing as t
 # `import studio_mcp as S` reaches everything. Each part is compiled once and cached in __pycache__ like a normal
 # import, and error messages name the part file and its real line.
 def _load_parts():
-    import glob as _glob
     import importlib.machinery as _ilm
     _dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "studio_parts")
-    _parts = sorted(_glob.glob(os.path.join(_dir, "[0-9][0-9]_*.py")))
-    if len(_parts) != STUDIO_PARTS:
-        raise ImportError(f"studio_parts next to {__file__} has {len(_parts)} of {STUDIO_PARTS} parts - "
+    _parts = [os.path.join(_dir, n) for n in STUDIO_PARTS]                    # by name: a part an older version left behind is never loaded
+    _gone = [n for n, p in zip(STUDIO_PARTS, _parts) if not os.path.isfile(p)]
+    if _gone:
+        raise ImportError(f"studio_parts next to {__file__} is missing {', '.join(_gone)} - "
                           f"the studio's code is incomplete (copy the whole studio folder again)")
     for _p in _parts:
         _name = "studio_mcp_part_" + os.path.basename(_p)[:-3]
         exec(_ilm.SourceFileLoader(_name, _p).get_code(_name), globals())
 
 
-STUDIO_PARTS = 13
+STUDIO_PARTS = ("01_helpers.py", "02_web_and_songs.py", "03_engine_and_health.py", "04_session_and_tone.py", "05_team_listening.py", "06_mastering.py", "07_beats.py",
+                "08_genre_library.py", "09_evaluate_and_stems.py", "10_remix.py", "11_researcher.py", "12_router.py", "13_studio_and_doctor.py")
 _load_parts()
 
 
 if __name__ == "__main__":
-    import atexit
-    _tie_children_to_studio()      # the music server closes with Bionic
-    atexit.register(_stop_ace15)
-    _warm_up_ace15()               # the music server opens with Bionic
+    _tie_children_to_studio()      # its helper programs close with it
     threading.Thread(target=_startup_health, daemon=True).start()   # self-check + self-update in the background
     if _slib() is not None:
         threading.Thread(target=_slib().ensure_built, daemon=True).start()   # studio-made keys/synths: once, if missing
     if _cr is not None:
         _cr.warm_up_in_background()  # load the AI critic (CPU) so the first check is fast
-    threading.Thread(target=_portable_copy_refresh, daemon=True).start()   # a recent copy of the studio on D:
     mcp.run()

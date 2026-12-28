@@ -143,6 +143,10 @@ class AppStress(unittest.TestCase):
         self.assertTrue(self.ask("POST", "/api/run", b"", {"Content-Length": "abc"})[0])
         self.assertEqual(self.crash, [])
         self.assertEqual(self.ask("POST", "/api/rate", b'{"file":"x.mp3","score":NaN}')[0], 400)
+        for b in (b"{bad", b"[1]", b"\xff", b"5"):
+            code, said = self.ask("POST", "/api/settings", b)[:2]
+            self.assertEqual((code, json.loads(said)["ok"]), (400, False), b)
+        self.assertEqual(self.ask("POST", "/api/settings", b"", {"Content-Length": str(17 << 20)})[0], 413)
 
     def test_open_opens_only_what_was_asked(self):
         _setup.OPENED.clear()
@@ -174,6 +178,24 @@ class AppStress(unittest.TestCase):
                 self.assertEqual(self.ask("GET", "/api/audio?f=r.mp3", None, {"Range": h}), (code, want), h)
         finally:
             os.remove(os.path.join(self.bd, "r.mp3"))
+
+    def test_a_file_is_closed_before_it_is_sent(self):
+        """Who has the last byte may rename or delete the beat at once."""
+        p, moved = os.path.join(self.bd, "sent.mp3"), []
+
+        class Out:
+            def write(s, data):
+                os.replace(p, p + ".renamed")                                 # Windows refuses this while the app has the file open
+                os.replace(p + ".renamed", p)
+                moved.append(len(data))
+        for head, n in (({}, 5000), ({"Range": "bytes=0-99"}, 100)):
+            with open(p, "wb") as f:
+                f.write(b"x" * 5000)
+            h = types.SimpleNamespace(headers=head, wfile=Out(), send_response=lambda c: None, send_header=lambda *x: None, end_headers=lambda: None,
+                                      send_error=lambda c: self.fail(f"error {c}: the file was still open"))
+            self.A.H._file(h, p)
+            self.assertEqual(moved.pop(), n)
+        os.remove(p)
 
     def test_saving_together_loses_nothing(self):
         def one(u):

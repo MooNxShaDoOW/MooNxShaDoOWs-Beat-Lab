@@ -303,6 +303,16 @@ def nearest(text):
     return None
 
 
+def tops() -> dict:
+    """{style: its genre} for a style others are named after (deep house, tech house -> house): a genre of its own wherever somebody chooses."""
+    return {n: s["parent"] for n, s in STYLES.items() if any(x.endswith(" " + n) for x in STYLES)}
+
+
+def top(style) -> str:
+    """"house" for house, deep, tech and afro house; "" for a style that simply lives in its genre."""
+    return next((n for n in tops() if style == n or str(style or "").endswith(" " + n)), "")
+
+
 def dna(genre, style) -> dict:
     """The parent's DNA with the style on top (the parent's own when the style isn't of this genre)."""
     import genre_dna as GD

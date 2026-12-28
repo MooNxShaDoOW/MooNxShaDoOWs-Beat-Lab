@@ -12,6 +12,7 @@ import threading
 import time
 import types
 import unittest
+from unittest import mock
 from http.server import ThreadingHTTPServer
 
 STUDIO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -96,10 +97,15 @@ class Connector(unittest.TestCase):
             return f"SUCCESS\nHead of Quality: 8.5/10 - biggest fix: more bass\nfile: {n}\nlength: 3:30\nverdict: GOOD (9/10)\nWARNING (tell the user): a test\n"
         info = {"ok": True, "genre": "trap", "bpm": 140, "key": "Fm", "sections": [["intro", 0, 13]], "kit": "classic", "808": "made", "reroll": True,
                 "parts": [{"part": "lead", "inst": "piano", "db": 0}, {"part": "bass", "inst": "808", "db": 0}, {"part": "hats", "inst": None, "db": 0}],
-                "own": {"lead": ["piano", "flute"]}, "choices": {"melodic": [{"id": "flute", "name": "flute"}], "bass": [{"id": "808", "name": "808"}],
+                "own": {"lead": ["piano", "flute"], "kit": ["classic", "hard"], "bass": ["808"]}, "own_drums": {}, "choices": {"drums": {"kick": [{"id": "my_boom", "name": "Boom"}]}, "my808": [], "melodic": [{"id": "flute", "name": "flute"}], "bass": [{"id": "808", "name": "808"}],
                                                                 "kit": [{"id": "hard", "name": "hard"}], "808": []}}
-        A.STATE.update(S=types.SimpleNamespace(_studio_sync=run, _STAGE={}, _CALIB={}, _JOB={"id": 0}, mixer_info=lambda f: info),
-                       paths=types.SimpleNamespace(BEATS_DIR=beats, LOG_DIR=logs), loading=False, load_error="")
+        def notes(f, part):
+            if part != "lead":
+                raise ValueError("no such part")
+            sec = lambda i, name, hooks, ns: {"i": i, "name": name, "at": 0, "bars": 8, "hooks": hooks, "sum": 70 + i, "keys": [[0, 5, 8]], "notes": ns}
+            return {"ok": True, "part": part, "name": "piano", "key": "Fm", "lo": 48, "hi": 84, "mono": False, "bar": 1.714, "sections": [sec(0, "verse1", 0, []), sec(2, "hook1", 2, [[0.0, 65, 0.4], [0.5, 68, 0.4]])]}
+        A.STATE.update(S=types.SimpleNamespace(part_notes=notes, _studio_sync=run, _STAGE={}, _CALIB={}, _JOB={"id": 0}, mixer_info=lambda f: info),
+                       paths=types.SimpleNamespace(BEATS_DIR=beats, LOG_DIR=logs, FFMPEG="ffmpeg"), loading=False, load_error="")
         A.LOAD_GO.set()
         A.catalog = lambda: {"ready": True, "genres": ["trap", "r&b"], "moods": ["dark"], "styles": {"trap": [{"name": "detroit", "say": "x"}]}, "by_genre": {"trap": ["piano"]},
                              "instruments": [{"family": "Keys", "items": ["piano", "grand piano"]}]}
@@ -159,9 +165,46 @@ class Connector(unittest.TestCase):
         d = json.loads(self.seen[-1][len("mixer edit "):])
         self.assertEqual(d["changes"], {"inst": {"lead": "flute"}, "volume": {"hats": -30.0}, "reroll": ["lead"], "kit": "hard"})
         self.assertIn(d["beat"], os.listdir(self.beats))
+        r = self.ai("change_beat", new_part=["drums"], make_it=["darker", "more bass"], how_much="a little")
+        self.ai("wait_for_beats", finished_jobs_before=r["finished_jobs_before"])
+        self.assertEqual(json.loads(self.seen[-1][len("mixer edit "):])["changes"], {"reroll": ["drums"], "quick": "a little darker, a little more bass"})
         r = self.ai("export_beat", what=["midi"])
         self.ai("wait_for_beats", finished_jobs_before=r["finished_jobs_before"])
         self.assertEqual(json.loads(self.seen[-1][len("pro export "):])["what"], ["midi"])
+
+    def test_4a_several_parts_own_sounds_and_notes(self):
+        send = lambda **a: (self.ai("wait_for_beats", finished_jobs_before=self.ai("change_beat", **a)["finished_jobs_before"]), json.loads(self.seen[-1][len("mixer edit "):])["changes"])[1]
+        self.assertEqual(send(instruments={"lead": "other"}, drum_kit="other", new_part=["drums"]), {"inst": {"lead": "flute"}, "kit": "hard", "reroll": ["drums"]})
+        self.assertEqual(self.ai("beat_parts")["users_own_drums"], {"kick": ["Boom"]})
+        self.assertEqual(send(own_drums={"kick": "boom"}), {"drums": {"kick": "my_boom"}})
+        self.assertEqual(send(own_drums={"kick": ""}), {"drums": {"kick": ""}})
+        d = self.ai("beat_notes", part="Lead")
+        self.assertEqual((d["section"], d["in_every_hook"], d["scale"], d["notes"]), (2, True, ["C", "F", "G#"], [[0, 0.0, 65, 0.4], [1, 0.5, 68, 0.4]]))
+        self.assertEqual(self.ai("beat_notes", part="lead", section=0)["notes"], [])
+        self.assertEqual(send(notes={"lead": {"2": {"set": [[1, 0.5, 72, 0.4]]}}}), {"notes": {"lead": {"2": {"set": [[1, 0.5, 72, 0.4]], "del": [], "add": [], "sum": 72}}}})
+        n = len(self.seen)
+        for a in ({"instruments": {"bass": "other"}}, {"own_drums": {"snare": "Boom"}}, {"notes": {"lead": {"1": {"del": [0]}}}}, {"notes": {"lead": {"2": {"sum": [1]}}}}, {"notes": {"pad": {"2": {"del": [0]}}}},
+                  {"notes": {"lead": {"2": {"del": [0]}}}, "new_part": ["lead"]}, {"new_part": ["chords"]}):
+            self.assertFalse(self.ai("change_beat", **a)["ok"], a)
+        self.assertEqual(len(self.seen), n)
+
+    def test_4b_export_to_sell(self):
+        import pro_export as X
+        got = []
+        with mock.patch.object(X, "cover_save", lambda data, folder, ff: got.append((data, folder)) or "a" * 32):
+            pic = os.path.join(self.d, "my cover.png")
+            with open(pic, "wb") as fh:
+                fh.write(b"picture")
+            r = self.ai("export_beat", what=["louder", "notag"], title="Night Drive", cover=pic)
+            self.ai("wait_for_beats", finished_jobs_before=r["finished_jobs_before"])
+        d = json.loads(self.seen[-1][len("pro export "):])
+        self.assertEqual((sorted(d["what"]), d["title"], d["cover"]), (["loud", "notag"], "Night Drive", "a" * 32))
+        self.assertEqual(got, [(b"picture", os.path.join(self.d, "logs", "covers"))])
+        r = self.ai("export_beat", title="Just a name")                       # a title needs an MP3 it goes into
+        self.ai("wait_for_beats", finished_jobs_before=r["finished_jobs_before"])
+        self.assertEqual(json.loads(self.seen[-1][len("pro export "):])["what"], ["stems", "midi", "master", "mix", "mp3"])
+        for bad in ("//other/pc/x.jpg", os.path.join(self.d, "HISTORY_FILE.json"), os.path.join(self.d, "none.jpg")):
+            self.assertIn("JPG or PNG file on this PC", self.ai.ask("tools/call", {"name": "export_beat", "arguments": {"cover": bad}})["content"][0]["text"])
 
     def test_5_the_users_job_is_his(self):
         self.hold.clear()
@@ -235,6 +278,7 @@ class Connector(unittest.TestCase):
         self.assertTrue(self.ai("how_to_use", topic="scores")["guide"].startswith("## scores"))
         ts = {t["name"]: t for t in self.ai.ask("tools/list", {})["tools"]}
         import re
+        self.assertNotIn("<!--", g["guide"])
         for name, args in re.findall(r"\b([a-z]+(?:_[a-z]+)+)\(([^`]*?)\)", g["guide"]):            # every tool and every field it names exists
             self.assertIn(name, ts)
             for a in re.findall(r"(\w+)=", args):
@@ -244,10 +288,11 @@ class Connector(unittest.TestCase):
 
     def test_66_a_real_report_becomes_fields(self):
         C = load("connector_under_test", CONNECTOR)
-        d = C._read_report("Head of Quality: 6.5/10 - biggest fix: energy\ncomposed: boom bap at 94\nTHE TEAM (each hears it):\n  Producer 7/10 - Hooks barely lift.\n"
+        d = C._read_report("Head of Quality: 6.5/10 - biggest fix: energy\nwhy: 94 BPM: the tempo you chose.\ncomposed: boom bap at 94\nTHE TEAM (each hears it):\n  Producer 7/10 - Hooks barely lift.\n"
                            "      + good\n      - flat\n  A&R 8/10 - ok.\n      + fine\nTEAM VERDICT 7.9/10 - x\nWhy it may sound bad (most important first):\n  - ENERGY - flat\n"
                            "What works:\n  + tone\nAI listening:\n  mix numbers: bass 53%\nTry next:\n  > Another take\n(AI)")
         self.assertEqual((d["head_of_quality"], d["team_average"], d["team"]["Producer"], d["team"]["A&R"]), (6.5, 7.9, {"score": 7.0, "complains": ["flat"]}, {"score": 8.0}))
+        self.assertEqual(d["why"], "94 BPM: the tempo you chose.")
         self.assertEqual((d["problems"], d["works"], d["try_next"], d["numbers"]), (["ENERGY - flat"], ["tone"], ["Another take"], "bass 53%"))
 
     def test_7_web_pages_are_kept_out(self):

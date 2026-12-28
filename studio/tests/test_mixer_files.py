@@ -77,7 +77,7 @@ class TwoOrThreeHooks(unittest.TestCase):
             self.assertIn(hooks, (2, 3))
             n += 1
             n2 += hooks == 2
-            if S.two_hooks:
+            if S.two_hooks and g != "pop":                                    # (plain pop ends on its last hook: test_pop_49.py)
                 self.assertEqual(S.sections[-1][0], "outro")
                 self.assertTrue(S.sections[-2][0].startswith(("verse", "bridge")))
             if i < 20:

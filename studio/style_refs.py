@@ -121,6 +121,22 @@ def _read(path):
         return {}
 
 
+def pack(emb):
+    """A sound fingerprint, small enough to come with the studio (half precision, as text)."""
+    import base64
+    import numpy as np
+    return base64.b64encode(np.asarray(emb, dtype="<f2").tobytes()).decode("ascii")
+
+
+def unpack(text):
+    import base64
+    import numpy as np
+    try:
+        return [float(x) for x in np.frombuffer(base64.b64decode(text), dtype="<f2")]
+    except Exception:
+        return []
+
+
 def load(path):
     """Every song known: what this studio measured itself (path) first, then the ones that came with it."""
     lib = {}
@@ -128,7 +144,8 @@ def load(path):
         for st, v in src.items():
             to = lib.setdefault(st, {"refs": [], "failed": dict(v.get("failed") or {})})
             have = {r.get("q") for r in to["refs"]}
-            to["refs"] += [r for r in v.get("refs") or [] if r.get("q") not in have]
+            to["refs"] += [{**{k: x for k, x in r.items() if k != "ear"}, "emb": unpack(r["ear"])} if r.get("ear") and not r.get("emb") else r
+                           for r in v.get("refs") or [] if r.get("q") not in have]
     return lib
 
 
@@ -138,8 +155,8 @@ def as_known(lib, version):
 
 
 def ship(path):
-    """Writes the songs of a library into the file that comes with the studio (without the sound fingerprints: nothing reads them here). -> how many"""
-    out = {st: {"refs": [{k: x for k, x in r.items() if k not in ("emb", "t")} for r in v["refs"] if r.get("q") in (SONGS.get(st) or GENRES.get(st) or ())]} for st, v in sorted(_read(path).items())
+    """Writes the songs of a library into the file that comes with the studio (the sound fingerprints packed: judged_as.py listens with them). -> how many"""
+    out = {st: {"refs": [{**{k: x for k, x in r.items() if k not in ("emb", "t")}, **({"ear": pack(r["emb"])} if r.get("emb") else {})} for r in v["refs"] if r.get("q") in (SONGS.get(st) or GENRES.get(st) or ())]} for st, v in sorted(_read(path).items())
            if v.get("refs")}
     with open(SHIPPED + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
         json.dump(out, fh, ensure_ascii=False, separators=(",", ":"))

@@ -53,8 +53,17 @@ def fuller(x, over, sr):
     return (y * min(g, 1.6)).astype(np.float32)
 
 
-def part(x, genre, sr):
+def room(genre, name, version):
+    """dB more a part may rise before it is rounded off. Version 57: at 2.5-4 dB over its loud moments every loud note of a held sound was pushed against a ceiling, and one heard it.
+    3 dB more cost no energy; the voice in front gets twice that. Phonk and rage are squashed on their records: there only the voice in front."""
+    if version < 57:
+        return 0.0
+    return 6.0 if name in ("lead", "counter") else 0.0 if genre in ("phonk", "rage") else 3.0
+
+
+def part(x, genre, sr, more=0.0):
     over, _, pres, _ = way(genre)
+    over += more
     return fuller(_shelf(x, 2500.0, 7000.0, pres, sr), over, sr)
 
 

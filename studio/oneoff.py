@@ -263,13 +263,20 @@ def design(genre, seed, heard=None, his=None, style="", tonic=0, high=0.0):
         q = k["kick"] = dict(k["kick"])
         q.update(rec=w(q["rec"], .15, .6), drop=w(q["drop"], .6, 1.5), fall=w(q["fall"], .5, 1.9), h2=w(q["h2"], .3, 2.2), ck=w(q["ck"], .4, 1.6), top=min(8000, w(q["top"], .6, 1.5)),
                  len=min(limit, w(q["len"], .65, 1.45)))
+        if new:
+            q["len"] = round(q["len"] * float(tuning.get("kick.long", style, genre)), 4)
+        if new:                                                               # the ear for whole drums likes long ones best: a snare stays as short as it was
+            k["snare"]["len"] = min(k["snare"]["len"], .17, float(tuning.get("snare.most_s", style, genre)))
+            k["clap"]["len"] = min(k["clap"]["len"], float(tuning.get("clap.most_s", style, genre)) * r.uniform(.7, 1) if tuning.now() >= 52 else 9)
         if q["click"] != "none":                                              # a soft kick stays soft
             q["click"] = r.choice(("beater", "wood", "soft", "tick") if q["ck"] > .15 else ("wood", "soft"))
         return k
-    pool = [drums() for _ in range(12)]
+    import drum_body as BODY
+    new = BODY.on()                                                           # version 51: more ideas, and the whole drum is heard, its low end and its real stroke too
+    pool = [drums() for _ in range(int(tuning.get("drum.ideas", style, genre)) if new else 12)]
     for p in ("kick", "snare", "clap"):
         it = iter(pool)
-        out[p], ears[p] = farthest(lambda: next(it)[p], lambda d, p=p: ear(base_sound(MD, p, d)), H.get(p) or [], len(pool), r)
+        out[p], ears[p] = farthest(lambda: next(it)[p], lambda d, p=p: BODY.ear(BODY.whole(MD, p, d)) if new else ear(base_sound(MD, p, d)), H.get(p) or [], len(pool), r)
     out["ohat"], ears["ohat"] = farthest(lambda: open_idea(r, genre, light), lambda d: ear(open_hat(d)), H.get("ohat") or [], 12, r)
     out["rim"], ears["rim"] = farthest(lambda: idea(r, genre, ("wood", "skin", "snap")), lambda d: ear(stroke(d)), H.get("rim") or [], 12, r)
     out["perc"] = {"pitch": round(r.uniform(-5, 5), 2), "hi": round(np.exp(r.uniform(np.log(2500), np.log(9000)))), "len": round(r.uniform(.05, .35), 3)}

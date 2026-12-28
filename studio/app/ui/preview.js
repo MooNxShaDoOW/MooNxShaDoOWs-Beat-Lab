@@ -23,6 +23,7 @@ window.IP_FEELS = [["dark", "Dark"], ["bright", "Bright"], ["warm", "Warm"], ["s
   function make() {
     btn = document.createElement("button");
     btn.type = "button";
+    btn.tabIndex = -1;
     btn.className = "pv-btn";
     btn.innerHTML = PLAY;
     btn.addEventListener("mouseenter", () => clearTimeout(hideT));
@@ -87,6 +88,17 @@ window.IP_FEELS = [["dark", "Dark"], ["bright", "Bright"], ["warm", "Warm"], ["s
     if (to && (el.contains(to) || (btn && (to === btn || btn.contains(to))))) return;
     clearTimeout(showT);
     hideSoon();
+  });
+  // by keyboard: the button shows on the focused instrument, P plays it
+  document.addEventListener("focusin", e => {
+    const el = e.target.closest && e.target.closest(SEL);
+    if (!el || !(window.A11Y && A11Y.ring())) { if (btn && cur && !cur.matches(":hover")) hide(); return; }
+    clearTimeout(hideT); if (!btn) make(); cur = el; place(el);
+  });
+  document.addEventListener("keydown", e => {
+    const el = document.activeElement && document.activeElement.closest(SEL);
+    if (!el || e.key.toLowerCase() !== "p" || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); if (!btn) make(); cur = el; place(el); toggle();
   });
   window.addEventListener("scroll", () => { clearTimeout(showT); hide(); }, true);
   window.addEventListener("resize", hide);

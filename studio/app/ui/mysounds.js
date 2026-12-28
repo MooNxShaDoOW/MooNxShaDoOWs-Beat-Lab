@@ -1,7 +1,7 @@
 // MooNxShaDoOW's Beat Lab - MY SOUNDS, the Mixer's third tab (19 Dec, MooNxShaDoOW: "change how an instrument sounds and
 // save it as an extra" + "let users add their instruments - their choice, their responsibility").
 //   Sound editor  start from any studio sound, move the sliders, listen, "Save as" -> a new sound of yours (a recipe)
-//   Import        your own audio: one file (played across the keyboard) or a folder of notes - checked, kept on this PC
+//   Import        your own audio: one file (played across the keyboard), a folder of notes, or one of your drums - checked, kept on this PC
 //   Your sounds   listen, edit, rename, remove, and "Play it in <genre> as <part> <how often> -> Use it" (as often as he
 //                 likes), or hear it in one of his beats right away (Edit a beat)
 // 20 Dec (MooNxShaDoOW: "mixer can't edit how drums sound" + "i edited an instrument and couldn't use it"): the editor
@@ -11,7 +11,7 @@
 "use strict";
 const MS = {list: null, sliders: null, byKind: null, kits: [], f808: [], base: "", r: {}, editId: "", name: "", pick: false, pkFam: "", pkFeel: "", pkQ: "",
             src: "inst", dpart: "kick", flash: "",
-            imp: {name: "", kind: "auto", files: null, busy: "", report: null}, use: {}, sure: "", ren: "", playing: false};
+            imp: {name: "", kind: "auto", part: "", hint: "", files: null, busy: "", report: null}, use: {}, sure: "", ren: "", playing: false};
 const MS_SL = [   // key, label, left word, right word
   ["tone", "Tone", "Darker", "Brighter"], ["attack", "Attack", "As recorded", "Slow swell"], ["length", "Length", "Shorter", "Longer"],
   ["octave", "Octave", "Lower", "Higher"], ["width", "Width", "Centred", "Wide"], ["drive", "Drive", "Clean", "Gritty"],
@@ -27,10 +27,13 @@ const MS_ROLES = [["chords", "Chords"], ["lead", "Lead melody"], ["counter", "Co
 const MS_W = [[100, "Always"], [2, "More"], [1, "Normal"], [0.5, "Less"]];
 const MS_DRUMS = [["kick", "Kick"], ["snare", "Snare"], ["clap", "Clap"], ["hat", "Hi-hat"], ["ohat", "Open hat"], ["rim", "Rim"], ["808", "808"]];
 const msPartName = p => (MS_DRUMS.find(x => x[0] === p) || [p, p])[1];
+const msImpPart = () => MS.imp.part || MS.imp.hint || "inst";   // what the imported files are: his click, else our guess
+const msOwnFile = (base = MS.base) => /^drum:\w+:my_/.test(base);   // his own recording of a drum
 const msKind = (base = MS.base) => String(base).startsWith("drum:808:") ? "808" : String(base).startsWith("drum:") ? "drum" : "melodic";
 const msSliders = () => (MS.byKind && MS.byKind[msKind()]) || MS.sliders || {};
 const msBaseName = base => {
   const m = /^drum:(\w+):(.+)$/.exec(String(base || ""));
+  if (m && msOwnFile(base)) return ((MS.list || []).find(s => s.id === m[2]) || {name: m[2]}).name;
   if (m) return m[1] === "808" ? "808 " + m[2].replace(/_/g, " ") : m[2].replace(/_/g, " ") + " " + mxL(msPartName(m[1])).toLowerCase();
   return (mxChoices("lead").find(c => c.id === base) || {name: base}).name;
 };
@@ -52,7 +55,7 @@ function msShown(k, v) {
     : (k === "body" || k === "presence") ? (v > 0 ? "+" : "") + Math.round(v * 100) : Math.round(v * 100) + (k === "tone" ? "" : "%");
 }
 function msSetBase(b) {   // a new starting sound: sliders that the new kind doesn't have are dropped
-  if (MS.editId && msKind(b) !== msKind(MS.base)) { MS.editId = ""; MS.name = ""; }   // a clarinet can't become a clap: a NEW sound
+  if (MS.editId && (msKind(b) !== msKind(MS.base) || (b !== MS.base && msOwnFile()))) { MS.editId = ""; MS.name = ""; }   // a clarinet can't become a clap: a NEW sound
   MS.base = b;
   const keep = msSliders();
   Object.keys(MS.r).forEach(k => { if (!(k in keep) && !(k === "layer_kit" && "layer" in keep)) delete MS.r[k]; });
@@ -69,7 +72,7 @@ function msUses(id) {   // where the Mixer settings use this sound: [{g, role, w
   const c = MX.cfg || {}, out = [];
   const scan = (g, T) => Object.entries((T && T.inst) || {}).forEach(([role, w]) => { if (w && id in w) out.push({g, role, w: w[id]}); });
   scan("all", c.all);
-  Object.entries(c.genres || {}).forEach(([g, T]) => scan(g, T));
+  Object.entries({...c.genres, ...c.styles}).forEach(([g, T]) => scan(g, T));
   return out;
 }
 
@@ -113,34 +116,39 @@ function msHTML() {
       <p>${mxL("Your files stay on this PC. They are never uploaded, and never included when you share your Mixer settings.")}</p>
       <label class="tg"><input type="checkbox" data-mslegal><span></span>${mxL("I understand - these are my choice and my responsibility")}</label></div>`;
   const rep = I.report ? `<div class="ms-rep ${I.report.ok ? "ok" : "bad"}">${I.report.ok
-      ? `<b>${mxL("Added: {0}", esc(I.report.name || ""))}</b> · ${mxL(I.report.kind === "sustain" ? "Held notes" : "Rings out")}`
+      ? `<b>${mxL("Added: {0}", esc(I.report.name || ""))}</b> · ${mxL(I.report.part ? msPartName(I.report.part) : I.report.kind === "sustain" ? "Held notes" : "Rings out")}`
       : `<b>${mxL("Not added")}</b> - ${esc(mxL(I.report.why || ""))}`}
       ${(I.report.warnings || []).map(w => `<p class="mx-warn">${esc(mxL(w))}</p>`).join("")}
       <ul>${(I.report.files || []).map(f => `<li><span data-no-tr>${esc(f.file)}</span>${f.note ? ` → <b data-no-tr>${esc(f.note)}</b>` : ""}${(f.problems || []).length
         ? `<em>${f.problems.map(p => esc(mxL(p))).join(" · ")}</em>` : (f.ok === false ? "" : ` <i class="ok">✓</i>`)}</li>`).join("")}</ul></div>` : "";
-  const nFiles = I.files ? I.files.length : 0;
-  const imp = `<section class="glass mx-card"><h3>${mxL("Import your own instrument")}</h3>
-    <p class="sub">${mxL("One recording of a note (the studio plays it across the keyboard), or a folder of notes (best: one file per note, named like C4.wav). WAV, FLAC, OGG, MP3 or AIFF.")}</p>
-    ${msLegalOk() ? `<div class="ms-act">
-      <input type="file" id="ms-f1" accept=".wav,.flac,.ogg,.mp3,.aif,.aiff,.m4a,audio/*" hidden>
+  const nFiles = I.files ? I.files.length : 0, ip = msImpPart(), isInst = ip === "inst";
+  const whatIs = [["inst", "Instrument"], ...MS_DRUMS.filter(([p]) => p !== "808")];
+  const imp = `<section class="glass mx-card"><h3>${mxL("Import your own instrument or drum")}</h3>
+    <p class="sub">${mxL("One recording of a note (the studio plays it across the keyboard), or a folder of notes (best: one file per note, named like C4.wav). WAV, FLAC, OGG, MP3 or AIFF.")}
+      ${mxL("Or a drum: a recording of one hit. Several files of the same drum take turns, so no two hits in a row are the same.")}</p>
+    ${msLegalOk() ? `<p class="sub">${mxL("Your files stay on this PC. They are never uploaded, and never included when you share your Mixer settings.")}</p>
+      <div class="mx-row"><label>${mxL("What is it?")}</label><div class="mx-seg">${whatIs.map(([p, l]) => `<button class="chip ${ip === p ? "on" : ""}" data-msipart="${p}">${mxL(l)}</button>`).join("")}</div></div>
+      ${I.hint && !I.part ? `<p class="sub">${mxL("This looks like: {0}. If it isn't, press what it is.", mxL(msPartName(I.hint)))}</p>` : ""}
+      <div class="ms-act">
+      <input type="file" id="ms-f1" accept=".wav,.flac,.ogg,.mp3,.aif,.aiff,.m4a,audio/*" multiple hidden>
       <input type="file" id="ms-fN" webkitdirectory multiple hidden>
-      <button class="ghost sm" data-msfile="1">${mxL("Choose a file")}</button><button class="ghost sm" data-msfile="N">${mxL("Choose a folder of notes")}</button>
-      ${nFiles ? `<span class="sub">${mxL("{0} files", nFiles)}</span>` : ""}</div>
-      <div class="ms-act"><input class="b-in ms-name" data-msiname placeholder="${esc(mxL("Name your instrument"))}" value="${esc(I.name)}" maxlength="40" spellcheck="false">
-        <div class="mx-seg">${[["auto", "Auto"], ["decay", "Rings out"], ["sustain", "Held notes"]].map(([v, l]) => `<button class="chip ${I.kind === v ? "on" : ""}" data-mskind="${v}">${mxL(l)}</button>`).join("")}</div>
-        <button class="go small" data-msimport ${nFiles && I.name.trim() && !I.busy ? "" : "disabled"}>${I.busy ? esc(I.busy) : mxL("Import")}</button></div>${rep}`
+      <button class="ghost sm" data-msfile="1">${mxL("Choose files")}</button>${isInst ? `<button class="ghost sm" data-msfile="N">${mxL("Choose a folder of notes")}</button>` : ""}
+      ${nFiles ? `<span class="sub">${mxL(nFiles === 1 ? "1 file" : "{0} files", nFiles)}</span>` : ""}</div>
+      <div class="ms-act"><input class="b-in ms-name" data-msiname placeholder="${esc(mxL(isInst ? "Name your instrument" : "Name your sound"))}" value="${esc(I.name)}" maxlength="40" spellcheck="false">
+        ${isInst ? `<div class="mx-seg">${[["auto", "Auto"], ["decay", "Rings out"], ["sustain", "Held notes"]].map(([v, l]) => `<button class="chip ${I.kind === v ? "on" : ""}" data-mskind="${v}">${mxL(l)}</button>`).join("")}</div>` : ""}
+        <button class="go small" data-msimport ${nFiles && I.name.trim() && !I.busy && !I.guessing ? "" : "disabled"}>${I.busy ? esc(I.busy) : mxL("Import")}</button></div>${rep}`
       : legal}</section>`;
   // ---- your sounds
-  const gs = ["all", ...(MX.genres || [])];
+  const gs = mxPages();   // all genres, then every genre with its styles
   const rows = MS.list.map(s => {
     const drumPart = s.skind === "drum" ? s.part : s.skind === "808" ? "808" : "";
     const u = MS.use[s.id] || (MS.use[s.id] = {g: MX.genre || "all", role: drumPart || "lead", w: 100});
     if (drumPart) u.role = drumPart;
     const used = msUses(s.id);
-    const uses = used.map(x => `<span class="ms-use" data-no-tr>${esc(x.g === "all" ? mxL("All genres") : x.g)} · ${esc(mxL(drumPart ? msPartName(x.role) : mxPart(x.role)))} · ${esc(mxL(mxWLabel(x.w)))}<i data-msunuse="${esc(s.id)}|${esc(x.g)}|${esc(x.role)}" title="${esc(mxL("Remove"))}">×</i></span>`).join("");
-    const what = s.type === "drum" || s.type === "variant" ? mxL("Edited from {0}", s.base_name || s.base) : mxL("Imported · {0} notes", s.files || 1);
+    const uses = used.map(x => `<span class="ms-use" data-no-tr>${esc(x.g === "all" ? mxL("All genres") : x.g)} · ${esc(mxL(drumPart ? msPartName(x.role) : mxPart(x.role)))} · ${esc(mxL(mxWLabel(x.w)))}<button data-msunuse="${esc(s.id)}|${esc(x.g)}|${esc(x.role)}" title="${esc(mxL("Remove"))}">×</button></span>`).join("");
+    const what = s.type === "drum" && s.files ? mxL(s.files === 1 ? "Imported · 1 stroke" : "Imported · {0} strokes", s.files) : s.type === "drum" || s.type === "variant" ? mxL("Edited from {0}", s.base_name || s.base) : mxL((s.files || 1) === 1 ? "Imported · 1 note" : "Imported · {0} notes", s.files);
     const roleSel = drumPart ? `<b class="ms-fixed">${esc(mxL(msPartName(drumPart)))}</b>`
-      : `<select class="mx-sel" data-msur="${esc(s.id)}">${MS_ROLES.map(([r, l]) => `<option value="${r}" ${u.role === r ? "selected" : ""}>${esc(mxL(l))}</option>`).join("")}</select>`;
+      : `<select class="mx-sel" data-msur="${esc(s.id)}" aria-label="${esc(mxL("as"))}">${MS_ROLES.map(([r, l]) => `<option value="${r}" ${u.role === r ? "selected" : ""}>${esc(mxL(l))}</option>`).join("")}</select>`;
     return `<div class="ms-row ${s.plays ? "" : "off"} ${MS.flash === s.id ? "flash" : ""}" data-msrow="${esc(s.id)}">
       <div class="ms-h">${MS.ren === s.id ? `<input class="b-in ms-name" data-msrenin="${esc(s.id)}" value="${esc(s.name)}" maxlength="40">`
         : `<b data-no-tr>${esc(s.name)}</b>`}<small>${esc(what)}${s.plays ? "" : " · " + mxL("can't play on this PC")}</small>
@@ -150,9 +158,9 @@ function msHTML() {
         <button class="ghost sm" data-msren="${esc(s.id)}">${MS.ren === s.id ? mxL("Done") : mxL("Rename")}</button>
         <button class="ghost sm" data-msrm="${esc(s.id)}">${MS.sure === s.id ? mxL("Sure? Click again") : mxL("Remove")}</button></div>
       <div class="ms-u"><span class="sub">${mxL("Play it in")}</span>
-        <select class="mx-sel" data-msug="${esc(s.id)}">${gs.map(g => `<option value="${esc(g)}" ${u.g === g ? "selected" : ""}>${esc(g === "all" ? mxL("All genres") : g)}</option>`).join("")}</select>
+        <select class="mx-sel" data-msug="${esc(s.id)}" aria-label="${esc(mxL("Play it in"))}">${gs.map(g => `<option value="${esc(g)}" ${u.g === g ? "selected" : ""}>${esc(g === "all" ? mxL("All genres") : g)}</option>`).join("")}</select>
         <span class="sub">${mxL("as")}</span>${roleSel}
-        <select class="mx-sel" data-msuw="${esc(s.id)}">${MS_W.map(([w, l]) => `<option value="${w}" ${u.w === w ? "selected" : ""}>${esc(mxL(l))}</option>`).join("")}</select>
+        <select class="mx-sel" data-msuw="${esc(s.id)}" aria-label="${esc(mxL("How often"))}">${MS_W.map(([w, l]) => `<option value="${w}" ${u.w === w ? "selected" : ""}>${esc(mxL(l))}</option>`).join("")}</select>
         <button class="go small ms-go" data-msuse="${esc(s.id)}" ${s.plays ? "" : "disabled"}>${mxL("Use it")}</button>
         <button class="ghost sm" data-mstry="${esc(s.id)}" ${s.plays ? "" : "disabled"} title="${esc(mxL("Opens your newest beat in Edit a beat with this sound in place - press Make the new version to hear it"))}">${mxL("Hear it in a beat")}</button></div>
       <div class="ms-uses">${used.length ? `<span class="sub">${mxL("Used in:")}</span>${uses}`
@@ -181,22 +189,21 @@ function msPickHTML() {   // the same categorized picker as + Add, choosing the 
   const items = left.filter(c => (!MS.pkFam || (c.fam || "Yours") === MS.pkFam) && (!MS.pkFeel || String(c.feel || "").split(" ").includes(MS.pkFeel))
     && (!q || c.name.toLowerCase().includes(q)));
   const fchip = (v, l, on) => `<button class="chip ${on ? "on" : ""}" data-mspkfam="${esc(v)}">${l}</button>`;
-  return `<div class="pick-panel mx-ipick" data-pv-genre="${esc(MX.genre === "all" ? "" : MX.genre)}">${tabs}
+  return `<div class="pick-panel mx-ipick" data-pv-genre="${esc(mxParent(MX.genre))}">${tabs}
     <div class="pick-top"><input id="ms-pk-q" placeholder="${esc(mxL("Search instruments…"))}" value="${esc(MS.pkQ)}" spellcheck="false">
-      <span class="sub">${esc(mxL("Hover an instrument to hear it"))}</span></div>
+      <span class="sub">${esc(mxL("Hover an instrument to hear it (keyboard: P)"))}</span></div>
     <div class="pick-fams">${fchip("", esc(mxL("All")), !MS.pkFam)}${fams.map(f => fchip(f, esc(mxL(f)), MS.pkFam === f)).join("")}</div>
     <div class="pick-feels"><span class="sub">${mxL("Feel")}</span>${(window.IP_FEELS || []).map(([v, l]) => `<button class="chip ip-feel ${MS.pkFeel === v ? "on" : ""}" data-mspkfeel="${v}">${mxL(l)}</button>`).join("")}</div>
     <div class="pick-grid">${items.map(c => `<button class="chip ${MS.base === c.id ? "on" : ""}" data-msbase="${esc(c.id)}" data-pv-kind="inst" data-pv-name="${esc(c.id)}" data-no-tr>${esc(c.name)}</button>`).join("")
       || `<span class="sub">${mxL("Nothing matches - try another feel or family")}</span>`}</div></div>`;
 }
 
-async function msSaveScope(g) {   // the Mixer settings of one genre (or all), saved right away
-  const c = MX.cfg || (MX.cfg = {genres: {}});
-  const T = g === "all" ? (c.all = c.all || {}) : ((c.genres = c.genres || {})[g] = c.genres[g] || {});
+async function msSaveScope(g) {   // the Mixer settings of one genre or style (or all), saved right away
+  const T = mxTarget(g);
   await mxFlush();   // a Mixer change still on its way goes first
   const r = await api("/api/mixer/save", {genre: g, inst: T.inst || {}, volume: T.volume || {}, mute: T.mute || [], rules: T.rules || {}, feel: T.feel || {}});
   if (r.ok) { MX.cfg = r.settings; toast(mxL("Saved - your next {0} beats use it", g === "all" ? mxL("beats") : g)); }
-  else toast(mxL("Couldn't save") + (r.why ? ": " + r.why : ""));
+  else toast(mxL("Couldn't save") + (r.why ? ": " + mxL(r.why) : ""));
   return !!r.ok;
 }
 
@@ -234,6 +241,7 @@ function msWire(el) {
     const isNew = !upd;
     if (r.name) MS.name = r.name;                                            // (renamed if he already had that name)
     toast(isNew ? mxL("Saved: {0} - now choose where it plays (below)", MS.name) : mxL("Saved: {0}", MS.name), 4200);
+    if (msOwnFile()) MS.base = MS.base.replace(/my_.*$/, r.id);               // (the new sound has its own copy of the recording)
     MS.editId = r.id; MS.flash = r.id;
     await msLoad(); await mxLoad();
     const row = document.querySelector(`[data-msrow="${CSS.escape(r.id)}"]`); if (row) row.scrollIntoView({behavior: "smooth", block: "center"});
@@ -244,7 +252,7 @@ function msWire(el) {
     if (s.type === "drum") { MS.src = "drum"; MS.dpart = s.part; }
     redraw(); const ed = $(".ms-ed"); if (ed) ed.scrollIntoView({behavior: "smooth", block: "start"});
   });
-  on("[data-pvsound]", "click", e => { if (window.pvPlay) pvPlay("inst", e.currentTarget.dataset.pvsound, MX.genre === "all" ? "" : MX.genre); });
+  on("[data-pvsound]", "click", e => { if (window.pvPlay) pvPlay("inst", e.currentTarget.dataset.pvsound, mxParent(MX.genre)); });
   on("[data-msren]", "click", async e => {
     const id = e.currentTarget.dataset.msren;
     if (MS.ren === id) {
@@ -265,11 +273,12 @@ function msWire(el) {
     const r = await api("/api/mine/remove", {id});
     if (r.ok) {
       for (const x of msUses(id)) {   // and out of the Mixer settings that used it
-        const c = MX.cfg, T = x.g === "all" ? c.all : c.genres[x.g];
+        const T = mxTarget(x.g);
         delete T.inst[x.role][id]; if (!Object.keys(T.inst[x.role]).length) delete T.inst[x.role];
         await msSaveScope(x.g);
       }
       if (MS.editId === id) { MS.editId = ""; }
+      if (msOwnFile() && MS.base.endsWith(":" + id)) { MS.base = ""; MS.r = {}; }
       toast(mxL("Removed - imported files were moved to the _to_delete folder, not deleted"));
     } else toast(mxL("Couldn't do that") + (r.why ? ": " + mxL(r.why) : ""));
     await msLoad(); await mxLoad();
@@ -279,8 +288,7 @@ function msWire(el) {
   on("[data-msuw]", "change", e => { MS.use[e.currentTarget.dataset.msuw].w = +e.currentTarget.value; });
   on("[data-msuse]", "click", async e => {
     const id = e.currentTarget.dataset.msuse, u = MS.use[id], s = MS.list.find(x => x.id === id) || {};
-    const c = MX.cfg || (MX.cfg = {genres: {}});
-    const T = u.g === "all" ? (c.all = c.all || {}) : ((c.genres = c.genres || {})[u.g] = c.genres[u.g] || {});
+    const T = mxTarget(u.g);
     T.inst = T.inst || {}; (T.inst[u.role] = T.inst[u.role] || {})[id] = u.w;
     if (!await msSaveScope(u.g)) return mxLoad();   // not saved: show what the studio really has
     MS.flash = "";
@@ -291,7 +299,7 @@ function msWire(el) {
   on("[data-mstry]", "click", async e => {   // straight into Edit a beat: his newest beat with this sound in place
     const id = e.currentTarget.dataset.mstry, u = MS.use[id] || {}, s = MS.list.find(x => x.id === id) || {};
     const beats = (typeof BEATS !== "undefined" ? BEATS : []).filter(b => b.mixer);
-    const pickB = (u.g && u.g !== "all" && beats.find(b => String(b.genre || "").toLowerCase() === u.g)) || beats[0];
+    const pickB = (u.g && u.g !== "all" && beats.find(b => String(b.genre || "").toLowerCase() === mxParent(u.g))) || beats[0];
     if (!pickB) return toast(mxL("No beats to try it on yet - make a beat first"));
     MX.tab = "beat"; MX.info = null; mxDraw();
     await mxLoadBeat(pickB.name);
@@ -310,7 +318,7 @@ function msWire(el) {
   });
   on("[data-msunuse]", "click", async e => {
     const [id, g, role] = e.currentTarget.dataset.msunuse.split("|");
-    const c = MX.cfg, T = g === "all" ? c.all : c.genres[g];
+    const T = mxTarget(g);
     if (T && T.inst && T.inst[role]) { delete T.inst[role][id]; if (!Object.keys(T.inst[role]).length) delete T.inst[role]; }
     await msSaveScope(g); redraw();
   });
@@ -322,12 +330,15 @@ function msWire(el) {
     MS.imp.files = fs; MS.imp.report = null;
     if (!MS.imp.name && fs.length) MS.imp.name = (sel === "#ms-fN" && fs[0].webkitRelativePath ? fs[0].webkitRelativePath.split("/")[0] : fs[0].name.replace(/\.[^.]+$/, "")).slice(0, 40);
     if (!fs.length) toast(mxL("No audio files there (WAV, FLAC, OGG, MP3, AIFF)"));
+    MS.imp.hint = ""; MS.imp.guessing = null;
+    if (sel === "#ms-f1" && fs.length) msGuess(fs[0]);
     redraw();
   }; });
-  on("[data-msiname]", "input", e => { MS.imp.name = e.currentTarget.value; const b = $("[data-msimport]"); if (b) b.disabled = !(MS.imp.files && MS.imp.files.length && MS.imp.name.trim()); });
+  on("[data-msipart]", "click", e => { MS.imp.part = e.currentTarget.dataset.msipart; redraw(); });
+  on("[data-msiname]", "input", e => { MS.imp.name = e.currentTarget.value; const b = $("[data-msimport]"); if (b) b.disabled = !(MS.imp.files && MS.imp.files.length && MS.imp.name.trim()) || !!MS.imp.guessing; });
   on("[data-mskind]", "click", e => { MS.imp.kind = e.currentTarget.dataset.mskind; redraw(); });
   on("[data-msimport]", "click", async () => {
-    const I = MS.imp, fs = (I.files || []).slice(0, 128);
+    const I = MS.imp, part = msImpPart(), fs = (I.files || []).slice(0, part === "inst" ? 128 : 9);   // (a drum has 8 strokes at most: with a ninth the studio says so)
     const tok = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
     let n = 0;
     for (const f of fs) {
@@ -336,16 +347,27 @@ function msWire(el) {
       try { await fetch(`/api/mine/upload?tok=${tok}&fn=${encodeURIComponent(f.name)}`, {method: "POST", body: f}); } catch (_) {}
     }
     I.busy = mxL("Checking the sounds…"); redraw();
-    const r = await api("/api/mine/import", {tok, name: I.name, kind: I.kind});
+    const r = await api("/api/mine/import", {tok, name: I.name, kind: part === "inst" ? I.kind : part});
     I.busy = ""; I.report = {...r, name: I.name};
-    if (r.ok) { I.files = null; I.name = ""; await msLoad(); await mxLoad(); } else redraw();
+    if (r.ok) { I.files = null; I.name = I.part = I.hint = ""; await msLoad(); await mxLoad(); } else redraw();
   });
+}
+
+async function msGuess(f) {   // lights the button of the drum the file probably is; a click on another one wins
+  if (f.size > 8 * 1024 * 1024) return;   // (no single hit is that big)
+  const I = MS.imp;
+  let r = {};
+  I.guessing = f;                         // (Import waits: he sees what is lit before he presses it)
+  try { r = await (await fetch(`/api/mine/guess?fn=${encodeURIComponent(f.name)}`, {method: "POST", body: f})).json(); } catch (_) {}
+  if (I.guessing !== f) return;           // he picked something else meanwhile
+  I.guessing = null; I.hint = r.part || "";
+  mxDraw();
 }
 
 function msListen(restart) {
   if (MS.playing && !restart) { if (window.pvStop) pvStop(); MS.playing = false; return mxDraw(); }
   if (!MS.base || !window.pvPlayUrl) return;
-  const g = MX.genre === "all" ? "" : MX.genre;
+  const g = mxParent(MX.genre);
   const url = `/api/mine/preview?base=${encodeURIComponent(MS.base)}&r=${encodeURIComponent(JSON.stringify(MS.r))}&genre=${encodeURIComponent(g)}`;
   if (window.pvStop) pvStop();
   MS.playing = true;

@@ -23,6 +23,9 @@ STUDIO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if STUDIO not in sys.path:
     sys.path.insert(0, STUDIO)
 
+import speed  # noqa: E402
+speed.full_speed()
+
 # the studio must never touch the real folders of whoever runs the tests
 _TMP = tempfile.mkdtemp(prefix="beatlab_tests_")
 os.environ["BEATLAB_DATA"] = _TMP   # beats + logs of the test run live here, never in the real studio

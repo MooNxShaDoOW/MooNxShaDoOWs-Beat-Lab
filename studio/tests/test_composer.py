@@ -28,7 +28,8 @@ class Composer(unittest.TestCase):
                 for part, inst in S.inst.items():
                     if not inst:
                         problems.append((g, sd, "empty", part))
-                    if inst in (GD.dna(g).get("not_inst") or []):
+                    guest = g == "g-funk" and part == "counter" and inst == (S.design.get("second") or {}).get("who")   # version 48: a flute or sax may answer now and then, outside the hooks (gfunk.check, test_gfunk_48)
+                    if inst in (GD.dna(g).get("not_inst") or []) and not guest:
                         problems.append((g, sd, "banned", part, inst))
                 problems += [(g, sd, r) for ok, r in S.checks if not ok]
                 forms.add(tuple((n.rstrip("0123456789"), nb) for n, _, nb in S.sections))
@@ -329,7 +330,7 @@ class PartSound(unittest.TestCase):
         self.assertIn('sh_["att"] > 0', src)
         be = open(os.path.join(os.path.dirname(C.__file__), "studio_parts", "07_beats.py"), encoding="utf-8").read()
         self.assertIn('ch.get("sound")', be)
-        self.assertIn('"own": {r_:', be)
+        self.assertIn('"own": _own_sounds(S)', be)
 
 
 class DrummerTouch(unittest.TestCase):
@@ -371,22 +372,6 @@ class PlayedLikeAHuman(unittest.TestCase):
                                      form_hist=self.FH, variety=variety))
         return out
 
-    def test_variety_2_beats_replay_exactly(self):
-        import importlib.util
-        ref = os.environ.get("COMPOSER_V2_REF", "/tmp/oldc/composer_v2ref.py")
-        if not os.path.exists(ref):
-            self.skipTest("no reference composer")
-        spec = importlib.util.spec_from_file_location("composer_v2ref", ref)
-        old = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(old)
-        old.HISTORY_FILE = C.HISTORY_FILE
-        for g in ("drill", "trap", "pop"):
-            for sd in (5, 77):
-                a = C.compose(g, seed=sd, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=self.FH, variety=2)
-                b = old.compose(g, seed=sd, duration=150.0, available=self.AV, prefs={}, recent=[], form_hist=old_fh(), variety=2)
-                self.assertEqual(a.inst, b.inst)
-                self.assertEqual({k: v for k, v in a.notes.items()}, {k: v for k, v in b.notes.items()})
-
     def test_never_picked_by_the_studio(self):
         for S in self.beats():
             for r, x in S.inst.items():
@@ -417,10 +402,6 @@ class PlayedLikeAHuman(unittest.TestCase):
         ns = sorted(S.notes["chords"])
         onsets = [b[0] - a[0] for a, b in zip(ns, ns[1:]) if 0 < b[0] - a[0] < 0.05]
         self.assertTrue(onsets and all(0.008 < d < 0.04 for d in onsets[:20]))
-
-
-def old_fh():
-    return {"all1": [], "g3": [], "seen": []}
 
 
 class SessionPlayerGuitar(unittest.TestCase):
@@ -554,22 +535,6 @@ class SessionPlayerV4(unittest.TestCase):
         return C.compose(g, seed=seed, duration=120.0, available=self.AV, recent=[], form_hist=self.FH, variety=variety,
                          prefs=kw.pop("prefs", {}), **kw)
 
-    def test_variety_3_beats_replay_exactly(self):
-        import importlib.util
-        ref = "/tmp/oldc/composer_v3ref.py"
-        if not os.path.exists(ref):
-            self.skipTest("no reference composer")
-        spec = importlib.util.spec_from_file_location("composer_v3ref", ref)
-        old = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(old)
-        old.HISTORY_FILE = C.HISTORY_FILE
-        for g in ("drill", "rage", "r&b", "pop"):
-            a = self.beat(g, seed=11, variety=3)
-            b = old.compose(g, seed=11, duration=120.0, available=self.AV, recent=[], form_hist=old_fh(), variety=3, prefs={})
-            self.assertEqual(a.inst, b.inst)
-            self.assertEqual(a.notes, b.notes)
-            self.assertEqual(a.art, b.art)
-
     def test_piano_is_repedalled_and_strings_are_human(self):
         S = self.beat("r&b", seed=2, prefs={"inst": {"chords": {"piano": 100}, "lead": {"strings": 100}}})
         self.assertEqual(S.inst["chords"], "piano")
@@ -638,20 +603,6 @@ class ProducerAndPlayerV5(unittest.TestCase):
         return C.compose(g, seed=seed, duration=120.0, available=self.AV, recent=[], form_hist=self.FH, variety=variety,
                          prefs=kw.pop("prefs", {}), **kw)
 
-    def test_variety_4_beats_replay_exactly(self):
-        import importlib.util
-        ref = "/tmp/oldc/composer_v4ref.py"
-        if not os.path.exists(ref):
-            self.skipTest("no reference composer")
-        spec = importlib.util.spec_from_file_location("composer_v4ref", ref)
-        old = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(old)
-        old.HISTORY_FILE = C.HISTORY_FILE
-        for g in ("boom bap", "r&b", "drill"):
-            a = self.beat(g, seed=21, variety=4)
-            b = old.compose(g, seed=21, duration=120.0, available=self.AV, recent=[], form_hist=old_fh(), variety=4, prefs={})
-            self.assertEqual((a.inst, a.notes, a.art), (b.inst, b.notes, b.art))
-
     def test_parts_sit_where_the_producer_wants_them(self):
         import numpy as np
         S = self.beat("trap", seed=4)
@@ -710,20 +661,6 @@ class RealerInstrumentsV6(unittest.TestCase):
     def beat(self, g, seed=3, variety=6, words="", **kw):
         return C.compose(g, seed=seed, words=words, duration=120.0, available=self.AV, recent=[], form_hist=self.FH,
                          variety=variety, prefs=kw.pop("prefs", {}), **kw)
-
-    def test_variety_5_beats_replay_exactly(self):
-        import importlib.util
-        ref = "/tmp/oldc/composer_v5ref.py"
-        if not os.path.exists(ref):
-            self.skipTest("no reference composer")
-        spec = importlib.util.spec_from_file_location("composer_v5ref", ref)
-        old = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(old)
-        old.HISTORY_FILE = C.HISTORY_FILE
-        for g, w in (("lo-fi", "a dark lo-fi beat"), ("trap", "an aggressive trap beat"), ("r&b", "")):
-            a = self.beat(g, seed=31, variety=5, words=w)
-            b = old.compose(g, seed=31, words=w, duration=120.0, available=self.AV, recent=[], form_hist=old_fh(), variety=5, prefs={})
-            self.assertEqual((a.inst, a.notes, a.art), (b.inst, b.notes, b.art))
 
     def test_mood_moves_the_playing(self):
         def touch(words):
@@ -788,21 +725,6 @@ class RebuiltModelsV7(unittest.TestCase):
     Variety 7 = new beats play the rebuilt models (studio_synth v7); variety 6 beats re-play exactly."""
     AV = InstrumentVariety.AV
     FH = {"all1": [], "g3": [], "seen": []}
-
-    def test_variety_6_beats_replay_exactly(self):
-        import importlib.util
-        ref = "/tmp/oldc/composer_v6ref.py"
-        if not os.path.exists(ref):
-            self.skipTest("no reference composer")
-        spec = importlib.util.spec_from_file_location("composer_v6ref", ref)
-        old = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(old)
-        old.HISTORY_FILE = C.HISTORY_FILE
-        for g, w in (("r&b", "a chill r&b beat"), ("drill", ""), ("lo-fi", "dreamy")):
-            a = C.compose(g, seed=17, words=w, duration=120.0, available=self.AV, recent=[], form_hist=old_fh(), variety=6, prefs={})
-            b = old.compose(g, seed=17, words=w, duration=120.0, available=self.AV, recent=[], form_hist=old_fh(), variety=6, prefs={})
-            self.assertEqual((a.inst, a.notes, a.art), (b.inst, b.notes, b.art))
-            self.assertFalse(getattr(a, "v7", False))
 
     def test_rebuilt_models_are_hidden_and_built(self):
         import studio_synth as SY

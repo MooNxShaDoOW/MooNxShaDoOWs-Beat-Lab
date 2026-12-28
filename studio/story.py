@@ -161,6 +161,9 @@ def lead_in(S, seed, strict=False, hook_drop=None):
     ways = [w for w in INTO.get(S.genre) or INTO["hip hop"] if not (hook_drop == "on" and w == "drums")]   # ("on" = the drums do stop)
     r.shuffle(ways)
     order = list(dict.fromkeys(ways))
+    import tuning
+    if tuning.now() >= 53 and hook_drop != "on" and S.genre not in ("trap", "drill", "rage", "plugg", "phonk"):   # two ways a beat, and only one of them a full stop: three different tricks in three minutes were a show, not a song
+        order = [w for i, w in enumerate(order) if w not in ("stop", "alone") or not any(q in ("stop", "alone") for q in order[:i])][:2]
     said, i = [], 0
     for j, (k, b0, nb) in enumerate(S.sections):
         if not k.startswith("hook") or not j or S.sections[j - 1][0].startswith(("intro", "hook")) or S.sections[j - 1][2] < 4 * pf:

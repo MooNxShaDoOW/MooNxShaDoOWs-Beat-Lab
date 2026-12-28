@@ -10,6 +10,7 @@ folder. GitHub runs them on every push (`.github/workflows/tests.yml`).
 | `test_structure.py` | all parts of `studio_mcp` load, exactly two tools, no undefined names, `.bat` rules (CRLF, no PowerShell) |
 | `test_length.py` | a beat lands near the length asked for; over five minutes it has no hooks and keeps moving |
 | `test_downloads_are_checked.py` | Setup fetches only what is played, and opens nothing before its fingerprint was checked |
+| `test_no_old_engine.py` | without the composer the studio says so (Setup -> Repair) and starts nothing; no function in `studio_parts` is left without a user |
 | `test_ui_works.py` | every button has its route, every Mixer choice is one the composer obeys |
 | `test_gfunk_*.py`, `test_real_*.py` | each genre keeps to its own rules |
 | `test_form.py` | song forms at every tempo: intro, max 3 equal hooks, Hook 1 at 0:30-1:02, sane bridges and outros |

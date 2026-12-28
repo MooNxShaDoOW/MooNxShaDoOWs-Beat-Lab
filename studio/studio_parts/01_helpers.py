@@ -1,4 +1,4 @@
-"""MooNxShaDoOW's Beat Lab - studio part 01: helpers: audio analysis, the vocal separator, the second ear (Audiobox), guide instrumentals.
+"""MooNxShaDoOW's Beat Lab - studio part 01: helpers: audio analysis, the vocal separator, the second ear (Audiobox), clean reference stems.
 
 Not a module of its own: studio_mcp.py loads every part, in order, into ONE shared namespace, so the parts
 use each other's names freely (and `import studio_mcp as S` still reaches everything). Edit here; the line
@@ -66,7 +66,53 @@ def _unique_path(path: str) -> str:
     if not os.path.exists(path):
         return path
     base, ext = os.path.splitext(path)
-    return f"{base}_{time.strftime('%H%M%S')}{ext}"
+    t = time.time()
+    while os.path.exists(path):
+        path, t = f"{base}_{time.strftime('%H%M%S', time.localtime(t))}{ext}", t + 1
+    return path
+
+PART_END = ".beatlab-part"   # a finished file on its way into the beats folder
+
+def _deliver(made: str, final: str) -> str:
+    """Puts a FINISHED file into the beats folder in one step: a beat is made in a work folder, so closing the window or a power cut in the middle
+    never leaves half an MP3 among the beats. Returns where it is (a name taken meanwhile gets the time behind it)."""
+    os.makedirs(os.path.dirname(final), exist_ok=True)
+    part = f"{final}.{os.getpid()}{PART_END}"
+    try:
+        shutil.copyfile(made, part)   # (the work folder is often on another disk: a move would be a copy anyone can see growing)
+        final = _unique_path(final)
+        import safe_files as SF_
+        SF_.swap(part, final)
+    finally:
+        if os.path.exists(part):
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+    return final
+
+# the studio's work folders in the temp folder. A stopped job removes its own; these are left when the program was closed in the middle
+WORK_SHORT = ("stems_check_", "remix_", "demucs_stems_", "balance_", "split_", "ref_inspect_", "mix_split_", "exact_restyle_", "style_guide_")
+WORK_LONG = ("composed_", "stemless_", "pro_export_", "style_song_", "aes_probe_", "sep_probe_", "vprobe_")   # another window may be using one: only after hours
+
+def _drop_left_work(before: float) -> int:
+    """Deletes the studio's own left-over work: older than `before` (WORK_SHORT), older than six hours (WORK_LONG and files that never arrived). Bytes freed."""
+    freed, tmp, old = 0, tempfile.gettempdir(), min(before, time.time() - 6 * 3600)
+    for folder, begins, ends, limit in ((tmp, WORK_SHORT, "", before), (tmp, WORK_LONG, "", old), (BEATS_DIR, "", PART_END, old)):
+        try:
+            names = [n_ for n_ in os.listdir(folder) if n_.startswith(begins) and n_.endswith(ends)]
+        except OSError:
+            continue
+        for n_ in names:
+            fp = os.path.join(folder, n_)
+            try:
+                if os.path.getmtime(fp) < limit:
+                    sz = _dir_size(fp) if os.path.isdir(fp) else os.path.getsize(fp)
+                    shutil.rmtree(fp) if os.path.isdir(fp) else os.remove(fp)
+                    freed += sz
+            except Exception:
+                pass   # in use - next time
+    return freed
 
 def _short_key(musical_key: str) -> str:
     m = re.match(r"\s*([A-Ga-g])\s*([#b]?)\s*(major|minor|maj|min|m)?", str(musical_key))
@@ -79,11 +125,24 @@ def _short_key(musical_key: str) -> str:
 def _clamp_dur(seconds: float) -> int:
     return int(max(MIN_DUR, min(MAX_DUR, round(float(seconds)))))
 
+def _other_computer(path: str) -> bool:
+    """A path to another computer (two backslashes, its name, ...) that isn't one of the studio's own folders. Only looking at such a path already
+    sends this PC's Windows login there - and it may come from a web page an assistant has read."""
+    p = str(path).replace("/", "\\")
+    if not p.startswith("\\\\") or re.match(r"\\\\\?\\[a-zA-Z]:\\", p):
+        return False
+    p = os.path.normcase(os.path.normpath(p))
+    return not any(p.startswith(os.path.normcase(os.path.normpath(d_)).rstrip("\\") + "\\") for d_ in [BEATS_DIR, *SEARCH_DIRS])
+
 def resolve_audio(path_or_name: str) -> str:
     """Exact path, then exact file name, then a fuzzy match only if exactly one file matches."""
     if not path_or_name:
         return ""
-    norm = os.path.normpath(str(path_or_name).strip().strip('"'))
+    raw = str(path_or_name).strip().strip('"')
+    if _other_computer(raw):
+        _warn("a song on another computer isn't opened by its network address - copy it to this PC, or give the network folder a drive letter")
+        return ""
+    norm = os.path.normpath(raw)
     if os.path.isfile(norm):
         return norm
     target = os.path.basename(norm).lower()
@@ -173,7 +232,8 @@ def _analyze_rhythm_and_pitch(y_drm, y_bas, y_mel, y_vox, sr, raw_bpm):
 
 def _run_demucs(model: str, device: str, out_dir: str, audio_path: str):
     subprocess.run([DEMUCS_PY, "-m", "demucs", "-n", model, "-d", device, "-o", out_dir, audio_path],
-                   check=True, capture_output=True, text=True, encoding="utf-8", errors="ignore")
+                   check=True, capture_output=True, text=True, encoding="utf-8", errors="ignore", stop=_stop_point,
+                   timeout=7200)      # (a slow processor and a long song: Stop works meanwhile)
 
 SEP_PY = os.path.join(STUDIO_DIR, ".sep_venv", "Scripts", "python.exe")   # the new separator's own environment
 SEP_CFG = os.path.join(_sp.LOG_DIR, "sep_models.json")                    # written by install_separator.bat / its A/B test
@@ -188,8 +248,9 @@ def _sep_cfg() -> dict:
 
 
 def _sep_on() -> bool:
+    """The better separator, on a PC that can run it: on the processor it needs about 20 times the song's length, Demucs about once."""
     c = _sep_cfg()
-    return bool(c.get("use") and c.get("stems") and os.path.exists(SEP_PY))
+    return _gfx.has_card() and bool(c.get("use") and c.get("stems") and os.path.exists(SEP_PY))
 
 
 def _addon_run(py: str, script: str, args: list, timeout: int, cpu_ok: bool = True) -> dict:
@@ -201,7 +262,7 @@ def _addon_run(py: str, script: str, args: list, timeout: int, cpu_ok: bool = Tr
         if cpu:
             env["CUDA_VISIBLE_DEVICES"] = ""
         r = subprocess.run([py, os.path.join(STUDIO_DIR, script)] + list(args), capture_output=True, text=True,
-                           encoding="utf-8", errors="ignore", timeout=timeout, env=env,
+                           encoding="utf-8", errors="ignore", timeout=timeout, env=env, stop=_stop_point,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         lines = [l for l in (r.stdout or "").strip().splitlines() if l.startswith("{")]
         js = _json.loads(lines[-1]) if lines else {}
@@ -250,7 +311,7 @@ def _dereverb_melody(path: str) -> bool:
     """The melody part's reverb tails pulled back (the 'echoing, not in place' sound) - ON THE MELODY ONLY,
     blended so it stays natural. Returns True if applied."""
     c = _sep_cfg()
-    if not (c.get("use") and c.get("dereverb") and os.path.exists(SEP_PY)):
+    if not (_sep_on() and c.get("dereverb")):
         return False
     dry = path[:-4] + "_dry.wav"
     try:
@@ -269,7 +330,6 @@ AES_PY = os.path.join(STUDIO_DIR, ".aes_venv", "Scripts", "python.exe")   # Head
 if not os.path.exists(AES_PY):   # 18 Dec, slim_studio.py: the second ear moved into the separator's env (same PyTorch)
     AES_PY = os.path.join(STUDIO_DIR, ".sep_venv", "Scripts", "python.exe")
 AES_CFG = os.path.join(_sp.LOG_DIR, "aes_models.json")
-AES_AUD_W = 0.20     # audition score per production-quality point (only once MooNxShaDoOW let it vote)
 AES_PQ_REF = 7.0     # the grade moves +-0.5 around this production quality (voting only)
 
 
@@ -314,63 +374,6 @@ def _aes_score(paths: list, timeout: int = 0) -> dict:
         raise
 
 
-MEL_REL_MIN_DB = -6.0     # melodic genres: the lead instruments (melody part) at least this loud vs the drums...
-MEL_REL_AIM_DB = -3.0     # ...and raised toward this when they're buried (max +MEL_BOOST_MAX_DB)
-MEL_BOOST_MAX_DB = 6.0
-
-
-def _balance_check(wav: str, bpm: float, h1: float) -> bool:
-    """Split the take once (kept for the rebuild) and measure the melody part (oud, qanun, strings...) against the drums
-    over the body. True = the lead instruments are buried -> rebuild with the melody raised (a level move on ONE part)."""
-    cdir = tempfile.mkdtemp(prefix="balance_")
-    st = _split_6stems_or_4stems(wav, cdir)
-    _STAGE["sep_cache"] = {"src": wav, "mtime": os.path.getmtime(wav), "dir": cdir, "stems": dict(st)}
-    def rms(p):
-        y, sr = librosa.load(p, sr=22050, mono=True)
-        bar = 240.0 / float(bpm or 120)
-        a, b = int(max(0.0, float(h1 or 0) - bar) * sr), int(max(len(y) / sr - 16.0, 1.0) * sr)
-        y = y[a:b] if b > a + sr else y
-        return float(np.sqrt(np.mean(y ** 2)) + 1e-9)
-    rel = float(20 * np.log10(rms(st["other"]) / rms(st["drums"])))
-    buried = rel < MEL_REL_MIN_DB
-    boost = float(min(MEL_BOOST_MAX_DB, MEL_REL_AIM_DB - rel)) if buried else 0.0
-    _STAGE["balance"] = {"rel_db": round(rel, 1), "boost_db": round(boost, 1)}
-    if buried:
-        _STAGE["mel_boost_db"] = boost
-    return buried
-
-
-GUIDE_INST_DIR = os.path.join(STUDIO_DIR, "cache", "guide_instrumentals")
-
-
-def _guide_instrumental(path: str) -> str:
-    """A genre guide song with the singer removed (drums + bass + instruments), made once per song and kept.
-    MooNxShaDoOW 12/15: the melody 'filtered every second, no identity', oud almost silent - the engine was reworking the
-    guide's VOICE into an instrument."""
-    os.makedirs(GUIDE_INST_DIR, exist_ok=True)
-    h = hashlib.md5(f"{os.path.abspath(path)}|{os.path.getsize(path)}".encode("utf-8", "ignore")).hexdigest()[:16]
-    out = os.path.join(GUIDE_INST_DIR, f"{h}.wav")
-    if os.path.exists(out) and os.path.getsize(out) > 100000:
-        _GUIDE["novox"] = "reused"
-        return out
-    work = tempfile.mkdtemp(prefix="split_")
-    try:
-        st = _split_6stems_or_4stems(path, work)
-        parts = [st[k] for k in ("drums", "bass", "other") if st.get(k) and os.path.exists(st[k])]
-        if len(parts) < 3:
-            raise RuntimeError("separation gave no instrument parts")
-        ys = [sf.read(p_, dtype="float32", always_2d=True) for p_ in parts]
-        n = min(len(y) for y, _ in ys)
-        mix = sum(y[:n] for y, _ in ys)
-        pk = float(np.max(np.abs(mix))) + 1e-9
-        sf.write(out + ".tmp.wav", mix / max(1.0, pk / 0.97), ys[0][1], subtype="FLOAT")
-        os.replace(out + ".tmp.wav", out)
-        _GUIDE["novox"] = "made"
-        return out
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-
-
 def _split_6stems_or_4stems(audio_path: str, out_dir: str) -> dict:
     pre_ = _PRE_STEMS.get(audio_path)
     if pre_ and all(os.path.exists(v) for v in pre_.values()):   # a composed beat: its parts were rendered separately
@@ -407,19 +410,19 @@ def _split_6stems_or_4stems(audio_path: str, out_dir: str) -> dict:
             return st
         except Exception as e:
             _warn(f"new separator failed ({str(e)[-80:]}) - used Demucs")
-    for device in ("cuda", "cpu"):
+    for device in (("cuda", "cpu") if _gfx.has_card() else ("cpu",)):
         try:
             _run_demucs("htdemucs", device, out_dir, audio_path)
             sdir = os.path.join(out_dir, "htdemucs", in_name)
             stems = {k: os.path.join(sdir, f"{k}.wav") for k in ("vocals", "drums", "bass", "other")}
             if all(os.path.exists(v) for v in stems.values()):
                 stems["harmony_all"] = stems["other"]
-                if device == "cpu":
+                if device == "cpu" and _gfx.has_card():
                     _warn("Demucs ran on CPU (GPU busy or out of memory) - slower but fine")
                 return stems
         except Exception as e:
             last = str(e)[-160:]
-    raise RuntimeError(f"stem separation failed on GPU and CPU: {last}")
+    raise RuntimeError(f"taking the song apart failed: {last}")
 
 def _robust_bpm(mix_path: str, drums_path: str = "", fallback: float = 0.0) -> float:
     """Tempo over 150 s of the drums stem AND the full song (quiet intros fooled a 45 s drums-only reading:
@@ -436,32 +439,6 @@ def _robust_bpm(mix_path: str, drums_path: str = "", fallback: float = 0.0) -> f
     except Exception:
         pass
     return round(b_mix, 1)
-
-def _extend_guide(path: str, dur: float, bpm: float) -> str:
-    """Make a guide at least `dur` long: after it ends, continue from a bar-aligned point in its middle (the groove,
-    not the intro) with a 2 s crossfade - repeated until long enough, then trimmed to `dur`."""
-    rl = float(librosa.get_duration(path=path))
-    bar = 240.0 / float(bpm or 120)
-    off = max(bar, round(min(40.0, rl * 0.3) / bar) * bar)
-    cur = path
-    outs = []
-    for i in range(6):
-        if float(librosa.get_duration(path=cur)) >= dur:
-            break
-        nxt = os.path.join(tempfile.gettempdir(), f"guide_ext_{os.getpid()}_{i}.wav")
-        subprocess.run([FFMPEG, "-y", "-i", cur, "-ss", f"{off:.3f}", "-i", path, "-filter_complex",
-                        "[0:a][1:a]acrossfade=d=2:c1=tri:c2=tri[o]", "-map", "[o]", "-ar", "44100", "-ac", "2", nxt],
-                       check=True, capture_output=True, text=True)
-        outs.append(nxt)
-        cur = nxt
-    final = os.path.join(tempfile.gettempdir(), f"guide_ext_{os.getpid()}_{int(time.time())}.wav")
-    subprocess.run([FFMPEG, "-y", "-i", cur, "-t", f"{dur:.2f}", "-ar", "44100", "-ac", "2", final], check=True, capture_output=True, text=True)
-    for o in outs:
-        try:
-            os.remove(o)
-        except OSError:
-            pass
-    return final
 
 
 def _build_clean_ref_and_analyze(audio_path: str) -> dict:

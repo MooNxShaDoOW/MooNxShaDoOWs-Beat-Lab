@@ -255,6 +255,27 @@ class StudioWindow : Form
         catch { return false; }
     }
 
+    // the folder was moved or renamed after Setup: Python's starters still point at the old place (moved.bat puts them right, in under a second)
+    void PutRight()
+    {
+        try
+        {
+            string cfg = Path.Combine(studioDir, @".venv\pyvenv.cfg"), bat = Path.Combine(studioDir, "moved.bat");
+            if (!File.Exists(cfg) || !File.Exists(bat)) return;
+            foreach (string line in File.ReadAllLines(cfg))
+            {
+                string[] kv = line.Split(new[] { '=' }, 2);
+                if (kv.Length != 2 || kv[0].Trim() != "home") continue;
+                if (File.Exists(Path.Combine(kv[1].Trim(), "python.exe"))) return;
+                var p = Process.Start(new ProcessStartInfo("cmd.exe", "/c \"\"" + bat + "\"\"")
+                                      { WorkingDirectory = studioDir, UseShellExecute = false, CreateNoWindow = true });
+                p.WaitForExit(60000);
+                return;
+            }
+        }
+        catch { }                                           // starting it the usual way says what is wrong
+    }
+
     void StartServer()
     {
         if (Up()) return;                                   // the studio is already running (on 8765)
@@ -269,6 +290,7 @@ class StudioWindow : Form
         }
         string py = Path.Combine(studioDir, @".venv\Scripts\pythonw.exe");
         if (!File.Exists(py)) py = Path.Combine(studioDir, @".venv\Scripts\python.exe");
+        PutRight();
         string script = Path.Combine(appDir, "studio_app.py");
         if (!File.Exists(py) || !File.Exists(script))
             throw new FileNotFoundException("The studio wasn't found next to this program:\n" + py + "\n" + script);
@@ -316,9 +338,13 @@ class StudioWindow : Form
             if (a.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || a.Uri.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
                 try { Process.Start(a.Uri); } catch { }   // a real web link opens in your browser
         };
-        cw.PermissionRequested += (o, a) => { if (a.PermissionKind == CoreWebView2PermissionKind.Notifications) a.State = CoreWebView2PermissionState.Allow; };
+        cw.PermissionRequested += (o, a) => {   // only for our own page: messages, and the microphone when Record is pressed
+            Uri u;
+            if (!Uri.TryCreate(a.Uri, UriKind.Absolute, out u) || u.Scheme != "http" || u.Host != "127.0.0.1" || u.Port != Port) return;
+            if (a.PermissionKind == CoreWebView2PermissionKind.Notifications || a.PermissionKind == CoreWebView2PermissionKind.Microphone) a.State = CoreWebView2PermissionState.Allow;
+        };
         cw.NewWindowRequested += (o, a) => { a.Handled = true; try { Process.Start(a.Uri); } catch { } };   // links open outside
-        cw.DocumentTitleChanged += (o, a) => { try { Text = cw.DocumentTitle; } catch { } };
+        cw.DocumentTitleChanged += (o, a) => { try { if (cw.DocumentTitle.IndexOf("://") < 0) Text = cw.DocumentTitle; } catch { } };   // (a page without its title yet gives its address)
         string splash = Path.Combine(appDir, @"ui\splash.html");
         if (File.Exists(splash)) web.Source = new UriBuilder(new Uri(splash)) { Query = "port=" + Port }.Uri;   // the port in use
         // when the studio answers, open it

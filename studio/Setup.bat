@@ -2,22 +2,12 @@
 title MooNxShaDoOW's Beat Lab - Setup
 cd /d "%~dp0"
 rem Opens the setup window. The first time it gets the small tools the window needs (uv + Python, about 1 minute).
+if exist moved.bat call moved.bat
 if exist ".venv\Scripts\pythonw.exe" goto gui
 echo ==========================================================================
 echo   MooNxShaDoOW's Beat Lab - Setup
 echo   Getting ready (about a minute) - the setup window opens next.
 echo ==========================================================================
-set "NVSMI=nvidia-smi"
-where nvidia-smi >nul 2>nul || set "NVSMI=%WINDIR%\System32\nvidia-smi.exe"
-"%NVSMI%" >nul 2>nul
-if errorlevel 1 (
-  echo.
-  echo No NVIDIA graphics card or driver was found.
-  echo MooNxShaDoOW's Beat Lab needs an NVIDIA GPU - its AI ears and the vocal separator run on it.
-  echo If you have one, install the driver from nvidia.com/drivers and run Setup again.
-  pause
-  exit /b 1
-)
 echo "%~dp0" | find /i "\AppData\Local\Temp\" >nul
 if not errorlevel 1 (
   echo.

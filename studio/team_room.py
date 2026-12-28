@@ -17,6 +17,7 @@ import random
 import statistics
 
 import gfunk as GF
+import rnbpop as RP
 
 DRAFTS = 16
 EXTRA = 12                                                  # g-funk from version 41: so many drafts more while none passes its check (gfunk.py)
@@ -138,16 +139,26 @@ def measure(S):
     at = lambda kind: [(b0 * bar, (b0 + nb) * bar) for k, _, b0, nb in secs if k == kind and nb]
     hooks = at("hook") or at("bridge") or at("verse")
     verses = at("verse") or hooks
+    plan = getattr(S, "form_plan", None) or {}
+    club = plan.get("kind") == "club"                                         # version 48: a form for DJs is read as it was meant (club_form.py)
+    if club:
+        hooks = [(b0 * bar, (b0 + nb) * bar) for b0, nb in plan["drops"]] or hooks
+        verses = [(b0 * bar, (b0 + nb) * bar) for b0, nb in plan["grooves"]] or hooks
+    if plan.get("kind") == "no hook":                                         # version 49: its verses are the song, not the short breaks between them (genre_ways.py)
+        hooks = verses
     inside = lambda t, sp: any(a - 0.03 <= t < b - 0.03 for a, b in sp)
     dur = lambda sp: sum(b - a for a, b in sp) or 1.0
     M = {}
     count = lambda p: sum(1 for _, q, _v in S.drums if q == p)
     play = max(1.0, n - sum(nb for k, _, _b, nb in secs if k in ("intro", "outro")))
     v16 = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 16
-    cym = ("hat", "ohat") if "on_beat" in ((getattr(S, "design", None) or {}).get("house") or {}) else ("hat",)   # version 41: in house the open hat keeps the time. Bars
+    cym = ("hat", "ohat") if "on_beat" in ((getattr(S, "design", None) or {}).get("house") or {}) or RP.counts(S) else ("hat",)   # version 41: in house the open hat keeps the time. Bars
     #  with only open hats count too, or a beat with two closed hats in all reads as 80 hats a bar (its open hats were in the sum, their bars were not)
     hb = len({int(t / bar + 0.02) for t, q, _ in S.drums if q in cym}) if v16 else play   # (the timekeeper rests now: counted where it plays)
     M["hats"], M["kicks"] = (count("hat") + (count("ohat") if getattr(S, "drummer", None) else 0)) / max(1.0, hb), count("kick") / play
+    if club:                                                                  # (its intro and outro are drums and its breakdown has no kick: counted where the kick is meant to play)
+        on_ = hooks + ([] if verses is hooks else verses)
+        M["kicks"] = sum(1 for t, q, _ in S.drums if q == "kick" and inside(t, on_)) / max(1.0, dur(on_) / bar)
     # the lead (or whoever carries the tune)
     tune = next((p for p in ("lead", "counter", "arp") if S.notes.get(p)), "chords")
     L = sorted(x for x in S.notes.get(tune) or [] if inside(x[0], hooks))
@@ -167,6 +178,9 @@ def measure(S):
     M["space"] = max(0.0, 1.0 - cov / dur(hooks))
     if v16 and L:
         M["voice"] = min(1.0, M["space"] / 0.5)                               # half of every hook is the singer's
+        if plan.get("riff"):                                                  # version 49: drift phonk's cowbell IS the hook; the singer has the verses (genre_ways.py)
+            import genre_ways as GW
+            M["voice"] = GW.voice_room(S)
     iv = [abs(b[1] - a[1]) for a, b in zip(L, L[1:]) if b[0] - a[0] < bar]
     M["steps"] = 1.0 - abs((sum(i <= 4 for i in iv) / len(iv) if iv else 0.5) - 0.72) / 0.5
     # memory: a phrase comes back (rhythm), but not every time as an exact copy
@@ -219,6 +233,12 @@ def measure(S):
     step = (8 if pf > 1 else 4) * bar                                         # counted 8 bars at a time: parts take turns
     cut = lambda sp: [(a + i * step, min(b, a + (i + 1) * step)) for a, b in sp for i in range(max(1, round((b - a) / step)))]
     M["hook"], M["verse"] = statistics.mean(len(on(*s)) for s in cut(hooks)), statistics.mean(len(on(*s)) for s in cut(verses))
+    if plan.get("bare"):                                                      # version 49: a part without chords on purpose is not a thin one: counted where the band plays
+        off_ = [(b0 * bar, (b0 + nb) * bar) for b0, nb in plan["bare"]]
+        full = lambda sp: [s for s in cut(sp) if not inside((s[0] + s[1]) / 2, off_)] or cut(sp)
+        M["hook"], M["verse"] = statistics.mean(len(on(*s)) for s in full(hooks)), statistics.mean(len(on(*s)) for s in full(verses))
+    if club and plan.get("bass_leads"):                                       # the bass is the tune of this drop
+        M["hook"] = statistics.mean(len(on(*s)) + any(s[0] - .03 <= x[0] < s[1] - .03 for x in B) for s in cut(hooks))
 
     def power(sp):
         e = sum(x[3] ** 2 * min(x[2], bar) for p in MEL for x in S.notes.get(p) or [] if inside(x[0], sp)) + sum(1.6 * x[3] ** 2 * min(x[2], bar) for x in B if inside(x[0], sp))
@@ -228,7 +248,7 @@ def measure(S):
     if v16:                                                                   # fuller, not louder: the mix keeps hooks 1.5 dB over the verses
         M["lift"] = sum(expert(g)["lift"]) / 2 if M["hook"] >= M["verse"] else 1.0
     # every 8 bars something is added, taken away or changed
-    step = 8 if pf > 1 else 4
+    step = 8 if pf > 1 or club else 4                                         # (a club form turns every 8 real bars)
     blk = []
     even_ = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 41 and (getattr(S, "design", None) or {}).get("style") in ("jersey club", "milwaukee", "detroit", "crunk")   # their hats keep one speed: the other parts carry the change
     for a in range(0, n, step):
@@ -243,7 +263,7 @@ def measure(S):
         a, b = c(h1), c(h2)
         M["twice"] = 1.0 if v16 and getattr(S, "hooks_same", 0) else min(1.0, 0.35 + 0.35 * len(on(*h1) ^ on(*h2)) + sum(abs(x - y) for x, y in zip(a, b)) / (sum(a) + 0.1) * 1.5)
     else:
-        M["twice"] = 0.7
+        M["twice"] = 1.0 if plan.get("kind") == "no hook" else 0.7            # (no hook on purpose: nothing has to come back the same)
     # hats that change speed; the snare
     H = sorted(t for t, p, _ in S.drums if p == "hat")
     gaps = {round((b - a) / bar * 48) for a, b in zip(H, H[1:]) if b - a < bar / 2}
@@ -269,7 +289,8 @@ def measure(S):
     med = {p: statistics.median(x[1] for x in S.notes[p]) for p in MEL if S.notes.get(p)}
     oct_ = (getattr(S, "design", None) or {}).get("oct") or {}
     med = {p: v + (oct_.get(p, 0) if p in ("lead", "counter") else 0) for p, v in med.items()}
-    near_ = [abs(med[a] - med[b]) for a, b in (("lead", "counter"), ("lead", "arp"), ("counter", "arp"), ("lead", "chords")) if a in med and b in med]
+    turns_ = GF.counts(S) and GF.wider(S) and bool((getattr(S, "design", None) or {}).get("second"))   # version 48: two leads that take turns never meet
+    near_ = [abs(med[a] - med[b]) for a, b in (() if turns_ else (("lead", "counter"),)) + (("lead", "arp"), ("counter", "arp"), ("lead", "chords")) if a in med and b in med]
     mud = [x for p in MEL for x in S.notes.get(p) or []]
     M["room"] = (statistics.mean(min(1.0, d / 6.0) for d in near_) if near_ else 0.8) * (1.0 - min(0.6, 3.0 * sum(x[1] < 45 for x in mud) / max(1, len(mud))))
     # instruments
@@ -293,6 +314,10 @@ def measure(S):
     core = _core(g, (getattr(S, "design", None) or {}).get("style") or "")
     jobs = {"lead": 2.0, "chords": 2.0, "counter": 1.0, "arp": 0.7, "double": 0.6, "pad": 0.7}
     w = sum(jobs[p] for p in inst) or 1.0
+    if GF.counts(S) and GF.wider(S):                                          # version 48: its wider circle of sounds (gfunk.py)
+        core = {**core, **GF.CORE48}
+    if RP.counts(S):                                                          # version 49: the kinds of plain pop (rnbpop.py)
+        core = {**core, **RP.CORE}
     M["faithful"] = min(1.0, sum(jobs[p] * core.get(x, 0.0) for p, x in inst.items()) / w / 0.94)
     return M
 
@@ -363,6 +388,11 @@ def judge(S, recent=()):
     M = measure(S)
     if ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 42 and "low" in X:
         X = dict(X, low=(low_from(S, X["low"][0]), X["low"][1]))
+    if GF.counts(S):
+        import gfunk_play as GP
+        X = GP.marks(S, X)
+    if RP.counts(S):
+        X = RP.marks(S, X)
     marks = {k: _in(M[k], r) for k, r in X.items()}
     for k in ("steps", "memory", "smooth", "evolve", "twice", "hats_move", "backbeat", "room", "blend", "playable", "faithful"):
         marks[k] = max(0.0, min(1.0, M[k]))
@@ -371,12 +401,17 @@ def judge(S, recent=()):
         marks["space"] = max(marks["space"], M["voice"])
         if M["lead"] <= X["lead"][1]:                                         # fewer melody notes: he asked for the room
             marks["lead"] = max(marks["lead"], 0.8)
+    if (getattr(S, "form_plan", None) or {}).get("kind") == "no hook":
+        marks["hook"] = marks["verse"]
     marks["kick_bass"] = _in(M["kick_bass"], (0.45, 1.0)) if g not in ("g-funk", "lo-fi", "boom bap", "r&b", "pop", "hip hop") else 0.8
     marks["fresh"] = fresh(S, list(recent or ()))
     F = getattr(S, "feel", None) or {}                                        # what he set himself is never a fault
     for k, own in (("hats", "hats"), ("slides", "slides"), ("lead", "melody"), ("space", "melody"), ("ext", "chords"), ("hook", "density"), ("verse", "density")):
         if F.get(own) and F.get(own) != "normal":
             marks[k] = max(marks.get(k, 0.8), 0.8)
+    if getattr(S, "character", ""):                                           # version 49: a minimal beat isn't an empty one (character.py)
+        import character as CH
+        marks = CH.excused(S, marks, M, X)
     pi = (getattr(S, "prefs", None) or {}).get("inst") or {}
     if any(pi.get(r) for r in MEL) or S.replay and (S.replay.get("words") or "") and _named(S):
         for k in ("faithful", "blend", "fresh"):
@@ -389,13 +424,19 @@ def judge(S, recent=()):
         out[who] = round(10 * (sum(a * b for a, b in t) / sum(a for a, _ in t)) ** 1.8, 2)   # strict: "fine" everywhere is a 7, not a 9
     broken = [k for k in MUSTS.get(g, ()) if (not st_ or k in ("backbeat", "faithful")) and marks.get(k, 1.0) < 0.5]
     # a failed line of the G-funk check costs once: below, not here too
-    bad = sum(not ok for ok, t in getattr(S, "checks", []) or [] if GF.SAYS not in t)   # the composer's own checks
+    bad = sum(not ok for ok, t in getattr(S, "checks", []) or [] if GF.SAYS not in t and RP.SAYS not in t)   # the composer's own checks
     out["total"] = round((out["Producer"] + out["Session Player"] + 1.3 * out["Head of Quality"]) / 3.3 - 1.5 * len(broken) - 0.8 * bad, 3)
     out["marks"], out["broken"], out["measured"] = {k: round(v, 2) for k, v in marks.items()}, broken, M
-    if GF.counts(S):                                                          # version 41: what isn't g-funk can't win against what is (gfunk.py)
-        out["paper"], out["faults"] = out["total"], [k for ok, k, _ in GF.check(S) if not ok]
+    own_ = held_to(S)
+    if own_:                                                                  # version 41: what isn't g-funk can't win against what is (gfunk.py)
+        out["paper"], out["faults"] = out["total"], [k for ok, k, _ in own_.check(S) if not ok]
         out["total"] = round(out["total"] - (FAULT[0] + FAULT[1] * len(out["faults"]) if out["faults"] else 0.0), 3)
     return out
+
+
+def held_to(S):
+    """The genre's own check this beat is held against, if it has one: gfunk.py (from version 41) or rnbpop.py (plain pop from version 49)."""
+    return next((m for m in (GF, RP) if m.counts(S)), None)
 
 
 def _named(S):
@@ -421,7 +462,7 @@ def _note_bad(seed, e):
         pass
 
 
-def meeting(make, recent=(), drafts=DRAFTS, keep=1, new_seed=None):
+def meeting(make, recent=(), drafts=DRAFTS, keep=1, new_seed=None, memory=True):
     """make(seed) -> a draft. Writes `drafts` of them, lets the experts judge, returns the best `keep` [(S, seed, verdict)], different
     from each other. S.team = what was said (for the report).
     G-funk from version 41: while too few drafts pass its check (gfunk.py), up to EXTRA more are written; then the best one plays and the report says what is missing."""
@@ -447,6 +488,11 @@ def meeting(make, recent=(), drafts=DRAFTS, keep=1, new_seed=None):
         while more < EXTRA and sum(not v.get("faults") for _, _, v in pool) < max(1, keep):
             write()
             more += 1
+    if memory:                                                                # the ideas of many earlier beats (idea_memory.py)
+        import idea_memory as IM
+        IM.weigh(pool, pool[0][0].genre)
+        import rating_push as RT
+        RT.push(pool)
     pool.sort(key=lambda t: -t[2]["total"])
     picked = []
     while pool and len(picked) < max(1, keep):
@@ -467,6 +513,10 @@ def meeting(make, recent=(), drafts=DRAFTS, keep=1, new_seed=None):
 def say(S, v, n, totals, more=0):
     """The meeting in the report's words, put with the producer's checks."""
     k = KNOWS.get(S.genre) or KNOWS["hip hop"]
+    if GF.counts(S) and GF.wider(S):
+        k = GF.knows(k)
+    if RP.counts(S):
+        k = RP.knows(k)
     m = v["marks"]
     lines = []
     for (who, things), knows in zip(WHO.items(), k):
@@ -477,11 +527,18 @@ def say(S, v, n, totals, more=0):
     lines.append((True, f"the team wrote {n} drafts and played the one they agreed on ({v.get('paper', v['total']):.1f}/10 on paper; the drafts ran from {totals[0]:.1f} to {totals[-1]:.1f})"))
     if "faults" in v:
         import session_player as SP
-        lines[-1] = (True, lines[-1][1] + (f"; {more} of them extra, to find one that passes the G-funk check" if more else "")
-                     + (f"; none is right in everything, this one still misses: {', '.join(GF.NAMES[x] for x in v['faults'])}" if v["faults"] else ""))
-        lines.append((True, "how g-funk is played: " + "; ".join(SP.gfunk_way(S))))
-        if not any(GF.SAYS in t for _, t in getattr(S, "checks", []) or []):    # (producer_review put it there when the draft was written)
-            S.checks = list(getattr(S, "checks", []) or []) + GF.report(S)
+        own_ = held_to(S) or GF
+        lines[-1] = (True, lines[-1][1] + (f"; {more} of them extra, to find one that passes the {own_.SAYS[:-2]}" if more else "")
+                     + (f"; none is right in everything, this one still misses: {', '.join(own_.NAMES[x] for x in v['faults'])}" if v["faults"] else ""))
+        lines.append((True, "how g-funk is played: " + "; ".join(SP.gfunk_way(S))) if own_ is GF else (True, "how this pop is played: " + "; ".join(RP.way(S))))
+        if not any(own_.SAYS in t for _, t in getattr(S, "checks", []) or []):    # (producer_review put it there when the draft was written)
+            S.checks = list(getattr(S, "checks", []) or []) + own_.report(S)
+    if "alike" in v:
+        import idea_memory as IM
+        lines.append((True, IM.says(v)))
+    if "liked" in v:
+        import rating_push as RT
+        lines.append((True, RT.says(v)))
     for x in v["broken"]:
         lines.append((False, f"genre DNA - {WORDS[x]}"))
     S.team = {"drafts": n, "verdict": {a: b for a, b in v.items() if a != "measured"}, "range": [totals[0], totals[-1]]}

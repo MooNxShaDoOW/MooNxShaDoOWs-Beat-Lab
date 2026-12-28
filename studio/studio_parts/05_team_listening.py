@@ -1,61 +1,8 @@
-"""MooNxShaDoOW's Beat Lab - studio part 05: the team's listening: sections, repairs, revisions, the specialists and the DJ.
+"""MooNxShaDoOW's Beat Lab - studio part 05: the team's listening: sections, the specialists and the DJ.
 
 Not a module of its own: studio_mcp.py loads every part, in order, into ONE shared namespace, so the parts
 use each other's names freely (and `import studio_mcp as S` still reaches everything). Edit here; the line
 numbers in error messages point to this file."""
-def _role_flags(d: dict, med: dict, bar_cl: float, core: list) -> list:
-    """What each role hears wrong in one section: [(role, problem, prompt fix)]."""
-    out = []
-    if d.get("glitches", 0) >= 2 or d.get("drops", 0) >= 1 or d.get("chokes", 0) >= 1:
-        what_ = ", ".join(x for x in (f"{d['drops']} dropout(s)" if d.get("drops") else "",
-                                      f"{d['jumps']} sudden timbre jump(s)" if d.get("jumps") else "",
-                                      f"{d['chokes']} choked note(s)" if d.get("chokes") else "") if x)
-        out.append(("Engineer", f"glitchy ({what_})", "stable clean instruments, smooth continuous sound, no glitches, "
-                                                       "sustained notes ring out naturally"))
-    if d["clarity"] < bar_cl and d["clarity"] < med["clarity"] - 0.10:
-        out.append(("Engineer", f"smeared (clarity {d['clarity']:.2f} vs {med['clarity']:.2f} elsewhere)",
-                    "clean clear mix, crisp separated instruments"))
-    if d["drums"] < med["drums"] - 0.12:
-        drum_ = next((c["how"] for c in core if any(w in c["name"] for w in ("drum", "hi-hat", "break", "floor", "kick", "claps", "dembow", "amen"))), "")
-        out.append(("Rapper", f"drums go soft (punch {d['drums']:.2f} vs {med['drums']:.2f})",
-                    "punchy tight hard-hitting drums" + (f", {drum_}" if drum_ else "")))
-    if core and d.get("palette") is not None:
-        miss = [c for c in core if c["sig"] and c.get("hearable", True) and c["name"] not in d["heard"] and c["name"] in med.get("usual", [])]
-        if miss:
-            out.append(("Producer", "lost the " + ", ".join(c["name"] for c in miss[:2]) + " here",
-                        ", ".join(c["how"] for c in miss[:2])))
-    if d.get("off"):
-        out.append(("Producer", "off-genre sound crept in: " + ", ".join(d["off"][:2]),
-                    ", ".join(c["how"] for c in core[:2]) if core else "stay in the genre"))
-    return out
-
-
-def _add_glitches(path: str, secs_: list, span=None) -> None:
-    try:
-        gm = {int(round(g["t"])): g for g in _glitch_map(path, span=span)}
-    except Exception as e:
-        _warn(f"glitch check skipped ({str(e)[-60:]})")
-        gm = {}
-    for d in secs_:
-        g = gm.get(int(round(d["t"]))) or {}
-        d["glitches"], d["drops"], d["jumps"], d["chokes"] = (g.get("glitches", 0), g.get("drops", 0), g.get("jumps", 0),
-                                                              g.get("chokes", 0))
-
-
-def _listen_sections(path: str, core: list, avoid: list) -> tuple:
-    """One detailed listen -> (sections, medians). 'usual' = instruments heard in most sections (the beat's own palette).
-    Each section also gets its glitch count (dropouts + sudden timbre jumps)."""
-    secs_ = _cr.segment_listen(path, FFMPEG, instruments=[c["name"] for c in core], avoid=avoid)
-    if not secs_:
-        return [], {}
-    _add_glitches(path, secs_)
-    med = {k: float(np.median([d[k] for d in secs_])) for k in ("clarity", "drums", "mix")}
-    cnt = {}
-    for d in secs_:
-        for n in d["heard"]:
-            cnt[n] = cnt.get(n, 0) + 1
-    med["usual"] = [n for n, c in cnt.items() if c >= 0.4 * len(secs_)]
-    return secs_, med
 
 
 def _master_cleared() -> bool:
@@ -68,427 +15,6 @@ def _master_cleared() -> bool:
     at = _STAGE.get("aes_take")
     ab = _STAGE.get("aes_beat")
     return bool(at and ab and ab.get("PQ", 0) >= at.get("PQ", 0) - 0.3)
-
-
-def _clarity_loss_map() -> list:
-    """Where the mix lost clarity: [(time, take clarity, beat clarity)] for the sections that dropped most (>= 0.15)."""
-    a, b = _STAGE.get("_cl_secs_take") or {}, _STAGE.get("_cl_secs_beat") or {}
-    drops = sorted(((t, a[t], b[t]) for t in a if t in b and a[t] - b[t] >= 0.15), key=lambda x: x[2] - x[1])
-    return drops[:5]
-
-
-def _body_clarity(path: str, bpm: float, h1: float, keep_as: str = ""):
-    """Median clarity of the beat's body - without the DJ's intentionally filtered intro (up to Hook 1's lead-in, max
-    4 bars) and the filtered/fading outro (last 4 bars + 8 s). Comparable between the raw take and the finished beat.
-    keep_as='take'/'beat' also keeps the section-by-section clarity (to find WHERE a mix lost it)."""
-    secs_ = _cr.segment_listen(path, FFMPEG) if _cr is not None else []
-    if not secs_:
-        return None
-    if keep_as:
-        _STAGE[f"_cl_secs_{keep_as}"] = {round(d["t"]): float(d["clarity"]) for d in secs_}
-    bar = 240.0 / float(bpm or 120)
-    end = max(d["t"] for d in secs_) + 10.0
-    a, b = min(4 * bar, max(0.0, float(h1 or 0) - bar)), end - max(4 * bar, 8.0)
-    body = [d["clarity"] for d in secs_ if d["t"] >= a and d["t"] + 10.0 <= b] or [d["clarity"] for d in secs_]
-    return float(np.median(body))
-
-
-def _sec_score(d: dict) -> float:
-    return (d["clarity"] + 0.5 * d["drums"] + 0.4 * d["mix"] + 0.6 * (d["palette"] or 0.0) - 0.3 * len(d.get("off") or [])
-            - 0.25 * d.get("glitches", 0))
-
-
-def _repaint_worst(wav_raw: str, prompt: str, bpm: float, dur: float) -> None:
-    """The team's detailed listen, BEFORE mixing: every 10 s is judged by each role (Engineer: clarity, Rapper: drums,
-    Producer: the genre's instruments / nothing off-genre). The worst sections (up to 2) are re-rendered with a fix
-    aimed at what was heard (ACE-Step repaint) and kept only if a fresh listen proves that section got better."""
-    dur = float(sf.info(wav_raw).duration)   # the take's real length
-    _instr_base()
-    core = _STAGE.get("instr_core") or []
-    avoid = [] if _RESEARCH.get("instr") else _genre_avoid(_CUR_GENRE["name"])
-    secs_, med = _listen_sections(wav_raw, core, avoid)
-    secs_ = [d for d in secs_ if 4.0 <= d["t"] <= dur - 22.0]   # not the intro / the fade-out
-    if len(secs_) < 4:
-        return
-    bar_cl = _cr.clarity_bar(_REF_FOR_BAR.get("path"), FFMPEG)
-    flagged = [(d, _role_flags(d, med, bar_cl, core)) for d in secs_]
-    flagged = [x for x in flagged if x[1]]
-    _STAGE["listen"] = {"n": len(secs_), "flagged": [(_tc.mmss(d["t"]), [f"{r}: {p_}" for r, p_, _ in fl]) for d, fl in flagged]}
-    if not flagged:
-        _STAGE.setdefault("repaint", []).append(f"Team (listened): all {len(secs_)} sections pass every role's check - nothing to fix")
-        try:   # a clean section can still drift from the reference
-            _ref_repair(wav_raw, bpm, dur, [], core, avoid)
-        except _Cancelled:
-            raise
-        except Exception as e:
-            _warn(f"reference repair skipped ({str(e)[-60:]})")
-        return
-    bar = 240.0 / float(bpm or 120)
-    done = []
-    for d, fl in sorted(flagged, key=lambda x: _sec_score(x[0]))[:5]:
-        if len(done) >= 3 or any(abs(d["t"] - t_) < 20 for t_ in done):
-            continue
-        a = max(0.0, np.floor(d["t"] / bar) * bar)
-        b = min(dur - 8.0, a + np.ceil(10.0 / bar) * bar)
-        if b - a < 6.0:
-            continue
-        fix = ", ".join(dict.fromkeys(f for _, _, f in fl))
-        who = " + ".join(dict.fromkeys(r for r, _, _ in fl))
-        what = "; ".join(p_ for _, p_, _ in fl)
-        out = wav_raw[:-4] + "_repaint.wav"
-        try:
-            _repaint_window(out, random.randint(1, 2147483647), f"{prompt}, {fix}", dur, wav_raw, a, b, bar)
-            new_, _m = _listen_sections_span(out, core, avoid, (a, b))
-            old_ = [x for x in secs_ if x["t"] < b and x["t"] + 10 > a]
-            o_sc, n_sc = float(np.mean([_sec_score(x) for x in old_])), float(np.mean([_sec_score(x) for x in new_])) if new_ else -9
-            o_cl, n_cl = float(np.mean([x["clarity"] for x in old_])), float(np.mean([x["clarity"] for x in new_])) if new_ else 0
-            o_gl, n_gl = sum(x.get("glitches", 0) for x in old_), sum(x.get("glitches", 0) for x in new_)
-            if new_ and n_sc >= o_sc + 0.05 and n_cl >= o_cl - 0.01 and n_gl <= o_gl:   # clarity never pays; no new glitches
-                os.replace(out, wav_raw)
-                done.append(d["t"])
-                _STAGE.setdefault("repaint", []).append(
-                    f"{who} (did): {_tc.mmss(a)}-{_tc.mmss(b)} {what} -> re-rendered those bars asking for '{fix}' -> "
-                    f"section score {o_sc:.2f} -> {n_sc:.2f}, kept")
-                _FIXES_PRE.append(f"fixed {_tc.mmss(a)}-{_tc.mmss(b)} ({what})")
-            else:
-                _STAGE.setdefault("repaint", []).append(
-                    f"{who} (tried): {_tc.mmss(a)}-{_tc.mmss(b)} {what} -> re-render scored {n_sc:.2f} vs {o_sc:.2f}, not better - kept the original bars")
-        except _Cancelled:
-            raise
-        except Exception as e:
-            _warn(f"section fix skipped ({str(e)[-60:]})")
-        finally:
-            if os.path.exists(out):
-                try:
-                    os.remove(out)
-                except OSError:
-                    pass
-    try:   # what re-rendering couldn't fix: patch from a clean twin phrase (beats repeat)
-        _patch_from_twins(wav_raw, bpm, dur, flagged, done, core, avoid)
-    except _Cancelled:
-        raise
-    except Exception as e:
-        _warn(f"twin patching skipped ({str(e)[-60:]})")
-    try:   # REFERENCE MATCHER: a section that drifts from the song gets the twin phrase that sounds most like it
-        _ref_repair(wav_raw, bpm, dur, done, core, avoid)
-    except _Cancelled:
-        raise
-    except Exception as e:
-        _warn(f"reference repair skipped ({str(e)[-60:]})")
-
-
-def _profile48(y, sr):
-    """Musical fingerprint of a stretch: average log energy in 48 bands (harmony + instrumentation)."""
-    n = 2048
-    if len(y) < n: return None
-    w = np.hanning(n); idx = np.arange(0, len(y) - n, 1024)
-    S = np.abs(np.fft.rfft(np.stack([y[i:i + n] * w for i in idx], 1), axis=0))
-    f = np.fft.rfftfreq(n, 1 / sr); e = np.geomspace(60, 9000, 49)
-    B = np.array([(S[(f >= a) & (f < b)] ** 2).sum() for a, b in zip(e[:-1], e[1:])])
-    v = np.log(B + 1e-9); v -= v.mean()
-    return v / (np.linalg.norm(v) + 1e-9)
-def _twin(y, sr, a, b, bar, end, bad_spans, min_sim=0.9):
-    """The cleanest bar-aligned copy of [a, b): 4/8/16 bars away, nearly the same music, not itself flagged."""
-    tgt = _profile48(y[int(a * sr):int(b * sr)], sr)
-    best = None
-    for k in (8, -8, 4, -4, 16, -16):
-        s0 = a + k * bar
-        if s0 < 4 or s0 + (b - a) > end - 10: continue
-        if any(s0 < q1 and s0 + (b - a) > q0 for q0, q1 in bad_spans): continue
-        cand = _profile48(y[int(s0 * sr):int((s0 + b - a) * sr)], sr)
-        if cand is None or tgt is None: continue
-        sim = float(tgt @ cand)
-        if sim >= min_sim and (best is None or sim > best[1]): best = (s0, sim)
-    return best
-REPAINT_CONTEXT_SEC = 30.0   # the music the engine hears on each side of a re-rendered section
-
-
-def _repaint_window(out_wav: str, seed: int, prompt: str, dur: float, src_wav: str, a: float, b: float, bar: float) -> None:
-    """Re-render [a, b) FAST: the engine gets only the section plus ~30 s of the take on each side (bar-aligned),
-    not the whole 3:30 - about a third of the time, same model, steps and settings. The new bars are spliced back
-    into the full take with 50 ms equal-power crossfades; everything else stays the original audio, sample for sample.
-    Any problem -> the old full-length re-render."""
-    k = max(1, int(np.ceil(REPAINT_CONTEXT_SEC / bar)))
-    c0, c1 = max(0.0, a - k * bar), min(float(dur), b + k * bar)
-    if c1 - c0 >= float(dur) - 20.0:
-        return _ace15_generate(out_wav, seed, "repaint", prompt, dur, repaint_src=src_wav, repaint_span=(a, b))
-    crop, rend = out_wav[:-4] + "_win.wav", out_wav[:-4] + "_winout.wav"
-    try:
-        y, sr = _read_wav44(src_wav)
-        C0, C1 = int(round(c0 * sr)), min(len(y), int(round(c1 * sr)))
-        _write_wav44(crop, y[C0:C1], sr)
-        _ace15_generate(rend, seed, "repaint", prompt, (C1 - C0) / sr, repaint_src=crop, repaint_span=(a - c0, b - c0))
-        r, _ = _read_wav44(rend)
-        A, Bn, X = int(round(max(c0, a - 0.5) * sr)), int(round(min(c1, b + 0.5) * sr)), int(0.05 * sr)
-        if len(r) < Bn - C0 or Bn - A <= 2 * X:
-            raise RuntimeError("the engine returned a shorter window")
-        seg = r[A - C0:Bn - C0]
-        out = y.copy()
-        out[A:Bn] = seg
-        t = np.linspace(0, np.pi / 2, X)[:, None]
-        out[A:A + X] = y[A:A + X] * np.cos(t) + seg[:X] * np.sin(t)
-        out[Bn - X:Bn] = seg[-X:] * np.cos(t) + y[Bn - X:Bn] * np.sin(t)
-        _write_wav44(out_wav, out, sr)
-        _STAGE.setdefault("repaint_window", []).append(f"{_tc.mmss(c0)}-{_tc.mmss(c1)}")
-    except _Cancelled:
-        raise
-    except Exception as e:
-        _warn(f"fast section re-render fell back to the full take ({str(e)[-60:]})")
-        _ace15_generate(out_wav, seed, "repaint", prompt, dur, repaint_src=src_wav, repaint_span=(a, b))
-    finally:
-        for f in (crop, rend):
-            try:
-                os.remove(f)
-            except OSError:
-                pass
-
-
-def _read_wav44(path, ffmpeg=None):
-    info = subprocess.run([ffmpeg or FFMPEG, "-v", "error", "-i", path, "-f", "f32le", "-ac", "2", "-ar", "44100", "-"], check=True, capture_output=True)
-    return np.frombuffer(info.stdout, dtype=np.float32).reshape(-1, 2).copy(), 44100
-
-def _write_wav44(path, y, sr, ffmpeg=None):
-    subprocess.run([ffmpeg or FFMPEG, "-y", "-v", "error", "-f", "f32le", "-ac", "2", "-ar", str(sr), "-i", "-", "-c:a", "pcm_f32le", path],
-                   input=np.ascontiguousarray(y, dtype=np.float32).tobytes(), check=True, capture_output=True)
-
-def _splice_twin(src_wav, out_wav, a, b, s0, ffmpeg=None, xf=0.03):
-    """Replace [a, b) with [s0, s0 + b - a) of the same take: exact length, 30 ms equal-power crossfades at both edges."""
-    y, sr = _read_wav44(src_wav, ffmpeg)
-    A, Bn, S0, X = int(a * sr), int(b * sr), int(s0 * sr), int(xf * sr)
-    out = y.copy()
-    seg = y[S0:S0 + (Bn - A)]
-    out[A:Bn] = seg
-    t = np.linspace(0, np.pi / 2, X)[:, None]
-    fi, fo = np.sin(t), np.cos(t)
-    out[A:A + X] = y[A:A + X] * fo + seg[:X] * fi                  # into the patch
-    out[Bn - X:Bn] = seg[-X:] * fo + y[Bn - X:Bn] * fi              # back to the take
-    _write_wav44(out_wav, out, sr, ffmpeg)
-
-
-def _patch_from_twins(wav_raw: str, bpm: float, dur: float, flagged: list, done: list, core: list, avoid: list) -> None:
-    """The producer's second tool when re-rendering didn't help: beats repeat, so copy the SAME phrase from 4/8/16 bars
-    away (>= 90% the same music, itself clean) over a glitchy section or one where a signature instrument dropped out.
-    Kept only if a re-listen proves fewer glitches, no clarity loss and no new glitches anywhere."""
-    y22, sr22 = _pcm(wav_raw, 22050)
-    bar = 240.0 / float(bpm or 120)
-    bad_spans = [(d["t"], d["t"] + 10.0) for d, _ in flagged]
-    n_ok = 0
-    for d, fl in flagged:
-        if n_ok >= 3 or any(abs(d["t"] - t_) < 10 for t_ in done):
-            continue
-        if not any(r in ("Engineer", "Producer") and ("glitchy" in p_ or "lost the" in p_) for r, p_, _ in fl):
-            continue
-        a = max(0.0, np.floor(d["t"] / bar) * bar)
-        b = min(dur - 8.0, a + np.ceil(10.0 / bar) * bar)
-        tw = _twin(y22, sr22, a, b, bar, dur, bad_spans)
-        if not tw:
-            continue
-        out = wav_raw[:-4] + "_patch.wav"
-        try:
-            _splice_twin(wav_raw, out, a, b, tw[0])
-            old_, _ = _listen_sections_span(wav_raw, core, avoid, (a, b))
-            new_, _ = _listen_sections_span(out, core, avoid, (a, b))
-            g_old, g_new = sum(x.get("glitches", 0) for x in old_), sum(x.get("glitches", 0) for x in new_)
-            c_old = float(np.mean([x["clarity"] for x in old_])) if old_ else 0.0
-            c_new = float(np.mean([x["clarity"] for x in new_])) if new_ else 0.0
-            p_old = float(np.mean([x.get("palette") or 0 for x in old_])) if old_ else 0.0
-            p_new = float(np.mean([x.get("palette") or 0 for x in new_])) if new_ else 0.0
-            whole_old = sum(g["glitches"] for g in _glitch_map(wav_raw))
-            whole_new = sum(g["glitches"] for g in _glitch_map(out))
-            better = (g_new < g_old or p_new > p_old + 0.15) and c_new >= c_old - 0.01 and whole_new <= whole_old
-            what = "; ".join(p_ for _, p_, _ in fl)
-            k_ = int(round((tw[0] - a) / bar))
-            if better:
-                os.replace(out, wav_raw)
-                n_ok += 1
-                done.append(d["t"])
-                _STAGE.setdefault("repaint", []).append(
-                    f"Engineer (did): {_mmss(a)}-{_mmss(b)} {what} -> patched with the same phrase from {_mmss(tw[0])} "
-                    f"({abs(k_)} bars {'later' if k_ > 0 else 'earlier'}, {tw[1] * 100:.0f}% the same music): glitches {g_old} -> {g_new}, "
-                    f"clarity {c_old:.2f} -> {c_new:.2f}, kept")
-                _FIXES_PRE.append(f"patched {_mmss(a)}-{_mmss(b)} from a clean twin phrase")
-                y22, sr22 = _pcm(wav_raw, 22050)
-            else:
-                _STAGE.setdefault("repaint", []).append(
-                    f"Engineer (tried): {_mmss(a)}-{_mmss(b)} patch from {_mmss(tw[0])} - not better (glitches {g_old} -> {g_new}, "
-                    f"clarity {c_old:.2f} -> {c_new:.2f}) - kept the original bars")
-        except _Cancelled:
-            raise
-        except Exception as e:
-            _warn(f"twin patch skipped ({str(e)[-60:]})")
-        finally:
-            if os.path.exists(out):
-                try:
-                    os.remove(out)
-                except OSError:
-                    pass
-
-
-REF_DRIFT = 0.04      # a section this far (closeness) under the take's typical section has drifted from the reference
-REF_GAIN_MIN = 0.02   # a reference patch must bring the section at least this much closer
-REF_CLEAN_KEEP = 0.90 # ...and may cost up to 0.05 clarity only if the section stays this clean (release-clean)
-
-
-def _ref_repair(wav_raw: str, bpm: float, dur: float, done: list, core: list, avoid: list) -> None:
-    """REFERENCE MATCHER (Mode 1 with a reference): find the take's sections that drift furthest from the reference
-    and replace each with the bar-aligned phrase 4/8/16 bars away that is the same music (>= 85%) but sounds MORE like
-    the reference. Kept only if a re-listen proves it is closer, no less clear and adds no glitches anywhere."""
-    ref = _REF_FOR_BAR.get("path")
-    if _cr is None or not ref or not os.path.exists(str(ref)):
-        return
-    R = [f for _, f in _cr.segment_embs(ref, FFMPEG)]
-    T = _cr.segment_embs(wav_raw, FFMPEG)
-    if len(R) < 3 or len(T) < 6:
-        return
-    def close(e):
-        return max(float(np.dot(e, r)) for r in R) if e is not None else -1.0
-    cl = [(t, close(f)) for t, f in T[1:-2]]   # not the intro / outro
-    med = float(np.median([c for _, c in cl]))
-    drift = sorted([x for x in cl if x[1] < med - REF_DRIFT and not any(abs(x[0] - d_) < 10 for d_ in done)],
-                   key=lambda x: x[1])[:2]
-    if not drift:
-        _STAGE.setdefault("repaint", []).append("Reference Matcher (checked): no section of the take drifts from the reference")
-        return
-    bar = 240.0 / float(bpm or 120)
-    y22, sr22 = _pcm(wav_raw, 22050)
-    for t, _c in drift:
-        a = max(0.0, np.floor(t / bar) * bar)
-        b = min(dur - 8.0, a + np.ceil(10.0 / bar) * bar)
-        if b - a < 6.0:
-            continue
-        c_old = close(_cr.embed_span(wav_raw, a, b, FFMPEG))
-        tgt = _profile48(y22[int(a * sr22):int(b * sr22)], sr22)
-        best = None
-        for k in (8, -8, 4, -4, 16, -16):
-            s0 = a + k * bar
-            if s0 < 4 or s0 + (b - a) > dur - 10 or tgt is None:
-                continue
-            cand = _profile48(y22[int(s0 * sr22):int((s0 + b - a) * sr22)], sr22)
-            if cand is None or float(tgt @ cand) < 0.85:
-                continue
-            c_k = close(_cr.embed_span(wav_raw, s0, s0 + (b - a), FFMPEG))
-            if c_k >= c_old + REF_GAIN_MIN and (best is None or c_k > best[1]):
-                best = (s0, c_k, float(tgt @ cand))
-        if not best:
-            _STAGE.setdefault("repaint", []).append(
-                f"Reference Matcher (tried): {_mmss(a)}-{_mmss(b)} drifts from the reference - no matching phrase in the beat "
-                f"sounds closer, kept the original bars")
-            continue
-        out = wav_raw[:-4] + "_refpatch.wav"
-        try:
-            _splice_twin(wav_raw, out, a, b, best[0])
-            c_new = close(_cr.embed_span(out, a, b, FFMPEG))
-            old_, _ = _listen_sections_span(wav_raw, core, avoid, (a, b))
-            new_, _ = _listen_sections_span(out, core, avoid, (a, b))
-            cl_o = float(np.mean([x["clarity"] for x in old_])) if old_ else 0.0
-            cl_n = float(np.mean([x["clarity"] for x in new_])) if new_ else 0.0
-            g_o = sum(g["glitches"] for g in _glitch_map(wav_raw))
-            g_n = sum(g["glitches"] for g in _glitch_map(out))
-            k_ = int(round((best[0] - a) / bar))
-            clear_ok = cl_n >= cl_o - 0.01 or (cl_n >= REF_CLEAN_KEEP and cl_n >= cl_o - 0.05)   # still release-clean
-            if c_new >= c_old + REF_GAIN_MIN and clear_ok and g_n <= g_o:
-                os.replace(out, wav_raw)
-                done.append(a)
-                y22, sr22 = _pcm(wav_raw, 22050)
-                _STAGE.setdefault("repaint", []).append(
-                    f"Reference Matcher (did): {_mmss(a)}-{_mmss(b)} drifted from the reference -> patched with the phrase from "
-                    f"{_mmss(best[0])} ({abs(k_)} bars {'later' if k_ > 0 else 'earlier'}, {best[2] * 100:.0f}% the same music): "
-                    f"closeness {c_old:.2f} -> {c_new:.2f}, clarity {cl_o:.2f} -> {cl_n:.2f}, kept")
-                _FIXES_PRE.append(f"brought {_mmss(a)}-{_mmss(b)} closer to the reference")
-            else:
-                _STAGE.setdefault("repaint", []).append(
-                    f"Reference Matcher (tried): {_mmss(a)}-{_mmss(b)} patch from {_mmss(best[0])} - not better (closeness "
-                    f"{c_old:.2f} -> {c_new:.2f}, clarity {cl_o:.2f} -> {cl_n:.2f}, glitches {g_o} -> {g_n}) - kept the original bars")
-        finally:
-            if os.path.exists(out):
-                try:
-                    os.remove(out)
-                except OSError:
-                    pass
-
-
-def _listen_sections_span(path: str, core: list, avoid: list, span: tuple) -> tuple:
-    secs_ = _cr.segment_listen(path, FFMPEG, span=span, instruments=[c["name"] for c in core], avoid=avoid)
-    _add_glitches(path, secs_, span)
-    return secs_, {}
-
-
-AUD_NEAR_CLARITY = 0.10       # no clean take: only takes within this of the clearest compete on score
-REV_MAX_CLARITY_LOSS = 0.05   # a re-master may cost at most this much clarity, whatever the team score says
-_CLEAN_MASTER_IGNORES = {"low_db", "high_db", "desmear", "punch_layer", "pocket", "verse_mel", "verse_lp", "stemless",
-                         "release_eq", "clean_fx"}   # what a clean (no-split) master never changes
-
-
-def _team_revisions(ev: dict, chk: dict) -> tuple:
-    """Turn the team's complaints into mix tools (no new generation needed). Returns (adapt changes, notes)."""
-    adapt, notes = {}, []
-    panel = ev.get("panel") or []
-    tags = {t for t, _ in ev.get("problems", [])}
-    def said(roles, word):
-        return [p_[0] for p_ in panel if p_[0] in roles and any(k == "-" and word in t for k, t in p_[3])]
-    who = said(("Singer", "Rapper"), "busy")
-    if who:
-        adapt.update(pocket=True, verse_mel=0.34, verse_lp=6500)
-        notes.append(f"{' + '.join(who)}: verses too busy for a voice -> carved a vocal pocket in the verses")
-    lift = chk.get("hook_lift_db")
-    if lift is not None and lift < 3.0:
-        adapt["verse_gain"] = max(0.60, _ADAPT.get("verse_gain", 0.76) - 0.08)
-        notes.append(f"Listener + DJ: the hook didn't stand out (+{lift:.1f} dB) -> verses lower, hooks hit harder")
-    mixnote = next((l for l in ev.get("lines", []) if l.startswith("mix vs ")), "")
-    if "mix_ref" in tags or "mix vs a clean modern mix" in mixnote:
-        hs_ = float(chk.get("high_share") or 0.0)
-        if "brighter" in mixnote and hs_ > 0.07:   # only past what releases have - never dull a beat toward a dark upload
-            adapt["high_db"] = _ADAPT.get("high_db", 0.0) - 2.0
-            notes.append("Producer: brighter than the target -> darker top")
-        elif "darker" in mixnote:
-            adapt["high_db"] = _ADAPT.get("high_db", 0.0) + 1.5
-            notes.append("Producer: darker than the target -> more air")
-        if "heavier low end" in mixnote:
-            adapt["low_db"] = _ADAPT.get("low_db", 0.0) - 1.5
-            notes.append("Producer: heavier than the target -> lighter bass")
-        elif "lighter low end" in mixnote:
-            adapt["low_db"] = _ADAPT.get("low_db", 0.0) + 1.5
-            notes.append("Producer: lighter than the target -> more bass")
-    au_ = _STAGE.get("auditions") or {}
-    raw_cl = (au_.get("clarity") or [None] * 9)[au_.get("kept", 1) - 1] if au_.get("clarity") else None
-    fin_cl = (ev.get("aspects") or {}).get("clarity")
-    if _STAGE.get("take_body_cl") is not None and _STAGE.get("beat_body_cl") is not None:
-        raw_cl, fin_cl = _STAGE["take_body_cl"], _STAGE["beat_body_cl"]   # same part of the beat: no DJ-filter false alarm
-    lost_clarity = raw_cl is not None and fin_cl is not None and fin_cl < raw_cl - 0.12
-    if lost_clarity and _master_cleared():   # the control / second ear say the 'loss' is loudness bias, not damage
-        lost_clarity = False                 # -> no pointless re-master (khaleeji 12/15: same 7.6 after one more minute)
-    ch_ = _STAGE.get("chokes") or {}
-    if ch_ and ch_.get("beat", 0) > ch_.get("take", 0) + 2:   # the mix choked instruments the take played freely
-        lost_clarity = True
-        notes.append(f"Engineer: the mix choked {ch_['beat'] - ch_['take']} note(s) the take played freely "
-                     f"({ch_['take']} -> {ch_['beat']} cutoffs)")
-    if lost_clarity:
-        # find what costs clarity like an engineer would: a CLEAN master - no saturation, no noise riser / hat roll,
-        # no punch layer, verses open. Kept only if the team and the critic score it at least as well.
-        adapt.update(stemless=True, punch_layer=False)   # the riser + impact stay: they are added on top, nothing is filtered
-        notes.append(f"Engineer: the mix lost clarity (take {raw_cl:.2f}, finished beat {fin_cl:.2f}) -> mastered straight from the take "
-                     "(no stem split - separation leaves metallic artifacts), transparent: no EQ across the instruments; hook lift and polish")
-    if "clarity" in tags and not _ADAPT.get("desmear") and not _STAGE.get("desmear") and not _STAGE.get("stemless"):
-        adapt["desmear"] = True
-        notes.append("Engineer: AI smear in the top end -> de-smeared the melody's top (drums keep their crisp hats)")
-    weak_drums = "drums" in tags or said(("Producer", "DJ", "Rapper", "Engineer"), "punch")
-    if weak_drums and not _ADAPT.get("punch_layer") and not lost_clarity:   # one direction per review
-        adapt["punch_layer"] = True
-        notes.append("Producer: the drums don't hit -> layered a real-drum click/crack under the kicks and snares")
-    if "muddy" in tags and "low_db" not in adapt:
-        adapt["low_db"] = _ADAPT.get("low_db", 0.0) - 2.0
-        notes.append("Engineer: muddy low end -> bass down")
-    if _STAGE.get("stemless_why") and not adapt.get("stemless"):
-        # a clean take is mastered transparently: tone and drum fixes need the instruments separated (one at a time,
-        # MooNxShaDoOW's rule) and separating would cost the clarity the take has - so they are NOT applied, and not claimed
-        stem_only = [k for k in ("low_db", "high_db", "punch_layer") if k in adapt]
-        if stem_only:
-            for k in stem_only:
-                adapt.pop(k, None)
-            notes = [n_ for n_ in notes if not re.search(r"darker top|more air|lighter bass|more bass|bass down|click/crack", n_)]
-            notes.append("Engineer: kept the clean take's transparent master - tone/drum fixes would need the instruments "
-                         "separated, which costs more clarity than they'd gain")
-    return adapt, notes
 
 
 SIG_MIN_SHARE = 0.6   # a signature instrument should be heard in at least 60% of the body's sections
@@ -563,13 +89,26 @@ def _genre_instr_ear(genre: str, names: list) -> dict:
 
 def _ticks(mp3: str) -> dict:
     """MooNxShaDoOW 17 Dec: 'the clicking is annoying'. Sharp high ticks (hats, crackle, rims): how many per second and how far
-    they stick out - of the high end (spikiness) and of the whole mix. Measured on 30 s from the body of the track."""
+    they stick out - of the high end (spikiness) and of the whole mix. Measured on 30 s from the body of the track; ticks found there must be found in one of two
+    other places too: in a breakdown, with kick and bass out on purpose, the plainest hats stand alone."""
     try:
         raw = subprocess.run([FFMPEG, "-v", "error", "-i", mp3, "-ac", "1", "-ar", "44100", "-f", "f32le", "-"],
                              capture_output=True, check=True).stdout
         x = np.frombuffer(raw, np.float32)
+        first = _ticks_at(x, 0.3)
+        bad = lambda t: 2 if _is_clicky(t) else 1 if _is_ticky(t) else 0
+        if not bad(first) or len(x) < 44100 * 90:
+            return first
+        return sorted([first, _ticks_at(x, 0.5), _ticks_at(x, 0.7)], key=bad)[1]
+    except Exception:
+        return {}
+
+
+def _ticks_at(x, share: float) -> dict:
+    """_ticks on the 30 s that begin at this share of the beat."""
+    try:
         sr, n, hop = 44100, 1024, 256
-        a = int(len(x) * 0.3)
+        a = int(len(x) * share)
         seg = x[a:a + sr * 30]
         if len(seg) < sr * 10:
             return {}
@@ -600,7 +139,7 @@ def _is_clicky(t: dict) -> bool:
 def _is_ticky(t: dict) -> bool:
     """The milder level: steady ticks (6+/s) that stick out 11 dB+ - MooNxShaDoOW heard these in drill/phonk/plugg/g-funk and
     (17 Dec) at 12-13 dB in trap + r&b, while the lo-fi (5/s) and the piano swap (8.6 dB) he liked stay below it."""
-    return bool(t) and not _is_clicky(t) and t.get("rate", 0) >= 6.0 and t.get("spike_db", 0) >= 11.0 and t.get("out_db", 0) >= -24.0   # (heard: -12/-13 dB; -29 is barely audible)
+    return bool(t) and not _is_clicky(t) and t.get("rate", 0) >= 6.0 and t.get("spike_db", 0) >= 11.0 and t.get("out_db", 0) >= -20.0   # (heard: -12 to -17 dB; official trap instrumentals have theirs at -11 to -20)
 
 
 _GENERIC_WORDS = {"bass", "synth", "lead", "drums", "drum", "sound", "kit", "the", "a"}
@@ -648,8 +187,7 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
                  backing_segs=None, plays=None, lineup=None) -> dict:
     """The four specialists, for every mode, after the team's review. Each listens to the finished track SECTION BY
     SECTION (10 s) and reports one clear finding; the Head of Quality turns everything into ONE grade + ONE fix.
-      Arranger (Mode 2): does the remix follow the song's arrangement (its quiet and loud parts) - Mode 1 moves the
-               hook markers before mastering (see _place_hooks_on_sections).
+      Arranger (Mode 2): does the remix follow the song's arrangement (its quiet and loud parts).
       Instrument Specialist: the signature instruments - heard in how much of the track, and where they drop out.
       Reference Matcher: section by section, how close to the reference (Mode 1) or the original song (Mode 2) -
                the weakest sections named.
@@ -713,6 +251,9 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
                 real_ = [str(gi_.NAMES.get(v, v)).lower() for v in lineup_ if _in_lineup([c], [v])]
                 if real_ and c.lower() not in real_:                       # 23 Dec: a soft electric piano was "the piano is missing"
                     out["lines"].append(f"OK     Instrument Specialist: {real_[0]} plays here, not a {c} - not judged as one")
+                    continue
+                if c.lower().endswith("pad"):                              # 28 Dec: the notes are there, and a pad is a bed that lies under the rest
+                    out["lines"].append(f"OK     Instrument Specialist: {c} - plays under the rest in {len(heard)} of {len(all_heard)} sections, as a pad should")
                     continue
             if _is_bass_part(c) and low_by_t:
                 miss = [t for t, _ in heard if low_by_t.get(t, 0.0) < BASS_PRESENT_SHARE]

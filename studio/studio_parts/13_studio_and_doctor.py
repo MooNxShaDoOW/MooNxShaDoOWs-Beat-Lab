@@ -40,18 +40,7 @@ def _tidy_after_job(t0: float) -> None:
                     freed += sz
                 except Exception:
                     pass   # in use / locked - next job tries again
-        tmp = tempfile.gettempdir()
-        for n_ in os.listdir(tmp):   # this studio's work folders left behind by a stopped or crashed job
-            if n_.startswith(("stems_check_", "remix_", "demucs_stems_", "balance_", "split_", "ref_inspect_", "mix_split_", "exact_restyle_",
-                              "style_guide_")):
-                fp = os.path.join(tmp, n_)
-                try:
-                    if os.path.getmtime(fp) < t0 - 5:
-                        sz = _dir_size(fp) if os.path.isdir(fp) else os.path.getsize(fp)
-                        shutil.rmtree(fp) if os.path.isdir(fp) else os.remove(fp)
-                        freed += sz
-                except Exception:
-                    pass
+        freed += _drop_left_work(t0 - 5)
         if freed > 50e6:
             with open(os.path.join(LOG_DIR, "generation_log.txt"), "a", encoding="utf-8") as fh:
                 fh.write(f"{_stamp()} tidy: freed {freed / 1e9:.2f} GB of studio temp files\n")
@@ -75,7 +64,7 @@ def _studio_sync(request: str = "", message: str = "", text: str = "") -> str:
         _JOB["done"].wait(timeout=3600)
         return "(same request as the one already running - its result:)\n" + str(_JOB.get("result") or "")
     # 23 Dec: the Mixer's and the Export window's own orders are not sentences - "mute the arp" was refused as an instrument we don't have
-    rg_ = "" if str(msg).startswith(("mixer edit {", "pro export {")) else ("" if _style_in(msg)[0] else _removed_genre_asked(msg)) or _removed_instrument_asked(_style_in(_wishes_in(msg)["text"])[1])
+    rg_ = "" if _comp is None or str(msg).startswith(("mixer edit {", "pro export {")) else ("" if _style_in(msg)[0] or _remix_style(msg)[1] else _not_made_here(msg)) or _removed_instrument_asked(_style_in(_wishes_in(__import__("other_names").nearest(msg)[0])["text"])[1])
     if rg_:
         return _finish(rg_)
     _JOB["id"] += 1   # any older job still running (the user stopped it) quits at its next step
@@ -138,8 +127,14 @@ def _compact_for_chat(text: str) -> str:
 def _swap_genre(req: str, genre: str) -> str:
     """'remix <link> make it rage' + 'drill' -> 'remix <link> make it drill' (links untouched)."""
     parts = re.split(r"(https?://\S+)", str(req or ""))
+    import styles as _sty
     for i in range(0, len(parts), 2):
         t, _ = _normalize_request(parts[i])
+        for _i in range(0 if _song_ref(req) else 4):                          # 'a detroit beat' + 'drill': detroit goes too
+            n_ = _sty.find(t)
+            if not n_:
+                break
+            t = re.sub(rf"(?i)(?<![\w-])(?:{_sty.STYLES[n_]['words']})(?![\w-])", " ", t)
         for g in sorted(_genres_in_text(t), key=len, reverse=True):
             t = re.sub(rf"(?i)\b{re.escape(g)}\b", " ", t)
         parts[i] = t
@@ -221,17 +216,23 @@ def _studio_run(msg: str) -> str:
         except ValueError:
             return _finish("ERROR: the Mixer sent a broken request.")
         return edit_beat(pl_.get("beat", ""), pl_.get("changes") or {})
-    if str(msg).startswith("pro export {"):   # the app's Export window: {"beat": name, "what": [stems, midi, master, mix]}
+    if str(msg).startswith("pro export {"):   # the app's Export window: {"beat": name, "what": [...], "title": his own, "cover": its number}
         try:
             pl_ = _json.loads(str(msg)[len("pro export "):])
         except ValueError:
             return _finish("ERROR: the export request was broken.")
-        return pro_export(pl_.get("beat", ""), pl_.get("what"))
+        return pro_export(pl_.get("beat", ""), pl_.get("what"), str(pl_.get("title") or ""), str(pl_.get("cover") or ""))
     if re.match(r"(?i)\s*(?:please\s+)?(?:delete|erase|trash|throw away|get rid of)\b", str(msg)) and not re.search(r"https?://|\b(make|create)\b", str(msg), re.I):
         return ("studio understood: help | nothing was deleted and nothing was made. The studio never deletes beats by request - "   # 23 Dec: it made a NEW beat
                 "to remove one, open it in the Library, press Show in folder and delete the file there.")
     few_ = _at_most_three(msg)
+    if _comp is not None:                                                     # "hammond", "viola", "juno": the nearest sound there is, and it is said
+        few_, near_ = __import__("other_names").nearest(few_)
+        for n_ in near_:
+            _warn(n_)
     r = _route(few_)
+    if _comp is None and r["mode"] in ("beat", "restyle", "swap", "multiremix", "again"):   # said before anything is looked up or remembered
+        return _finish(_composer_missing())
     if few_ != msg:
         msg = few_
         r["notes"] = list(r["notes"]) + ["3 beats at a time is the most - ask again for more"]
@@ -289,8 +290,14 @@ def _studio_run(msg: str) -> str:
             else:
                 _comp.WISHES = dict(_comp.WISHES or {}, style=st_)
                 r3_["notes"].append(f"style: {st_}")
+            import club_form as _club
+            if _club.asked(msg) and not r3_["args"].get("reference_audio_path") and any(x in _club.SHORT for x in (st_ if isinstance(st_, list) else [st_])):   # version 48: "extended", "club mix", "for a DJ"
+                _comp.WISHES["rules"] = dict(_comp.WISHES.get("rules") or {}, club=True)
+                r3_["notes"].append("form: club mix")
             r, msg = r3_, st_text
     a = r["args"]
+    for n_ in r.get("closest") or []:
+        _warn(n_)
     _RESEARCH["notes"] = []
     _RESEARCH["song"] = {}
     _RESEARCH["instr"] = []
@@ -324,7 +331,7 @@ def _studio_run(msg: str) -> str:
         except Exception as e:
             _warn(f"research skipped ({str(e)[-60:]})")
     shown = ", ".join(f"{k}={v}" for k, v in a.items() if v not in ("", None, []))
-    head = f"studio understood: {r['mode']} | {shown}" + (f" | {'; '.join(r['notes'])}" if r["notes"] else "") + "\n"
+    head = _song_file.words(f"studio understood: {r['mode']} | {shown}" + (f" | {'; '.join(r['notes'])}" if r["notes"] else ""), LOG_DIR) + "\n"
     if _HEALTH["warns"] and not _HEALTH["shown"] and r["mode"] != "doctor":
         _HEALTH["shown"] = True
         head += "start-up check: " + "; ".join(_HEALTH["warns"][:4]) + "\n"
@@ -452,9 +459,10 @@ def _learn_example(url: str = "", kind: str = "restyle", said: str = "") -> str:
     else:
         ex.update(original=rx.get("base") or "", moves=[], push=[])
     try:
-        data = _json.load(open(EXAMPLES_FILE, encoding="utf-8")) if os.path.exists(EXAMPLES_FILE) else []
-        data = [d for d in data if d.get("url") != url] + [ex]
-        _json.dump(data[-30:], open(EXAMPLES_FILE, "w", encoding="utf-8"), indent=1)
+        import safe_files as SF_
+        with SF_.changing(EXAMPLES_FILE):
+            data = [d for d in SF_.read(EXAMPLES_FILE, [], strict=True) if d.get("url") != url] + [ex]
+            SF_.write(EXAMPLES_FILE, data[-30:], indent=1)
     except Exception as e:
         return f"ERROR: couldn't save the example ({e})"
     L = [f"LEARNED from your example ({'genre swap' if kind == 'restyle' else 'instrument swap' if kind == 'swap' else 'remix'}): {ex['title']}"]
@@ -542,46 +550,17 @@ def _research_link(url: str) -> str:
     return "\n".join(L)
 
 
-def _lab_play(name, swap=None):
-    """For the listening lab: a saved beat's parts, played in memory (nothing is saved). swap = {part: instrument}"""
-    import copy as _copy
-    pj = _load_project(name)
-    if not pj:
-        return None, ""
-    S, var = _copy.deepcopy(pj["S"]), dict(pj.get("var") or {})
-    if (swap or {}).get("_replay"):                                          # "_replay": {"variety": 28} = the same beat, written again with a newer step
-        S = _comp.compose(**dict(S.replay, **swap["_replay"]))
-        swap = {k: v for k, v in swap.items() if k != "_replay"}
-    for k in [x for x in (swap or {}) if x.startswith("_")]:                # "_v25": true = with a newer mix step switched on
-        setattr(S, k[1:], swap[k])
-    S.inst.update({k: v for k, v in (swap or {}).items() if S.inst.get(k)})
-    lib = _slib()
-    if lib is not None:
-        lib.ensure_built()
-    _mine_words()
-    out = _comp.render(S, os.path.join(STUDIO_DIR, "samples"), lib, var, FFMPEG, stems=True)
-    return out["parts"], {"genre": S.genre, "style": (S.design or {}).get("style"), "bpm": round(S.bpm), "inst": dict(S.inst), "dens": (S.design or {}).get("density"), "chords": (S.design or {}).get("chords")}
-
-
 @mcp.tool()
 def studio_doctor() -> str:
-    """Health check of the whole studio: music server, models, YouTube downloader age, critic, GPU, disk space,
+    """Health check of the whole studio: composer, YouTube downloader age, critic, GPU, disk space,
     internet. Use when something fails, before a long session, or when the user asks 'is everything ok'.
     Report each WARN line and its fix to the user."""
     out = []
     def ok(t): out.append("OK   " + t)
     def warn(t, fix): out.append(f"WARN {t} -> {fix}")
-    try:   # the makers' listening lab: only when a job file was put in <logs>/ear_lab
-        if os.path.isfile(os.path.join(LOG_DIR, "ear_lab", "job.json")) and os.path.isfile(os.path.join(STUDIO_DIR, "ear_lab.py")):
-            import importlib
-            import ear_lab as _el
-            importlib.reload(_el)
-            ok(_el.run(_cr, LOG_DIR, BEATS_DIR, FFMPEG, _lab_play))
-    except Exception as e:
-        warn(f"listening lab: {str(e)[-150:]}", "nothing to do - it's only a measuring tool")
-    # the composer: it makes every beat, remix and swap (the old AI engine is retired)
+    # the composer: it makes every beat, remix and swap
     if _comp is None or _rc is None:
-        warn("composer not loaded", "open Setup -> Repair (it re-checks every step and puts back what's missing)")
+        warn("composer not loaded" + (f" ({_COMP_WHY})" if _COMP_WHY else ""), "open Setup -> Repair (it re-checks every step and puts back what's missing)")
     else:
         kit_ = composer_instrument_names()
         (ok(f"composer ready: {len(_comp.GENRES)} genres, {len(kit_)} instruments in the kit") if len(kit_) >= 12
@@ -592,7 +571,7 @@ def studio_doctor() -> str:
     ok("ffmpeg") if os.path.exists(FFMPEG) else warn("ffmpeg not found", "open Setup -> Repair (it re-checks every step and puts back what's missing)")
     if os.path.exists(YTDLP):
         try:
-            v = subprocess.run([YTDLP, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+            v = subprocess.run([*YTDLP_CMD, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
             d = time.strptime(v[:10], "%Y.%m.%d")
             age = int((time.time() - time.mktime(d)) / 86400)
             (ok(f"YouTube downloader yt-dlp {v} ({age} days old)") if age <= 45 else
@@ -660,29 +639,3 @@ def studio_doctor() -> str:
                  "check the internet / firewall for python.exe; the studio still works by listening")
     bad = [l for l in out if l.startswith("WARN")]
     return ("ALL GOOD\n" if not bad else f"{len(bad)} THING(S) TO FIX\n") + "\n".join(out)
-
-
-def _portable_copy_refresh():
-    """MooNxShaDoOW 16 Dec: a RECENT copy of the studio must always be on D: (to move it to another PC). At start-up, when
-    the newest portable zip is older than a day or any studio code / rules file changed since, make a fresh one in the
-    background (D:\\ai_studio_backups\\portable, the 5 newest kept). Never blocks or fails the studio."""
-    try:
-        import export_studio as _ex
-        root = getattr(_sp, "BACKUP_DIR", "")
-        if not root or not os.path.isdir(os.path.dirname(root.rstrip("\\/")) or root):
-            return
-        port = os.path.join(root, "portable")
-        zips = sorted(f for f in (os.listdir(port) if os.path.isdir(port) else []) if f.startswith("ai_studio_export_") and f.endswith(".zip"))
-        newest = os.path.getmtime(os.path.join(port, zips[-1])) if zips else 0.0
-        changed = max([os.path.getmtime(os.path.join(STUDIO_DIR, f)) for f in _ex.CODE + _ex.RULES + _ex.BATS
-                       if os.path.isfile(os.path.join(STUDIO_DIR, f))] + [0.0])
-        if newest and time.time() - newest < 86400 and changed <= newest:
-            return
-        time.sleep(90)   # let the music server and the critic load first
-        z, n, size = _ex.export(out_dir=port)
-        _log_line_remix(f"portable copy refreshed: {z} ({n} files, {size / 1e6:.0f} MB)")
-    except Exception as e:
-        try:
-            _log_line_remix(f"portable copy skipped ({str(e)[-80:]})")
-        except Exception:
-            pass

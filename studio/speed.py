@@ -13,6 +13,25 @@ import time
 _LAST = {}
 
 
+def full_speed(on=True) -> bool:
+    """Windows moves a program without a window of its own to the slow, thrifty cores of a processor that has two kinds, whatever its priority is.
+    on: this program may use all of them (the same beat took 49 s instead of 92 to 100); off: Windows decides again.
+    What the user is doing still comes first: that is the priority's job, and it stays as it is. -> did Windows take it?"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        class _Power(ctypes.Structure):
+            _fields_ = [("Version", ctypes.c_ulong), ("ControlMask", ctypes.c_ulong), ("StateMask", ctypes.c_ulong)]
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        p = _Power(1, 1 if on else 0, 0)                                      # 1: "execution speed" is decided here, 0: and it is not held back
+        return bool(k.SetProcessInformation(ctypes.c_void_p(k.GetCurrentProcess()), 4, ctypes.byref(p), ctypes.sizeof(p)))
+    except Exception:                                                         # (Windows before 10 doesn't know it)
+        return False
+
+
 def _mem_gb():
     """(total GB, free GB) or (None, None)."""
     try:

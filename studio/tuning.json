@@ -1,4 +1,4 @@
-{"version": 47, "locked": true, "changes": [
+{"version": 62, "locked": true, "changes": [
   {"key": "hat.ring_ms", "who": "all", "since": 37, "value": 155, "why": "Detail Check, 24 Dec: hats that rang like open hats, runs nobody sings, a second drummer"},
   {"key": "team.space", "who": "boom bap", "since": 37, "value": [0.15, 0.82], "why": "his rule: half of every phrase is the singer's, so the tune is silent more than the old ranges allowed"},
   {"key": "style.kick", "who": "chicago drill", "since": 37, "value": [[0, 6, 10, 12, 16, 20], [0, 6, 10, 12, 20, 30], [0, 6, 10, 12, 18, 20], [0, 6, 10, 12, 20, 28], [0, 6, 10, 12, 20, 25], [0, 6, 10, 12, 20, 27], [0, 6, 10, 12, 17, 20], [0, 6, 10, 12, 16, 30]], "why": "where the kicks of 4 real songs fall, taken together"},
@@ -211,5 +211,13 @@
   {"key": "style.ways", "who": "jazzhop", "since": 43, "value": {"eighths": 6, "lope": 2, "quarters": 0.5}, "why": "all 5 measured songs play even eighths, none only the off-beats"},
   {"key": "team.kicks", "who": "jazzhop", "since": 43, "value": [2.1, 3.6], "why": "boom bap drums, not lo-fi's"},
   {"key": "dna.motif_notes", "who": "modern west coast", "since": 43, "value": {"hook": [4, 5], "verse": [2, 3]}, "why": "the guides say three to five notes; the lead rests every other bar, so three left it nearly silent"},
-  {"key": "style.ways", "who": "modern west coast", "since": 43, "value": {"quarters": 4, "offs": 1}, "why": "simple and few; none of 7 real songs plays only the off-beats"}
+  {"key": "style.ways", "who": "modern west coast", "since": 43, "value": {"quarters": 4, "offs": 1}, "why": "simple and few; none of 7 real songs plays only the off-beats"},
+  {"key": "dna.bpm", "who": "g-funk", "since": 48, "value": [86, 102], "why": "the guides say 85-105 and three of nine real songs sit outside 91-98; most beats still land inside it"},
+  {"key": "team.low", "who": "tech house", "since": 48, "value": [1, 8], "why": "a rolling bass on one note is a tech house bass (guides, and 8 of 8 readable songs stay on one chord)"},
+  {"key": "dna.lead_pref", "who": "detroit", "since": 50, "value": ["piano", "grand_piano", "dark_keys", "bell", "strings_pizz"], "why": "the tune is a piano's; three of them take turns, so no horn has to step in"},
+  {"key": "clap.most_s", "who": "all", "since": 52, "value": 0.14, "why": "long claps dragged behind the snare"},
+  {"key": "clap.most_s", "who": "g-funk", "since": 52, "value": 0.085, "why": "crisp, on top of a tight snare"},
+  {"key": "snare.most_s", "who": "g-funk", "since": 52, "value": 0.13, "why": "tight and crisp"},
+  {"key": "dna.arp_pref", "who": "dance pop", "since": 62, "value": ["pluck", "synth_lead", "bell", "piano"], "why": "a club record is made of synths, a piano at most: with an acoustic guitar and electric pianos it was a jazz band over a club kick"},
+  {"key": "dna.not_inst", "who": "dance pop", "since": 62, "value": ["flute", "pan_flute", "ocarina", "clarinet", "alto_sax", "tenor_sax", "harp", "celesta", "music_box", "xylo", "horn", "guitar_acoustic", "nylon_guitar", "guitar_hollow", "epiano", "epiano_soft", "epiano_bell", "epiano_trem", "wurli"], "why": "a club record is made of synths, a piano at most: with an acoustic guitar and electric pianos it was a jazz band over a club kick"}
 ]}

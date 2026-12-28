@@ -114,6 +114,30 @@ class OurOwnChoicesAreNotFaults(unittest.TestCase):
         self.assertTrue(any("too quiet" in t for l, t in T._verdicts(dict(self.R, composed=True, level_lo=-15.5, lufs=-17.0)) if l == "WARN"))
         self.assertTrue(any("unsteady" in t for l, t in T._verdicts(dict(self.R, composed=True, steadiness=0.1)) if l == "WARN"))
 
+    def test_mud_is_more_than_the_genres_own_songs_have(self):
+        import trackcheck as TC
+        self.assertGreater(C.low_of("rage"), .9)                               # (its songs have 77 to 95% under 120 Hz)
+        self.assertEqual((C.low_of("lo-fi"), C.low_of("nothing like it"), C.low_of("")), (.85, .85, .85))
+        src = open(TC.__file__, encoding="utf-8").read()
+        self.assertIn('judge.low_of(', src)                                    # both judges hold it to the same limit
+
+    def test_ticks_of_a_breakdown_are_not_the_beat(self):
+        import ast
+        import numpy as np
+        here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        f = ast.parse(open(os.path.join(here, "studio_parts", "05_team_listening.py"), encoding="utf-8").read())
+        want = {"_ticks", "_ticks_at", "_is_clicky", "_is_ticky", "CLICKY"}
+        ns = {"np": np, "FFMPEG": "", "subprocess": None}
+        exec(compile(ast.Module([n for n in f.body if getattr(n, "name", "") in want or isinstance(n, ast.Assign) and n.targets[0].id in want], []), "ticks", "exec"), ns)
+        bad, good = {"rate": 4.1, "spike_db": 35.2, "out_db": -15.9}, {"rate": 5.9, "spike_db": 7.5, "out_db": -25.3}
+
+        class Run:
+            stdout = np.zeros(44100 * 200, np.float32).tobytes()
+        ns["subprocess"] = type("S", (), {"run": staticmethod(lambda *a, **k: Run)})
+        for at, out in (({.3: bad, .5: good, .7: good}, good), ({.3: bad, .5: bad, .7: good}, bad), ({.3: bad, .5: bad, .7: bad}, bad), ({.3: good, .5: bad, .7: bad}, good)):
+            ns["_ticks_at"] = lambda x, s, at=at: at[s]
+            self.assertEqual(ns["_ticks"]("a.mp3"), out)
+
     @unittest.skipIf(C is None or not hasattr(C, "_clicky"), "critic not importable here")
     def test_ticks_nobody_hears(self):
         self.assertFalse(C._clicky({"rate": 4.4, "spike_db": 44.4, "out_db": -29.7}))   # soft hats over a dark bridge (g-funk, 98 BPM)

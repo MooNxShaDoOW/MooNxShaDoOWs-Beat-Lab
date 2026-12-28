@@ -65,6 +65,13 @@ FOR = {
     "hip hop":   (("punch", "dusty", "knock", "thump", "deep"), ("crack", "fat", "dry", "dusty"), ("crowd", "tight", "dusty")),
     "r&b":       (("round", "soft", "deep", "eight"), ("soft", "dry", "tight"), ("snap", "wide", "eight")),
     "pop":       (("clean", "punch", "tight", "round"), ("bright", "crack", "fat"), ("wide", "crowd", "tight")),
+    #  the kinds of plain pop from version 49 (rnbpop.KINDS)
+    "pop disco":    (("clean", "punch", "tight"), ("bright", "crack", "tight"), ("crowd", "wide", "tight")),
+    "pop electro":  (("punch", "clean", "clip"), ("bright", "crack", "noise"), ("wide", "crowd", "tight")),
+    "pop band":     (("punch", "clean", "knock"), ("crack", "bright", "fat"), ("crowd", "wide", "tight")),
+    "pop piano":    (("round", "clean", "deep"), ("fat", "crack", "bright"), ("wide", "crowd")),
+    "pop acoustic": (("round", "thump", "clean"), ("tight", "crack", "dry"), ("crowd", "tight", "snap")),
+    "pop tropical": (("round", "punch", "clean"), ("tight", "bright", "high"), ("snap", "tight", "eight")),
     # the styles (styles.py)
     "jersey club":  (("eight", "clip", "clean", "punch"), ("tight", "high"), ("tight", "snap", "eight")),
     "jersey drill": (("clip", "punch", "knock"), ("tight", "crack"), ("tight", "eight")),
@@ -110,6 +117,8 @@ def design(genre, seed, tonic=0, last=(), style="") -> dict:
     import tuning
     if genre == "g-funk" and not style and tuning.now() >= 40:                # 25 Dec, 90s West Coast: a low thump with a snap on top, a fat snare under a clap (two producers' breakdowns)
         pools = (("punch", "thump", "deep", "knock"), ("fat", "crack"), ("crowd", "eight", "wide"))
+        if tuning.now() >= 52:                                                # a tight, crisp snare with a crisp clap, never a big hall of hands: long ones sang "daah" behind every kick
+            pools = (pools[0], ("crack", "tight", "dry", "fat"), ("tight", "eight", "snap", "dusty"))
     out = {}
     for part, kinds, pool in (("kick", KICK, pools[0]), ("snare", SNARE, pools[1]), ("clap", CLAP, pools[2])):
         used = [((x or {}).get(part) or {}).get("name") for x in list(last)[: max(1, len(pool) - 1)]]
@@ -130,6 +139,9 @@ def design(genre, seed, tonic=0, last=(), style="") -> dict:
         out["kick"]["len"] = min(out["kick"]["len"], styles.at(style, genre).get("kick_len") or 9)
     ln, lp = OPEN.get(style) or OPEN.get(genre) or OPEN["hip hop"]
     out["ohat"] = {"len": round(r.uniform(*ln), 3), "lp": round(r.uniform(*lp)), "pitch": round(r.uniform(-3, 2), 2), "att": round(r.uniform(.5, 3), 2)}
+    import drum_body as BODY
+    if BODY.on():                                                             # version 51: an inside of its own as well (drum_body.py)
+        BODY.give(out, genre, style, seed)
     return out
 
 
@@ -146,25 +158,39 @@ def _rms(x, s=.15):
     return float(np.sqrt(np.mean(x ** 2))) + 1e-9
 
 
-def _with(made, real, share):
-    """The recorded drum inside the made one, both starting together, at the level the recorded one had."""
+def _with(made, real, share, inside=None, peak=1.15):
+    """The recorded drum inside the made one, both starting together, at the level the recorded one had. inside: another recording than the kit's (version 51)"""
     real = np.asarray(real, np.float32)
     if real.ndim > 1:
         real = real.mean(axis=1)
     k = int(np.argmax(np.abs(real) > .1 * (np.abs(real).max() + 1e-9)))
-    a = real[max(0, k - 30):]
+    a = real[max(0, k - 30):] if inside is None else inside
     n = max(len(a), len(made))
     y = np.zeros(n)
     y[: len(made)] += (1 - share) * made / _rms(made)
     y[: len(a)] += share * a / _rms(a)
     y *= _rms(real) / _rms(y)
     pk, top = float(np.abs(y).max()), float(np.abs(real).max())
-    if pk > 1.15 * top:                                                       # never a taller spike than the drum it replaces
-        y = np.tanh(y / (1.15 * top)) * 1.15 * top
+    most = 1.15 if inside is None else peak                                    # (a real stroke's attack made kicks 3 dB taller at the same loudness)
+    if pk > most * top:                                                       # never a taller spike than the drum it replaces
+        for _ in range(1 if inside is None else 3):                           # (as loud as before under the lower ceiling)
+            y = np.tanh(y * (1 if inside is None else _rms(real) / _rms(y)) / (most * top)) * most * top
     return y.astype(np.float32)
 
 
+def _share(d, part, low):
+    """(how much of a real stroke, which one) - a drum from before version 51, or one asked for without a recording (rec 0), keeps the kit's."""
+    if not d.get("in") or not d["rec"] or not d["in"]["share"]:
+        return d["rec"], None
+    import drum_body as BODY
+    x = BODY.inside(d, part, low)
+    return (d["rec"], None) if x is None else (max(d["in"]["share"], d["rec"]), x, d["in"]["peak"])
+
+
 def kick(d, real):
+    if d.get("body") and isinstance(d["body"], dict):
+        import drum_body as BODY
+        return _with(BODY.kick(d), real, *_share(d, "kick", 1.7 * d["hz"]))
     r = np.random.default_rng(d["seed"])
     n = int(min(.9, 3.2 * d["len"] + .05) * SR)
     t = np.arange(n) / SR
@@ -190,6 +216,9 @@ def kick(d, real):
 
 
 def snare(d, real):
+    if d.get("body2"):
+        import drum_body as BODY
+        return _with(BODY.snare(d), real, *_share(d, "snare", 240))
     r = np.random.default_rng(d["seed"])
     n = int(min(.6, 4 * d["len"] + .05) * SR)
     t = np.arange(n) / SR
@@ -216,6 +245,9 @@ def clap(d, real):
         e[k:] += (1.0 if last else r.uniform(.55, .9)) * np.exp(-(t[: n - k]) / (.5 * d["len"] if last else .0035))
         at += d["gap"] / 1000 * r.uniform(.7, 1.3)
     x = _band(r.standard_normal(n), *d["band"])
+    if d.get("palm"):
+        import drum_body as BODY
+        x = BODY.palms(x, d["palm"])
     x = np.tanh(1.5 * x / (np.abs(x).max() + 1e-9) * 2.2 * e)
     x[:20] *= np.linspace(0, 1, 20)
     x[-600:] *= np.linspace(1, 0, 600)

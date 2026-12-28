@@ -161,6 +161,10 @@ def gfunk_way(S) -> list:
     """How the players of this beat play g-funk, one line each (shown in the team report)."""
     inst, notes = getattr(S, "inst", None) or {}, getattr(S, "notes", None) or {}
     here = ["bass" if p == "bass" else family(inst.get(p)) for p in ("lead", "bass", "chords", "counter", "arp", "double", "pad") if notes.get(p)]
+    if GF.wider(S):
+        import gfunk_play as GP
+        way = GP.BASS_SAYS.get(((getattr(S, "design", None) or {}).get("bass_riff") or {}).get("way"))
+        return ["the bass " + way + ", by hand" if f == "bass" and way else GFUNK_WAY[f] for f in dict.fromkeys(here) if f in GFUNK_WAY] + ["everyone a few ms behind the beat, no extra swing"]
     return [GFUNK_WAY[f] for f in dict.fromkeys(here) if f in GFUNK_WAY] + ["everyone a few ms behind the beat, no extra swing"]
 
 

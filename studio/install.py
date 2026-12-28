@@ -1,7 +1,7 @@
 """MooNxShaDoOW's Beat Lab - the installer (run by the setup window, Setup.bat, with the studio's own Python).
 
-Sets the studio up on a fresh Windows PC with an NVIDIA graphics card, inside its own folder:
-  1. checks the graphics card and driver (NVIDIA only - the AI ears and the separator run on the GPU)
+Sets the studio up on a fresh Windows PC, inside its own folder:
+  1. looks for an NVIDIA graphics card (graphics.py); without one the smaller PyTorch for the processor is used
   2. ffmpeg (a portable build in runtime\\ffmpeg - nothing is installed into Windows)
   3. the studio's three Python environments (main, the vocal separator, the second ear) with pinned packages
   4. the AI models (the listening model, the separator models, the second ear) - downloaded once
@@ -21,6 +21,8 @@ import sys
 import time
 import urllib.request
 import zipfile
+
+import graphics
 
 S = os.path.dirname(os.path.abspath(__file__))
 RT = os.path.join(S, "runtime")
@@ -46,11 +48,13 @@ ENV = dict(os.environ, UV_PYTHON_INSTALL_DIR=python_dir(), UV_CACHE_DIR=os.path.
 FFMPEG = ("9.1", "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
           "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd")
 NODE = ("26.15.1", "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip", "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e")
-# PyTorch for the GPU: the build that matches the driver (cu132 = what the creator runs; cu126 for older drivers)
+# PyTorch: the build that matches the driver (cu132 = what the creator runs; cu126 for older drivers), or the processor's (cpu: 121 MB instead of 2 GB, the same versions as cu132)
 TORCH = {"cu132": [("torch==2.15.0+cu132", "6a8508e286b91dfd4cd47a1063f62d8d303e7178426ffbff79f074ca822fd926"),
                    ("torchaudio==2.11.1+cu132", "c3a9228e74828810bc7afcf6cc3df5bd8f6557ba07fc73d14d66c981b221b3ab")],
          "cu126": [("torch==2.14.1+cu126", "4cff57ddd28c8bdf8bf2fc473f149c1b5f0063b1a6bd57593288e0bf18459adb"),
-                   ("torchaudio==2.11.0+cu126", "bb5f58154b78c618006716d1eebbe38a161149e6b46f88a0b1b12ce6ede0acd3")]}
+                   ("torchaudio==2.11.0+cu126", "bb5f58154b78c618006716d1eebbe38a161149e6b46f88a0b1b12ce6ede0acd3")],
+         "cpu": [("torch==2.15.0+cpu", "773a685c0210c9c29e0ff4b6bc7f5ff98d3f7fa5853d62770c83babd75adf8c4"),
+                 ("torchaudio==2.11.1+cpu", "225163573057c05095824dcb7955b4bf605cae688add842951cba20d54cc4470")]}
 LOCKS = {".venv": "studio.txt", ".sep_venv": "separator.txt", ".aes_venv": "second_ear.txt"}
 
 
@@ -93,37 +97,27 @@ def fail(why):
 
 # ---------------------------------------------------------------- 1. the graphics card
 def check_gpu() -> dict:
-    smi = shutil.which("nvidia-smi") or os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "nvidia-smi.exe")
-    try:
-        q = subprocess.run([smi, "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"],
-                           capture_output=True, text=True, timeout=30)
-        head = subprocess.run([smi], capture_output=True, text=True, timeout=30).stdout
-    except Exception:
-        fail("no NVIDIA graphics card (or driver) was found. MooNxShaDoOW's Beat Lab needs an NVIDIA GPU - "
-             "its AI ears and the vocal separator run on it.")
-    line = (q.stdout or "").strip().splitlines()[0] if (q.stdout or "").strip() else ""
-    if not line:
-        fail("nvidia-smi didn't answer - install or update the NVIDIA driver (nvidia.com/drivers) and try again.")
-    name, mem, drv = [x.strip() for x in line.split(",")[:3]]
-    m = re.search(r"CUDA(?: UMD| Driver)? Version\s*:?\s*([\d]+\.[\d]+)", head or "", re.I)
-    cuda = float(m.group(1)) if m else 0.0
-    try:   # 18 Dec: an RTX 2060 SUPER on driver 621.47 printed no readable CUDA line - the driver number tells it too
-        dmaj = float(re.match(r"\d+(\.\d+)?", drv).group(0))
-    except Exception:
-        dmaj = 0.0
-    if not cuda and dmaj:
-        cuda = 13.0 if dmaj >= 580 else 12.6 if dmaj >= 560 else 0.0
-    vram = round(float(mem) / 1024, 1)
-    say(f"  GPU: {name}, {vram} GB, driver {drv}, CUDA {cuda or '?'}")
-    if vram < 5.5:
-        say("  NOTE: under 6 GB of graphics memory - the studio works, but remixes (the vocal separator) may be slow.")
-    if cuda >= 13.2 and dmaj >= 590:
-        cu = "cu132"
-    elif cuda >= 12.6:
-        cu = "cu126"
+    g = graphics.find()
+    if g["state"] == "driver":
+        fail(g["why"])
+    if g["state"] == "ok":
+        say(f"  GPU: {g['name']}, {g['vram_gb']} GB, driver {g['driver']}, CUDA {g['cuda'] or '?'}")
+        if g["vram_gb"] < 5.5:
+            say("  NOTE: under 6 GB of graphics memory - the studio works, but remixes (the vocal separator) may be slow.")
     else:
-        fail(f"the NVIDIA driver {drv} is too old for the studio (needs 560 or newer). Update it from nvidia.com/drivers, then run again.")
-    return {"name": name, "vram_gb": vram, "driver": drv, "cuda": cuda, "torch": cu}
+        say("  no NVIDIA graphics card the studio can use" + (f" (found: {g['name']})" if g["name"] else "") + " - that's fine, it runs on the processor:")
+        say(f"  {graphics.NO_CARD}.")
+    return {**{k: g[k] for k in ("name", "vram_gb", "driver", "cuda", "torch")}, "card": g["state"] == "ok"}
+
+
+def pick_torch(gpu: dict, before: dict) -> dict:
+    """An install that already has the NVIDIA version keeps it when the card isn't found this time (a broken driver, a card taken out): it runs on the
+    processor too. The other way round, a card added later gets its version."""
+    had = next((before[k] for k in ("venv" + n for n in LOCKS) if str(before.get(k)).startswith("cu")), "")
+    if gpu["torch"] == "cpu" and had:
+        say("  the NVIDIA version of PyTorch that is already here stays: it also works without the card, and with it again.")
+        return dict(gpu, torch=had)
+    return gpu
 
 
 # ---------------------------------------------------------------- 2. ffmpeg
@@ -173,12 +167,30 @@ def fetch_checked(url, dst, label, want, hook=None):
     say(f"  {label}: fingerprint checked")
 
 
+def runs(*exes) -> bool:
+    """Is every one of these programs here, and does it start? One that was cut off while it was unpacked is there too, and nothing would ever repair it."""
+    for exe in exes:
+        try:
+            if subprocess.run([exe, "--version" if os.path.basename(exe) == "node.exe" else "-version"], capture_output=True, timeout=60).returncode:
+                return False
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return True
+
+
+def unpack(zf, name, exe):
+    """One program out of a zip, under its own name only when all of it is there."""
+    with zf.open(name) as src, open(exe + ".part", "wb") as out:
+        shutil.copyfileobj(src, out)
+    os.replace(exe + ".part", exe)
+
+
 def get_node():
     """A portable Node.js (just node.exe, in runtime\\node - nothing is installed into Windows): yt-dlp needs a JavaScript
     runtime to download from YouTube (remixes, 'Beat like a song'). 19 Dec: friends' PCs had none."""
     dst = os.path.join(RT, "node")
     exe = os.path.join(dst, "node.exe")
-    if os.path.isfile(exe):
+    if runs(exe):
         say("  Node.js: already here")
         return True
     os.makedirs(dst, exist_ok=True)
@@ -189,8 +201,7 @@ def get_node():
         fetch_checked(url, z, "Node.js", want)
         with zipfile.ZipFile(z) as zf:
             n = next(n for n in zf.namelist() if n.endswith("/node.exe"))
-            with zf.open(n) as src, open(exe, "wb") as out:
-                shutil.copyfileobj(src, out)
+            unpack(zf, n, exe)
     except Exception as e:
         say(f"  Node.js: not installed ({str(e)[:100]}) - YouTube downloads may be limited; run Setup again later")
         return False
@@ -203,7 +214,8 @@ def get_node():
 
 def get_ffmpeg():
     dst = os.path.join(RT, "ffmpeg")
-    if os.path.isfile(os.path.join(dst, "ffmpeg.exe")):
+    both = [os.path.join(dst, n) for n in ("ffmpeg.exe", "ffprobe.exe")]
+    if runs(*both):
         say("  ffmpeg: already here")
         return
     os.makedirs(dst, exist_ok=True)
@@ -225,34 +237,37 @@ def get_ffmpeg():
         for n in zf.namelist():
             b = os.path.basename(n)
             if b in ("ffmpeg.exe", "ffprobe.exe") and "/bin/" in n:
-                with zf.open(n) as src, open(os.path.join(dst, b), "wb") as out:
-                    shutil.copyfileobj(src, out)
+                unpack(zf, n, os.path.join(dst, b))
     os.remove(z)
-    if not os.path.isfile(os.path.join(dst, "ffmpeg.exe")):
+    if not runs(*both):
         fail("ffmpeg couldn't be unpacked - check the internet connection and run again.")
 
 
 # ---------------------------------------------------------------- 3. the Python environments
-def venv(name: str, cu: str, log: str):
+def venv(name: str, cu: str, log: str, card: bool = True):
     py = os.path.join(S, name, "Scripts", "python.exe")
     if not os.path.isfile(py):
         if run([UV, "venv", os.path.join(S, name), "--python", "3.11"], log) != 0:
             fail(f"couldn't create the {name} environment - see {log}")
     idx = f"https://download.pytorch.org/whl/{cu}"
     what = {".venv": "the studio", ".sep_venv": "the vocal separator", ".aes_venv": "the second ear"}.get(name, name)
-    say(f"  {what}: PyTorch for your GPU " + ("(downloading about 2.1 GB - the longest wait; details in logs\\install_log.txt)..." if name == ".venv" else "(the same files, shared - no second download)..."))
+    size = "about 120 MB" if cu == "cpu" else "about 2.1 GB - the longest wait"
+    say(f"  {what}: PyTorch " + (f"(downloading {size}; details in logs\\install_log.txt)..." if name == ".venv" else "(the same files, shared - no second download)..."))
     want = os.path.join(RT, f"torch_{cu}.txt")
     with open(want, "w", encoding="utf-8") as fh:
         fh.writelines(f"{p} --hash=sha256:{h}\n" for p, h in TORCH[cu])
     exact = [UV, "pip", "install", "--python", py, "--no-deps", "--require-hashes"]   # the lists are complete, so nothing else can slip in
     if run([*exact, "-r", want, "--index-url", idx], log) != 0:                # PyTorch: only from pytorch.org
-        fail(f"PyTorch for the GPU didn't install in {name} - see {log}")
+        fail(f"PyTorch didn't install in {name} - see {log}")
     say(f"  {what}: installing its packages...")
     if run([*exact, "-r", os.path.join(S, "locks", LOCKS[name]), "--index-url", "https://pypi.org/simple"], log) != 0:   # the rest: only from PyPI
         fail(f"the packages of {name} didn't install - see {log}")
     gpu = subprocess.run([py, "-c", "import torch; print(torch.cuda.is_available())"], capture_output=True, text=True, env=ENV)
+    if not card and "False" in (gpu.stdout or ""):       # (it loads: that is all it has to do here)
+        say(f"  {name}: ready (runs on the processor)")
+        return
     if "True" not in (gpu.stdout or ""):
-        fail(f"PyTorch in {name} can't see the graphics card ({(gpu.stdout or gpu.stderr or '').strip()[-200:]}).")
+        fail(f"PyTorch in {name} " + ("can't see the graphics card" if card else "doesn't start") + f" ({(gpu.stdout or gpu.stderr or '').strip()[-200:]}).")
     say(f"  {name}: ready (GPU OK)")
 
 
@@ -284,22 +299,44 @@ def app_version() -> str:
         return "1"
 
 
+def separator(card: bool) -> bool:
+    """Downloads and tests the vocal separator. Only remixes need it: a weak PC without a card where it doesn't pass still gets its beats."""
+    if run([os.path.join(S, ".sep_venv", "Scripts", "python.exe"), "sep_worker.py", "--probe"], cwd=S) == 0:
+        return True
+    if card:
+        fail("the vocal separator didn't pass its test - see the message above.")
+    say("  the vocal separator didn't pass its test on this PC - beats work, remixes use the simpler one. Setup -> Repair tries it again.")
+    return False
+
+
+def lists(name, cu) -> str:
+    """The packages one environment should have, as a short mark: another one than last time (an update) = they are installed again."""
+    with open(os.path.join(S, "locks", LOCKS[name]), "rb") as fh:
+        return hashlib.sha256(fh.read().replace(b"\r\n", b"\n") + repr(TORCH[cu]).encode()).hexdigest()[:16]
+
+
 def main():
+    try:   # an update that was cut off is undone first
+        import updater
+        updater.recover(S)
+    except Exception as e:
+        say(f"  the last update couldn't be put right ({e})")
     os.makedirs(os.path.join(S, "logs"), exist_ok=True)
     log = os.path.join(S, "logs", "install_log.txt")
     st = state()
     T = 7
-    say("MooNxShaDoOW's Beat Lab - installer. Takes 20-60 minutes the first time (about 9 GB of downloads).")
+    say("MooNxShaDoOW's Beat Lab - installer. Usually takes 30-90 minutes the first time.")
     say("You can close this window at any point - running it again continues where it stopped.")
 
     step(1, T, "Your graphics card")
-    gpu = check_gpu()
+    gpu = pick_torch(check_gpu(), st)
     done("gpu", gpu)
+    size = graphics.SIZE[gpu["torch"] != "cpu"]
     free = shutil.disk_usage(S).free / 1024 ** 3
-    say(f"  free space on this drive: {free:.0f} GB")
-    need = 25 if os.path.isfile(os.path.join(RT, "python_dir.txt")) else 18   # (a FAT32 / exFAT drive can't share files: three full copies of PyTorch)
+    say(f"  downloads: about {size['load']} GB the first time. Free space on this drive: {free:.0f} GB")
+    need = int(size["fat" if os.path.isfile(os.path.join(RT, "python_dir.txt")) else "need"])   # (a FAT32 / exFAT drive can't share files: three full copies of PyTorch)
     if free < need:
-        fail(f"only {free:.0f} GB free here - the studio needs about {need} GB while it installs (about 8.5 GB afterwards). Free some space, or run Setup again and pick another drive (Install to -> Change...).")
+        fail(f"only {free:.0f} GB free here - the studio needs about {need} GB while it installs (about {size['after']} GB afterwards). Free some space, or run Setup again and pick another drive (Install to -> Change...).")
 
     step(2, T, "ffmpeg (audio tools) and Node.js (for YouTube)")
     get_ffmpeg()
@@ -320,11 +357,12 @@ def main():
         say("  your beats will be saved in: " + cfg["beats_dir"])
     json.dump(cfg, open(cfg_p, "w", encoding="utf-8"), indent=1)
 
-    step(3, T, "Python environments (PyTorch for your GPU + the studio's packages)")
+    step(3, T, "Python environments (PyTorch + the studio's packages)")
     for name in LOCKS:
-        if st.get("venv" + name) != gpu["torch"]:
-            venv(name, gpu["torch"], log)
+        if st.get("venv" + name) != gpu["torch"] or st.get("lists" + name) != lists(name, gpu["torch"]):
+            venv(name, gpu["torch"], log, gpu["card"])
             done("venv" + name, gpu["torch"])
+            done("lists" + name, lists(name, gpu["torch"]))
         else:
             say(f"  {name}: already installed")
     py = os.path.join(S, ".venv", "Scripts", "python.exe")
@@ -337,15 +375,17 @@ def main():
             say(f"  freed {freed_:.1f} GB of download leftovers")
 
     step(4, T, "AI models (the listening model, the vocal separator, the second ear)")
+    if not gpu["card"] and not (st.get("models") and st.get("sep_on")):
+        say("  each model is tested here; on the processor that takes a while (often 10-20 minutes, longer on a slow PC) - it isn't stuck")
     if not st.get("models"):
         if run([py, "-c", "import critic, sys; ok = critic.available(); print('listening model:', ok); sys.exit(0 if ok else 1)"],
                cwd=S) != 0:
             fail("the listening model didn't download - see the message above.")
-        if run([os.path.join(S, ".sep_venv", "Scripts", "python.exe"), "sep_worker.py", "--probe"], cwd=S) != 0:
-            fail("the vocal separator didn't pass its test - see the message above.")
+        sep_ok = separator(gpu["card"])
         if run([os.path.join(S, ".aes_venv", "Scripts", "python.exe"), "aes_worker.py", "--probe"], cwd=S) != 0:
             say("  the second ear didn't pass its test - the studio works without it (reporting only).")
-        done("models")
+        if sep_ok:
+            done("models")
     else:
         say("  already downloaded")
     if not state().get("demucs"):   # the back-up stem splitter's weights, now - not in the middle of someone's first remix
@@ -353,7 +393,7 @@ def main():
             done("demucs")
         else:
             say("  the back-up stem splitter didn't download - it downloads by itself the first time it's needed.")
-    if not state().get("sep_on"):   # the clean-vocal models for remixes, then switch the new separator ON
+    if state().get("models") and not state().get("sep_on"):   # the clean-vocal models for remixes, then switch the new separator ON
         sep_py = os.path.join(S, ".sep_venv", "Scripts", "python.exe")
         if run([sep_py, "sep_worker.py", "--probe-vocals"], cwd=S) != 0:
             say("  the clean-vocal models didn't pass their test - remixes use the standard vocal (still works).")

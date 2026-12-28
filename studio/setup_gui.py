@@ -15,6 +15,8 @@ import time
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
+import graphics
+
 S = os.path.dirname(os.path.abspath(__file__))
 PY = os.path.join(S, ".venv", "Scripts", "python.exe")
 PYW = os.path.join(S, ".venv", "Scripts", "pythonw.exe")
@@ -25,10 +27,10 @@ FOLDER_NAME = "MooNxShaDoOWs Beat Lab"
 TOP = os.path.dirname(S)                                   # release layout: <top>\Setup.exe + <top>\studio\
 RELEASE = os.path.basename(S).lower() == "studio" and os.path.isfile(os.path.join(TOP, "README.md"))
 MOVED = os.path.join(S, "runtime", "moved_to.txt")         # this unzipped copy was installed somewhere else
-NEED_GB = 18
+ENV_READY = re.compile(r"ready \((?:GPU OK|runs on the processor)\)|already installed")   # install.py says it once per Python environment
 
 # the installer's 7 steps: what the user reads, and how much of the whole job each one is (downloads dominate)
-STEPS = [("Checking your graphics card", 1), ("Audio tools (ffmpeg + Node.js)", 3), ("Python and PyTorch for your GPU", 24),
+STEPS = [("Checking your graphics card", 1), ("Audio tools (ffmpeg + Node.js)", 3), ("Python and PyTorch", 24),
          ("AI models - the studio's ears", 16), ("Instruments - free sample libraries", 50), ("The app window", 3),
          ("Final check", 3)]
 TOTAL_W = sum(w for _, w in STEPS)
@@ -157,7 +159,7 @@ def _risky_dest(dest: str) -> str:
     low = d.lower()
     one = [os.environ.get(k, "") for k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")]
     if any(o and low.startswith(o.lower()) for o in one) or "\\onedrive" in low:
-        return ("That folder is synced by OneDrive: about 8.5 GB would upload, and OneDrive can lock or 'free up' files the "
+        return ("That folder is synced by OneDrive: 6 GB or more would upload, and OneDrive can lock or 'free up' files the "
                 "studio needs while it runs. A folder outside OneDrive (like D:\\" + FOLDER_NAME + ") works best.")
     tmp = os.environ.get("TEMP", "")
     if tmp and low.startswith(tmp.lower()):
@@ -170,6 +172,27 @@ def _risky_dest(dest: str) -> str:
         return ("That folder's name has non-English letters - a few AI tools can trip on that. "
                 "A folder like D:\\" + FOLDER_NAME + " is safest.")
     return ""
+
+
+def _size(g: dict) -> dict:
+    """The sizes for this PC (a card that only waits for its driver gets the NVIDIA version)."""
+    return graphics.SIZE[g["state"] in ("ok", "driver")]
+
+
+def needs(g: dict, free: float) -> list:
+    """What the first page says about this PC (g: graphics.find())."""
+    z = _size(g)
+    if g["state"] == "ok":
+        card = ("\u25cf", f"Graphics card: {g['name']}" + ("" if g["vram_gb"] >= 5.5 else " - under 6 GB of memory, so remixes may be slow"), OK)
+    elif g["state"] == "driver":
+        card = ("\u25cf", g["why"][:1].upper() + g["why"][1:], BAD)
+    else:
+        card = ("\u25cf", "No NVIDIA graphics card the Beat Lab can use" + (f" (found: {g['name']})" if g["name"] else "") + f". It works without one: {graphics.NO_CARD}", ACC)
+    return [card,
+            ("\u25cf", f"About {z['need']} GB of free space while it installs, about {z['after']} GB afterwards - this drive has {free:.0f} GB free", OK if free >= int(z["need"]) else BAD),
+            ("\u25cf", f"The internet: about {z['load']} GB of downloads. Usually 30-90 minutes, longer on slow connections", ACC),
+            ("\u25cf", "You can leave the PC alone - it won't go to sleep while this runs", ACC),
+            ("\u25cf", "Stopped half way? Just open Setup again - it continues where it stopped", ACC)]
 
 
 class Setup(tk.Tk):
@@ -194,6 +217,7 @@ class Setup(tk.Tk):
         self.t0 = 0.0
         self.stopped_why = ""
         self.last_lines = []
+        self.gpu = graphics.find(10)
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.body = tk.Frame(self, bg=BG)
         self.body.pack(fill="both", expand=True, padx=28, pady=22)
@@ -253,11 +277,7 @@ class Setup(tk.Tk):
                      font=("Segoe UI", 10)).pack(side="left", fill="x", expand=True, ipady=5)
             self.btn(row, "Change...", self.pick_dest).pack(side="left", padx=10, pady=6)
         free = _free_gb(self.dest.get())
-        self.card([("\u25cf", "An NVIDIA graphics card (6 GB or more recommended) - checked in the first step", ACC),
-                   ("\u25cf", f"About {NEED_GB} GB of free space while it installs, about 8.5 GB afterwards - this drive has {free:.0f} GB free", OK if free >= NEED_GB else BAD),
-                   ("\u25cf", "The internet: about 9 GB of downloads. Usually 30-90 minutes, longer on slow connections", ACC),
-                   ("\u25cf", "You can leave the PC alone - it won't go to sleep while this runs", ACC),
-                   ("\u25cf", "Stopped half way? Just open Setup again - it continues where it stopped", ACC)])
+        self.card(needs(self.gpu, free))
         bar = tk.Frame(self.body, bg=BG)
         bar.pack(side="bottom", fill="x")
         self.btn(bar, "Install", self.start, True).pack(side="right")
@@ -416,6 +436,7 @@ class Setup(tk.Tk):
         self.card([("\u2714", "Shortcut on your Desktop and in the Start menu: " + NAME, OK),
                    ("\u2714", "Uninstall any time: Windows Settings > Apps > Installed apps > " + NAME, OK),
                    ("\u2714", f"Took {self._elapsed()}", OK),
+                   *([("\u25cf", f"This PC has no NVIDIA graphics card the Beat Lab can use: {graphics.NO_CARD}", ACC)] if (_state().get("gpu") or {}).get("card") is False else []),
                    ("\u2665", "Built with free instruments by Versilian Studios and Karoryfer Samples, and AI models by "
                                "LAION, Meta, jarredou, unwa, viperx, anvuew and the UVR community - see Credits", ACC)])
         bar = tk.Frame(self.body, bg=BG)
@@ -451,8 +472,9 @@ class Setup(tk.Tk):
             if why:
                 messagebox.showwarning(NAME, why, parent=self)
                 return
-            if _free_gb(dest) < NEED_GB and not messagebox.askyesno(
-                    NAME, f"That drive has {_free_gb(dest):.0f} GB free - the Beat Lab needs about {NEED_GB} GB.\n\nInstall there anyway?", parent=self):
+            need_ = _size(self.gpu)["need"]
+            if _free_gb(dest) < int(need_) and not messagebox.askyesno(
+                    NAME, f"That drive has {_free_gb(dest):.0f} GB free - the Beat Lab needs about {need_} GB.\n\nInstall there anyway?", parent=self):
                 return
             risk_ = _risky_dest(dest)
             if risk_ and not messagebox.askyesno(NAME, risk_ + "\n\nUse it anyway?", parent=self):
@@ -514,7 +536,7 @@ class Setup(tk.Tk):
             return
         if "STOPPED:" in s:
             self.stopped_why = s.split("STOPPED:", 1)[1].strip()
-        if self.cur == 3 and re.search(r"ready \(GPU OK\)|already installed", s):   # 3 environments, no % of their own
+        if self.cur == 3 and ENV_READY.search(s):   # 3 environments, no % of their own
             self.n3 = getattr(self, "n3", 0) + 1
             self.sub = max(self.sub, min(0.97, self.n3 / 3))
         elif self.cur == 3 and "installing its packages" in s:

@@ -4,7 +4,7 @@ analyze_track(mp3, stems_dir=None) -> dict of measurements
 format_report(result) -> plain-language PASS / WARN report
 take_score(result) -> number for ranking takes (higher = better)
 """
-import os, re, subprocess
+import os, re, subprocess, sys
 import numpy as np
 
 SR = 11025
@@ -142,6 +142,33 @@ def analyze_track(path, stems_dir=None, ffmpeg="ffmpeg", ffprobe=None):
             verse &= ~mask
             if mask.any() and verse.any():
                 r["hook_lift_db"] = float(np.mean(db[mask]) - np.mean(db[verse]))
+    except Exception:
+        pass
+    return r
+
+
+def follow_plan(r, plan, path, ffmpeg="ffmpeg"):
+    """The form the composer meant (S.form_plan). A club form's drops are measured over their own bars, against its grooves: a breakdown without kick and bass is
+    quieter on purpose, and counted with the verses it made every drop look far too loud."""
+    r["form_plan"] = dict(plan or {})
+    if r["form_plan"].get("kind") == "hook first":                            # version 49: the verses come after the hook: the hooks are measured against them
+        plan = dict(plan, grooves=plan.get("verses") or [])
+    elif r["form_plan"].get("bare"):                                          # version 49: a part without chords is quieter on purpose: hooks and verses are compared where the band plays
+        off = {x for b, n in plan["bare"] for x in range(b, b + n)}
+        full = lambda spans: [[x, 1] for b, n in spans or [] for x in range(b, b + n) if x not in off]
+        plan = dict(plan, drops=full(plan.get("drops")), grooves=full(plan.get("verses")))
+    elif r["form_plan"].get("kind") != "club":
+        return r
+    if r.get("hook_lift_db") is None:
+        return r
+    try:
+        m = _decode_stereo(path, ffmpeg).mean(axis=1)
+        db = np.array([20 * np.log10(np.sqrt(np.mean(m[i:i + 44100] ** 2) + 1e-12) + 1e-9) for i in range(0, len(m) - 44100, 44100)])
+        T = plan["bar_s"]
+        at = lambda spans: np.concatenate([db[int(np.ceil(b * T)):int((b + n) * T)] for b, n in spans] or [db[:0]])
+        a, b = at(plan["drops"]), at(plan.get("grooves") or [])
+        if len(a) and len(b):
+            r["hook_lift_db"] = float(np.mean(a) - np.mean(b))
     except Exception:
         pass
     return r
@@ -318,6 +345,27 @@ def kick_pattern(path, bpm, ffmpeg="ffmpeg", sr=22050, seconds=120):
     return label, a1, a4
 
 
+def steady_kick(path, ffmpeg="ffmpeg", sr=22050, hop=256):
+    """Does the kick fall on every beat at a house tempo (114 to 134)? How surely, 0 to 1. Of 192 beats 36 of the 37 with such a kick got 0.28 or more,
+    and no other more than 0.15."""
+    y = _decode_mono(path, ffmpeg, sr, 100)[20 * sr:]
+    if len(y) < 30 * sr:
+        return 0.0
+    S = np.abs(np.fft.rfft(np.lib.stride_tricks.sliding_window_view(y, 1024)[::hop] * np.hanning(1024), axis=1))
+    fq = np.fft.rfftfreq(1024, 1 / sr)
+    on = np.maximum(0, np.diff(np.log1p(S[:, (fq >= 30) & (fq < 130)].sum(1))))
+    on -= on.mean()
+    ac = np.correlate(on, on, "full")[len(on) - 1:]
+    ac /= ac[0] + 1e-12
+    def at(bpm, beats):
+        k = int(round(sr / hop * 60 / bpm * beats))
+        return ac[max(0, k - 1):k + 2].max()
+    return float(max(0.0, max(min(at(b, n) for n in (1, 2, 3, 4)) for b in np.arange(114, 135, 0.25))))
+
+
+STEADY = 0.22
+
+
 def felt_bpm(bpm, hiphop=True):
     """The tempo lyrics are counted in: above 105 BPM a line spans 2 bars (trap at 140 = 70, house at 125 = 62.5)."""
     return bpm / 2.0 if bpm >= 105 else float(bpm)
@@ -463,6 +511,30 @@ def tone_shares(path, ffmpeg="ffmpeg"):
     return float(X[(fr >= 20) & (fr < 120)].sum() / tot), float(X[(fr >= 4000)].sum() / tot)
 
 
+
+
+def _samples(path, ffmpeg="ffmpeg"):
+    """A stereo WAV of floats at 44.1 kHz (every mix in the making is one) is read straight from the disk: the same samples _decode_stereo gives."""
+    try:
+        import soundfile as sf
+        i = sf.info(path)
+        if (i.format, i.subtype, i.samplerate, i.channels) in (("WAV", "FLOAT", 44100, 2), ("WAVEX", "FLOAT", 44100, 2)):
+            return sf.read(path, dtype="float32", always_2d=True)[0]
+    except Exception:
+        pass
+    return _decode_stereo(path, ffmpeg)
+
+
+def mix_share(path, what, ffmpeg="ffmpeg", seconds=150):
+    """mix_profile's "bass" or "width" alone, the same number without measuring all the rest: the mix is read after every small move."""
+    st = _samples(path, ffmpeg)[: 44100 * seconds]
+    m = st.mean(1)
+    if what == "width":
+        return round(float(np.sqrt(np.mean(((st[:, 0] - st[:, 1]) / 2) ** 2)) / (np.sqrt(np.mean(m ** 2)) + 1e-9)), 4)
+    seg = m[44100 * 10:] if len(m) > 44100 * 40 else m
+    X = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+    fr = np.fft.rfftfreq(len(seg), 1 / 44100)
+    return round(float(X[(fr >= 20) & (fr < 120)].sum() / (X.sum() + 1e-12)), 4)
 
 
 def mix_profile(path, ffmpeg="ffmpeg", seconds=150):
@@ -763,6 +835,11 @@ def _verdicts(r):
         ok = h1 >= 30 and h2 - h1 >= 40 and h2 <= r["duration"] - 10
         if r.get("follow_hooks"):   # 22 Dec (MooNxShaDoOW): 'follow it closely' keeps the linked song's own hook places
             out.append(("PASS", f"hooks at {h1}s and {h2}s - where the linked song has them (Follow it closely)"))
+        elif (r.get("form_plan") or {}).get("kind") == "club":                # the same rule, in its own words
+            out.append(("PASS" if ok else "WARN", f"drops at {h1}s and {h2}s, club form"))
+        elif (r.get("form_plan") or {}).get("kind") == "hook first":          # version 49: hook 1 before 0:30 is what was meant (genre_ways.py)
+            ok = __import__("genre_ways").hooks_ok(r, h1, h2) and h2 <= r["duration"] - 10
+            out.append(("PASS" if ok else "WARN", f"hooks at {h1}s and {h2}s, " + ("the hook first, on purpose" if ok else "not what a song that starts with its hook needs (hook 1 before 0:30, hook 2 40s later)")))
         else:
             out.append(("PASS" if ok else "WARN", f"hooks at {h1}s and {h2}s {'follow the 30s / +40s rule' if ok else 'break the 30s / +40s rule'}"))
         for i, (h, (start, rise)) in enumerate(zip((h1, h2), r.get("hook_starts") or []), 1):
@@ -782,7 +859,8 @@ def _verdicts(r):
         out.append(("PASS" if lift >= 1.5 else "INFO", f"hooks lift {lift:+.1f} dB over the verses" + ("" if lift >= 1.5 else " - they barely stand out")))
     b, hi, w = r["bass_share"], r["high_share"], r["width"]
     ref_b = float(r.get("ref_bass") or 0.0)      # the linked song's low end: heavy like the original is the goal, not mud
-    mud = max(0.85, ref_b + 0.02)
+    judge = sys.modules.get("critic")                                          # (the same limit as the critic's, when it is here)
+    mud = max(judge.low_of(r.get("genre") or (r.get("dna") or {}).get("genre")) if judge else 0.85, ref_b + 0.02)
     if b > mud or (b > 0.75 and hi < 0.004 and ref_b < 0.85):   # calibrated on MooNxShaDoOW's "good" beats (73-93% bass)
         out.append(("WARN", f"muddy: too much low end ({b * 100:.0f}% of the energy under 120 Hz, dull top)"))
     elif ref_b >= 0.85 and b > 0.85:
