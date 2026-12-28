@@ -29,7 +29,7 @@ https://github.com/user-attachments/assets/85b13361-20c7-40d7-bc67-a1e42fb27d19
   choices always win and never cost points.
 - **Your own sounds**: drum files, 808s and instruments (you're responsible for the rights to those).
 - **Export** to FL Studio, Ableton, Logic and others: one WAV per instrument, MIDI, the master and the mix.
-- **AI assistants** can use it too: connect Claude, LM Studio and others with one button in Settings.
+- **AI assistants** can use it too: Claude and LM Studio with one button in Settings, others by [pasting two lines](#connect-an-ai-app).
 
 **Tells you why**
 - Every beat is compared with real songs of its genre. You get Beat Lab's own opinion, its weakest point and why the beat is built this way. It's a machine's
@@ -86,6 +86,13 @@ Everything that changed, in this version and the ones before: **[CHANGELOG.md](C
 
 **Uninstall:** Windows Settings -> Apps -> Installed apps -> MooNxShaDoOW's Beat Lab -> Uninstall (or `Uninstall` in the folder).
 Your beats, your own sounds and what the studio learned about your taste are kept unless you tick them.
+
+## Connect an AI app
+
+- **Claude or LM Studio:** Settings > Connect to an AI app. Then close the AI app completely and open it again.
+- **Bionic, Cursor and others:** open `connect_agents.bat` in Beat Lab's folder. It shows the name, command and arguments to paste into the app (and connects Claude and LM Studio if you have them). Set the time limit to 1800 seconds if the app has one, because a beat takes a few minutes.
+- **"Connection closed"?** The app is probably still pointing to an old Beat Lab folder. Connect it again, or paste the new lines.
+- Then ask: "make me a dark trap beat in Beat Lab". You can also ask for a tempo, key, length, mood or instruments.
 
 ## Screenshots
 
