@@ -144,6 +144,45 @@ class Connector(unittest.TestCase):
         self.assertLess(len(json.dumps(rep)), 5000)
         self.assertIn("8.5/10", self.ai("beat_report", file=b["file"], full=True)["report"])
 
+    def test_2b_other_names_for_a_setting_are_understood(self):
+        """An AI app wrote tempo, verse_length, exclude and vibe: all four were lost without a word, and the beat was made without them."""
+        r = self.ai("make_beat", genre="trap", tempo=180, key="C# minor", length_seconds=180, verse_length=12, hooks=4, instruments=["piano"], exclude=["bass", "vocals", "drums"], vibe="dark factory")
+        self.assertEqual(r["sent"], "make a dark trap beat with piano, 180 bpm, in C# minor, 12 bar verses, 4 hooks, 180 seconds long, no bass, no drums")
+        self.assertIn("dark factory", r["good_to_know"])
+        r = self.ai("make_beat", genre="trap", beatsPerMinute="90 BPM", duration="3 minutes", without="bass and drums", mood="dark, dark", instrument="Piano")
+        self.assertEqual(r["sent"], "make a dark trap beat with piano, 90 bpm, 180 seconds long, no bass, no drums")
+        r = self.ai("make_beat", genre="trap", bpm=100, tempo=140, loudness="very")
+        self.assertEqual(r["sent"], "make a trap beat, 100 bpm")                # the setting's own name wins, and the rest is told
+        self.assertIn("tempo: 140", r["not_used"])
+        self.assertIn("loudness: very", r["not_used"])
+        self.assertNotIn("not_used", self.ai("make_beat", genre="trap"))      # (nothing sticks from the call before)
+        r = self.ai("make_beat", genre="trap", vibe="medieval cathedral")
+        self.assertEqual(r["sent"], "make a trap beat")
+        self.assertIn("medieval cathedral", r["good_to_know"])
+        self.assertFalse(self.ai("make_beat", genre="trap", tempo=400)["ok"])
+        self.assertFalse(self.ai("make_beat", genre="trap", verse_length=45)["ok"])
+        self.assertIn("more", self.ai("beat_report", filename=self.ai("list_beats")["beats"][0]["file"]))
+
+    def test_2c_every_name_leads_to_a_real_setting(self):
+        C = load("connector_names", CONNECTOR)
+        sets = {n: set(C.mcp._tool_manager.get_tool(n).fn_metadata.arg_model.model_fields) for n in ("make_beat", "change_beat", "adjust_beat", "beat_report", "compare_beats", "beat_like_song", "remix_song", "ask_studio")}
+        self.assertFalse(set(C.OTHER_NAMES) - set().union(*sets.values()))
+        names = [o for v in C.OTHER_NAMES.values() for o in v.split()]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual([C._whole("length", v) for v in ("3:20", "3 min", "180", 139.6, "soon")], [200, 180, 180, 140, "soon"])
+        self.assertEqual(C._whole("length_minutes", 2), 120)
+        self.assertEqual(set(C.SOUNDS_OUT), {"piano", "guitar", "strings", "organ", "choir", "flute", "bells", "pad"})
+        ins = ["piano", "organ", "marimba", "kalimba", "steel drum", "bowed bass", "electric piano", "synth pad", "tubular bells", "pan flute"]
+        cat = {"genres": ["pop"], "styles": {}, "moods": [], "instruments": [{"items": ins}]}
+        with mock.patch.object(C, "_choices", return_value=cat), mock.patch.object(C, "_send", side_effect=lambda t: {"sent": t}):
+            for i in ins:                                                     # "no bass" was refused with a marimba: its "ba"
+                for x in C.LEAVE_OUT:
+                    a = json.loads(C.make_beat("pop", instruments=[i], leave_out=[x]))
+                    clash = {"piano": "piano", "electric piano": "piano", "organ": "organ", "synth pad": "pad", "tubular bells": "bells", "pan flute": "flute"}.get(i) == x
+                    self.assertEqual("sent" not in a, clash, (i, x, a))
+        self.assertEqual(C._pick("lo-fi hip hop", ["lo-fi", "hip hop"], "a genre"), ["lo-fi"])
+        self.assertEqual(C._pick("Synthesizer", ["piano", "synth lead"], "an instrument"), ["synth lead"])
+
     def test_3_wrong_names_are_explained_and_nothing_is_sent(self):
         n = len(self.seen)
         for t, a in (("make_beat", {"genre": "polka"}), ("make_beat", {"genre": "trap", "instruments": ["pian"]}), ("make_beat", {"genre": "trap", "bpm": 900}),

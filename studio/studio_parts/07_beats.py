@@ -589,6 +589,11 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         import tuning as TUNE_
         with TUNE_.as_of((getattr(S, "replay", None) or {}).get("variety") or 1):
             _ADAPT["bass_room"] = float(TUNE_.get("mix.bass_room_db", (getattr(S, "design", None) or {}).get("style"), S.genre)) if TUNE_.now() >= 34 else 3.0   # (a pop beat on an 808 stayed at 76% bass, aim 56%)
+        import left_out as LEFT_
+        if LEFT_.master_aim(S) is not None:                                   # version 64: parts left out - the low end comes down as far as it takes, the kick's too
+            _ADAPT["low_both"], _ADAPT["bass_body"] = None, None
+        _ADAPT["few_left"] = LEFT_.master_aim(S) is not None
+        _ADAPT["top_aim"] = __import__("aims").top_aim(S)                     # version 64: as bright as three quarters of its record
         _ADAPT["sub_hit"] = (getattr(S, "oneoff", None) or {}).get("sub")
         _ADAPT["genre"], _ADAPT["bpm"] = S.genre, float(S.bpm)   # the master's hook move depends on the genre (smooth ones glide)
         _PRE_STEMS[raw] = best["stems"]
@@ -640,6 +645,11 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             _cr._STATE["level_lo"] = -15.5 if _ADAPT.get("calm") else _genre_level_lo(g)
             try:   # what the user set on purpose in the Mixer is judged as his choice, not a fault
                 _cr._STATE["user_choices"] = _comp.user_choices(S)
+                bpm_ask_ = (getattr(S, "replay", None) or {}).get("bpm")
+                if bpm_ask_:                                                  # a tempo somebody asked for is no fault of the beat
+                    _cr._STATE["user_choices"].setdefault("tempo", f"on purpose: {float(bpm_ask_):.0f} BPM was asked for")
+                import left_out as left_
+                _cr._STATE["left"] = left_.heard(S)
                 if _ADAPT.get("calm"):   # his rule of 23 Dec: hooks fuller, not louder - a small step is right, not a fault
                     _cr._STATE["user_choices"] = dict({"flat_hooks": "on purpose: hooks stay level so a voice fits"}, **_cr._STATE["user_choices"])
                 if g in ("lo-fi", "r&b"):                                     # 23 Dec: judged "flat" for not being exciting - these genres are calm
@@ -653,6 +663,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             except Exception as e:
                 _cr._STATE["user_choices"] = {}
                 _cr._STATE["outside"] = []
+                _cr._STATE.pop("left", None)
                 _warn(f"Mixer choices not passed to the judge ({str(e)[-60:]})")
         ev = _evaluate(final_mp3, chk, "beat", g, "")   # his Mixer choices stay with the judges until the team has listened
         _stop_point()
@@ -661,9 +672,11 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             _STAGE.pop(k_, None)   # those belong to AI takes (a stale value would fake a clarity loss)
         try:
             core_ = [d["name"] for d in (_genre_instruments(g) or [])][:6]
-            core_ = _in_lineup(core_, list((getattr(S, "inst", None) or {}).values()))[:4]   # only what this beat plays
-            sp_ = _specialists(final_mp3, "beat", ev, core=core_, genre=g, plays=_plays(S, core_),
-                              lineup=[i_ for p_, i_ in (getattr(S, "inst", None) or {}).items() if i_ and S.notes.get(p_)])
+            off_ = __import__("left_out").muted(S)                             # (a part that was left out isn't missing)
+            in_ = {p_: i_ for p_, i_ in (getattr(S, "inst", None) or {}).items() if i_ and p_ not in off_}
+            core_ = _in_lineup(core_, list(in_.values()), "bass" not in off_)[:4]                 # only what this beat plays
+            sp_ = _specialists(final_mp3, "beat", ev, core=core_, genre=g, plays=_plays(S, core_), strong=_strengths(S, core_),
+                              lineup=[i_ for p_, i_ in in_.items() if S.notes.get(p_)])
         except Exception as e:
             sp_ = {}
             _warn(f"specialists skipped ({str(e)[-60:]})")
@@ -671,8 +684,12 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
             if _cr is not None:
                 _cr._STATE.pop("user_choices", None)
                 _cr._STATE.pop("level_lo", None)
+                _cr._STATE.pop("left", None)
         _tmark("team listen")
         _stop_point()                                                         # the last one: from here on the beat is finished and stays
+        if project is None:
+            for q_ in getattr(S, "not_done", None) or []:
+                _warn(q_)
         final_mp3, whole_ = _beat_done(final_mp3, goes_to, work), False
         final_name = os.path.splitext(os.path.basename(final_mp3))[0]
         req = {"genre": g, "prompt_tags": words, "bpm": bpm_t, "key": key_txt, "engine": "studio composer", "seed": best["seed"],

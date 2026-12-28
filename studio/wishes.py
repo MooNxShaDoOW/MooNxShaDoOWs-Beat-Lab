@@ -10,7 +10,7 @@ PARTS = [(r"drums?|percussion and drums|beat drums", DRUMS, "no drums"),
          (r"percussion|percs?", ["perc"], "no percussion"), (r"cymbals?|crash(?:es)?", ["crash"], "no cymbals"),
          (r"bass(?:es)?|bassline|bass line", ["bass"], "no bass"),
          (r"melody|melodies|lead|lead melody", ["counter", "lead"], "no melody"), (r"pads?", ["pad"], "no pad"),
-         (r"arps?|arpeggios?|arpeggio", ["arp"], "no arp"), (r"chords?", ["chords"], "no chords")]
+         (r"arps?|arpeggios?|arpeggio", ["arp"], "no arp"), (r"chords?", ["chords", "double"], "no chords")]
 FAMILY = {"piano": ("piano", "grand_piano", "upright_piano", "dark_keys", "fm_piano", "toy_piano"), "guitar": ("guitar", "guitar_acoustic", "nylon_guitar", "guitar_hollow", "guitar_rock", "wah_guitar"),
           "strings": ("strings", "strings_stac", "strings_trem", "strings_pizz"), "organ": ("organ", "organ_soft", "pipe_organ"),
           "brass_stac": ("brass_stac", "brass_stab", "trumpet", "trumpet_muted", "trombone", "horn", "tuba"),

@@ -145,10 +145,11 @@ def _is_ticky(t: dict) -> bool:
 _GENERIC_WORDS = {"bass", "synth", "lead", "drums", "drum", "sound", "kit", "the", "a"}
 
 
-def _in_lineup(core: list, lineup) -> list:
+def _in_lineup(core: list, lineup, bass=True) -> list:
     """Only the genre's typical instruments that are really IN this beat (MooNxShaDoOW 18 Dec: a phonk beat got 5/10 for
     'vocal chops missing' - the composer never plays vocal chops, so it can't be missing). A name counts when one of its
-    own words (not 'bass' / 'synth' / 'lead' ...) is in the composer's line-up; bass parts count when there's a bass."""
+    own words (not 'bass' / 'synth' / 'lead' ...) is in the composer's line-up; bass parts count when there's a bass
+    (bass=False: it was left out on purpose, so nobody misses it)."""
     try:
         import genre_instruments as gi_
         names = {str(gi_.NAMES.get(v, v)).lower() for v in lineup if v} | {str(v).lower() for v in lineup if v}
@@ -158,7 +159,7 @@ def _in_lineup(core: list, lineup) -> list:
     keep = []
     for c in core or []:
         if _is_bass_part(c):
-            keep.append(c)
+            keep += [c] if bass else []
             continue
         words = [w for w in re.findall(r"[a-z0-9]+", c.lower()) if w not in _GENERIC_WORDS]
         if words and any(w in blob or w.rstrip("s") in blob or (len(w) >= 5 and w[:4] in blob) for w in words):
@@ -172,6 +173,12 @@ def _sounding(notes, t0: float, t1: float) -> bool:
     return len(ov) >= 3 or sum(ov) >= 3.0
 
 
+def _bare_word(t) -> str:
+    """'SILENT - nothing plays for 55 seconds.' -> 'silent: nothing plays for 55 seconds'"""
+    a, _, b = t.partition(" - ")
+    return f"{a.lower()}: {b.rstrip('.')}"
+
+
 def _plays(S, core) -> dict:
     """{instrument name: [(start, length)]} - when each of the beat's instruments really plays (from the arrangement)."""
     out = {}
@@ -183,8 +190,22 @@ def _plays(S, core) -> dict:
     return out
 
 
+HEARD_DB = -10.0   # next to all the music: a part this strong is plainly there, whatever the listening model makes of it
+
+
+def _strengths(S, core) -> dict:
+    """{instrument name: how loud it stands next to the rest of the music, dB} - measured when the beat was mixed."""
+    at = getattr(S, "place", None) or {}
+    out = {}
+    for c in core or []:
+        v = [at[p] for p, i in (getattr(S, "inst", None) or {}).items() if i and at.get(p) is not None and not _is_bass_part(c) and _in_lineup([c], [i])]
+        if v:
+            out[c] = max(v)
+    return out
+
+
 def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: str = "", genre: str = "",
-                 backing_segs=None, plays=None, lineup=None) -> dict:
+                 backing_segs=None, plays=None, lineup=None, strong=None) -> dict:
     """The four specialists, for every mode, after the team's review. Each listens to the finished track SECTION BY
     SECTION (10 s) and reports one clear finding; the Head of Quality turns everything into ONE grade + ONE fix.
       Arranger (Mode 2): does the remix follow the song's arrangement (its quiet and loud parts).
@@ -254,6 +275,9 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
                     continue
                 if c.lower().endswith("pad"):                              # 28 Dec: the notes are there, and a pad is a bed that lies under the rest
                     out["lines"].append(f"OK     Instrument Specialist: {c} - plays under the rest in {len(heard)} of {len(all_heard)} sections, as a pad should")
+                    continue
+                if (strong or {}).get(c, -99.0) >= HEARD_DB:                 # a drill piano 1 dB over the rest was "missing in 6 of 17 sections"
+                    out["lines"].append(f"OK     Instrument Specialist: {c} - plays in {len(heard)} of {len(all_heard)} sections, clearly heard (measured)")
                     continue
             if _is_bass_part(c) and low_by_t:
                 miss = [t for t, _ in heard if low_by_t.get(t, 0.0) < BASS_PRESENT_SHARE]
@@ -409,6 +433,10 @@ def _specialists(mp3: str, mode: str, ev: dict, core=None, ref: str = "", orig: 
         grade = 7.5 + 0.6 * (grade - 7.5)
     if ev.get("verdict") == "BAD":
         grade = min(grade, 5.0)
+    bare_ = [p_ for p_ in ev.get("problems") or [] if p_[0] in ("silent", "nearly_empty", "bare")]
+    if bare_:                                                                 # it outranks every detail
+        grade = min(grade, 6.0 if bare_[0][0] == "bare" else 3.5)
+        why.insert(0, (bare_[0][0], _bare_word(bare_[0][1])))
     grade = float(np.clip(round(grade * 2) / 2, 1, 10))
     probs = ev.get("problems") or []
     if mode == "beat" and _master_cleared():   # the 'clarity' complaint is the listening model's loudness bias

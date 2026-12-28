@@ -1951,11 +1951,13 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     if variety >= 37 and D.get("swing_range") and not TUNE_.changed("dna.swing", style, g):       # how far this one beat swings: one number for a whole genre was one feel (a swing set by hand stays)
         D = dict(D, swing=round(random.Random(f"{seed or 1}:swing").uniform(*D["swing_range"]), 3))
     PF = prefs if prefs is not None else user_prefs(g, style)                 # the user's mixer for this genre and style
+    asked_dur_, hooks_off_ = duration or 210.0, False
     asked_ = dict(bpm=bpm, key=key, verse_bars=verse_bars)                    # what was ASKED (the replay repeats this, not the result)
     R_ = {} if plan else clean_rules(PF.get("rules") or {})
     if variety >= 47 and not plan and not (follow or {}).get("like"):         # 25 Dec: past five minutes a beat has no hooks (the Mixer says so too)
         import story as ST47_
         if float(duration or 0) > ST47_.HOOKS_UNTIL + .5:
+            hooks_off_ = R_.get("hooks") != 0
             R_["hooks"] = 0
     F_ = clean_feel(PF.get("feel"))                                           # his 'Sound & feel' for this genre
     char_, char_not_ = "", ""                                                 # version 49: the producer's character (character.py)
@@ -2027,7 +2029,7 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         S.bpm = RP_.tempo(S.pk, (seed or 0) * 10, recent_)
     if P["half"] and S.bpm < 100 and not plan:
         S.bpm *= 2
-        if R_.get("bpm"):                                                     # (the report says so: his number is the feel)
+        if R_.get("bpm") or bpm:                                              # (the report says so: the number asked for is the feel)
             S.bpm_note = f"your tempo {S.bpm / 2:.0f} is played as {S.bpm:.0f} - {g} counts in half-time, so it feels like {S.bpm / 2:.0f}"
     S.remix = bool(plan)
     S.felt = felt_bpm or (S.bpm / 2 if P["half"] else S.bpm)
@@ -2617,6 +2619,15 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         if variety >= 53 and natural_ and S.form != "club" and not (style and pf == 1) and not getattr(S, "rules", None) and not (follow or {}).get("like"):   # verses as long as each other (flow.py)
             import flow as FLOW_
             secs = FLOW_.even(secs, fb, duration, seed)
+        if variety >= 64 and not fsecs_ and not (follow or {}).get("like"):   # a length or a verse that was asked for is kept (story.land)
+            import story as STORY
+            vb_ = R_.get("verse_bars") or verse_bars
+            if vb_ or abs(float(asked_dur_) - STORY.USUAL) > .5 or "length" in R_:
+                tail_ = STORY.TAIL if natural_ else 0.0
+                if variety >= 66 and (abs(float(asked_dur_) - STORY.USUAL) > .5 or "length" in R_):   # (only a length that was asked for wins over the hooks)
+                    secs = STORY.fits(secs, fb, float(asked_dur_), tail_, vb_, R_.get("bridge"), R_.get("intro"), True)
+                else:
+                    secs = STORY.land(secs, fb, float(asked_dur_), vb_, R_.get("bridge"), tail_, R_.get("intro"), variety >= 65)
         S.sections, t = [], 0
         for name, n in secs:
             S.sections.append((name, t, n * pf))
@@ -2634,6 +2645,15 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
     S.hook1 = int(round(hooks[0] * S.bar_s))
     S.hook2 = int(round(hooks[min(1, len(hooks) - 1)] * S.bar_s))
     S.duration = duration
+    S.not_done = []                                                           # version 64: what was asked for and can't be had is said, never dropped in silence
+    if variety >= 64 and not plan and not (follow or {}).get("like"):
+        if hooks_off_:
+            S.not_done.append(ST47_.NO_HOOKS_SAYS)
+        n_hk_ = sum(n.startswith("hook") for n, _, _ in S.sections)
+        if variety >= 66 and not hooks_off_ and n_hk_ < int(R_.get("hooks") or 0):
+            S.not_done.append(ST47_.hooks_say(n_hk_, R_["hooks"], asked_dur_))
+        if abs(duration - float(asked_dur_)) > max(10.0, .05 * float(asked_dur_)) and (abs(float(asked_dur_) - ST47_.USUAL) > .5 or "length" in R_):
+            S.not_done.append(ST47_.length_says(duration, asked_dur_))
 
     ext_ = 9 if D.get("chord_ext") == 9 else (7 if (P["seventh"] or D.get("chord_ext") == 7) else 0)
     if variety >= 41 and not plan and style:
@@ -3455,6 +3475,16 @@ def compose(genre: str, bpm: float = None, key: str = "", seed: int = None, word
         t_ = FLOW_.mend(S, (seed or 0) * 10 + int(alt or 0), g in FLOW_.SHOW)
         if t_:
             S.turned = (getattr(S, "turned", None) or []) + [t_]
+    if variety >= 63 and not plan:                                            # parts were left out: the others carry the song
+        import left_out as LEFT_
+        k_ = LEFT_.keep_one(S)
+        if k_:
+            S.turned = (getattr(S, "turned", None) or []) + [f"nothing would have been left to hear: the {k_} stay in"]
+        k_ = LEFT_.fill(S)
+        if k_:
+            S.turned = (getattr(S, "turned", None) or []) + [f"parts were left out: the ones that stay play on through {k_} bars that would have been silent"]
+    if variety >= 64 and S.gf and _no_rub(S):                                 # g-funk's tune was left out of this look: one in twelve beats had a held note a semitone off its chord
+        same_hooks(S)
     if variety >= 48 and not plan:                                            # the form that was meant: every judge reads this one
         import club_form as CLUB_
         S.form_plan = CLUB_.plan_of(S)
@@ -3595,7 +3625,7 @@ def session_player_note(S) -> str:
         bits.append(f"room for a voice: {VOICE_WINDOWS.get(S.voice['way'], 'the melody stays out')}")
     if getattr(S, "hooks_same", 0) and getattr(S, "voice", None):
         bits.append("every hook is the same hook")
-    if (getattr(S, "design", None) or {}).get("timekeeper") and getattr(S, "tk_stat", None):
+    if (getattr(S, "design", None) or {}).get("timekeeper") and getattr(S, "tk_stat", None) and mix_gains(S)["hats"]:   # (nobody hears hats that were left out)
         import timekeeper as TK
         if getattr(S, "drummer", None):
             import drummer as DR
@@ -5142,6 +5172,32 @@ def both_ears(y, most):
     return out.astype(np.float32)
 
 
+def _side_by_side(x, pan):
+    """Version 66: a part stands where it was put. A grand piano is recorded with its low strings on the left and leaned 1.4 dB that way in a beat without drums and bass, an acoustic guitar 6 dB."""
+    return _lean(x, math.cos((pan + 1) * math.pi / 4) ** 2 / max(1e-6, math.sin((pan + 1) * math.pi / 4) ** 2))
+
+
+def _keeps_sides(S):
+    """Version 66: whatever opens or widens a part keeps its place between left and right. Older beats and remixes stay as they were."""
+    return int((getattr(S, "replay", None) or {}).get("variety") or 1) >= 66 and not getattr(S, "remix", False)
+
+
+def _sides(x):
+    """How much power is on the left for every one on the right."""
+    e = np.mean(np.asarray(x, np.float64) ** 2, axis=0)
+    return e[0] / e[1] if min(e) > 1e-12 else 1.0
+
+
+def _lean(x, want):
+    """x with this much power on the left for every one on the right."""
+    e = np.mean(np.asarray(x, np.float64) ** 2, axis=0)
+    if min(e) <= 1e-12:
+        return x
+    k = min(2.0, max(.5, (want * e[1] / e[0]) ** .5))                         # (at most 6 dB between the sides)
+    g = np.array([k, 1.0]) * ((e[0] + e[1]) / (k * k * e[0] + e[1])) ** .5    # as loud as before
+    return (x * g).astype(np.float32)
+
+
 def _place(buf, y, t, pan=0.0):
     i = int(round(t * SR))
     if i >= len(buf) or y is None:
@@ -5526,7 +5582,10 @@ def _mono_safe(S, mel, room=None, seen=None):
             continue
         most = (10 ** (MONO_LOSS.get(k, MONO_LOSS_REST) / 10) - 1) * mid / SIDE_ROOM ** 2
         g = min(2.6, math.sqrt(max(0.1 * most, most - wet) / side))
+        was = mel[k]
         mel[k] = np.stack([m_ + s_ * g, m_ - s_ * g], 1).astype(np.float32)
+        if _keeps_sides(S):                                                   # opened up, but no further to one ear than it was: 0.7 dB to the right became 2.6
+            mel[k] = _lean(mel[k], _sides(was))
     return SIDE_ROOM
 
 
@@ -5745,7 +5804,10 @@ def aim_at_refs(S, drums, bass, melody):
     S.aim = {"before": before, "after": after, "target": T}
     if getattr(S, "v32", False) and own_ and "bass" in T and not his_:        # his own volumes are never moved back
         S.bass_aim = min(0.80, max(0.3, float(T["bass"])))
-    note = ((f"aimed at the linked song's own balance (its instrumental): " if song_ else AIMS.say(own_, getattr(S, "tone_moves", None)) + ": " if own_.get("curve") else f"aimed at the {S.genre} references: ") + f"bass {before['bass']:.2f}->{after['bass']:.2f} ({'song' if song_ else 'refs'} {T.get('bass', 0):.2f}), "
+    elif his_:
+        import left_out as LEFT_
+        S.bass_aim = LEFT_.master_aim(S)
+    note = ((f"aimed at the linked song's own balance (its instrumental): " if song_ else AIMS.say(own_, getattr(S, "tone_moves", None)) + ": " if own_.get("curve") else f"aimed at the {S.genre} references: ") + f"bass {before['bass']:.2f}->{after['bass']:.2f} ({'song' if song_ else 'aim before mastering'} {T.get('bass', 0):.2f}), "
             f"width {before['width']:.2f}->{after['width']:.2f} ({T.get('width', 0):.2f}), "
             f"punch {before['punch_db']:.1f}->{after['punch_db']:.1f} dB ({T.get('punch_db', 0):.1f})")
     if air_:
@@ -6414,6 +6476,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False,
                 and not any((getattr(S, "feel", None) or {}).get(k_) for k_ in ("tone", "tone_" + part)):   # variety 22: the sound opens toward the hook (his own tone stays)
             import touch as TOUCH
             mel[part] = TOUCH.open_up(S, mel[part], _onepole, SR, 0.4 if part in ("lead", "counter") else 1.0)
+        if _keeps_sides(S):
+            mel[part] = _side_by_side(mel[part], pans[part])
         e_mel[part] = float(np.mean(mel[part] ** 2))
         if keep_ is not None:
             keep_["parts"][part] = mel[part].copy()
@@ -6981,6 +7045,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False,
             if float(np.abs(mel[k]).max()) > 0:                               # each with its own share of the room
                 w_ = _onepole(_onepole(_conv(mel[k] * sends[k], ir), 5500.0, "lp"), 7000.0, "lp")
                 tm_[k] = (mel[k] + w_ * wk_).astype(np.float32)
+                if _keeps_sides(S):
+                    tm_[k] = _lean(tm_[k], _sides(mel[k]))
     wet_in = sum(mel[k] * sends[k] for k in mel)
     wet_ = _conv(wet_in, ir)
     wet_ = _onepole(_onepole(wet_, 5500.0, "lp"), 7000.0, "lp").astype(np.float32)   # a warm room, not a bright hiss
@@ -6988,6 +7054,8 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False,
         wet_ = both_ears(wet_, ear_ / 2)
     melody = sum(mel.values()) + wet_ * 0.9 * KNOBS["reverb"] * GENRE_MIX.get(S.genre, {}).get("reverb", 1.0) \
         * {"dry": 0.5, "big": 1.5}.get((getattr(S, "feel", None) or {}).get("space"), 1.0)   # his space: less / more room too
+    if _keeps_sides(S):                                                       # a steady tone and its own room add up in one ear and cancel in the other: a lead 0.7 dB to the right stood 2.1 there
+        melody = _lean(melody, _sides(sum(mel.values())))
     if ear_ < 30:
         melody = both_ears(np.asarray(melody, np.float32), ear_)
     ir_k = _reverb_ir(min(0.9, 0.6 * (getattr(S, "design", None) or {}).get("space", 1.0)), rng)   # the kit's own SHORT room
@@ -7155,8 +7223,12 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False,
         import genre_ways as GW_
         melody *= GW_.behind(S) * full_ * (rms(drums) * gm_.get("melody", 0.9) * (0.8 if getattr(S, "v25", False) and not getattr(S, "remix", False) else 1.0)) / rms(melody) if rms(melody) > 1e-6 else 1
         bass *= (full_ if int(((getattr(S, "replay", None) or {}).get("variety")) or 1) == 53 else 1.0) * (rms(drums) * gm_.get("bass", KNOBS["bass_hh"] if S.genre in HH else KNOBS["bass_other"])) / rms(bass) if rms(bass) > 1e-6 else 1
+    kept_ = _keeps_sides(S)
+    side_was_ = _sides(melody)
     try:
         drums, bass, melody, S.aim_note = aim_at_refs(S, drums, bass, melody)
+        if kept_:
+            melody = _lean(melody, side_was_)                                 # wider like its record, but no further to one ear
     except Exception:
         S.aim_note = ""
     if stems and getattr(S, "tone_moves", None):                              # the same tone on every separate part
@@ -7177,6 +7249,10 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False,
         r_m = float(np.sqrt(sum(e_ * U_.get(k_, 1.0) ** 2 for k_, e_ in e_mel.items()) / tot_)) if tot_ > 0 else 1.0
         melody = (melody * (r_m / r_d)).astype(np.float32)
         bass = (bass * (U_.get("bass", 1.0) / r_d)).astype(np.float32)
+        if int((getattr(S, "replay", None) or {}).get("variety") or 1) >= 63 and not getattr(S, "remix", False):
+            import left_out as LEFT_
+            k_ = min(len(drums), len(bass), len(melody))
+            bass = (bass * LEFT_.bass_room(S, drums[:k_], bass[:k_], melody[:k_], _mix_read)).astype(np.float32)
         S.mix_used = {k_: round(20 * np.log10(v), 1) if v > 0 else "muted" for k_, v in U_.items() if v != 1.0}
     if lib and BACK_.on(S) and "snare" not in own_ and U_.get("snare", 1.0) > 0:   # version 53: the backbeat's place in the balance as it ended up
         k_ = min(len(drums), len(bass), len(melody))
@@ -7215,7 +7291,10 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False,
         gmid_, gside_ = _gain_of(m1_, m0_), _gain_of(s1_, s0_)
         for k in tm_:
             m_, s_ = ms_(tm_[k])
+            side_was_ = _sides(tm_[k])
             tm_[k] = np.stack([m_ * gmid_ + s_ * gside_, m_ * gmid_ - s_ * gside_], 1).astype(np.float32)
+            if kept_:
+                tm_[k] = _lean(tm_[k], side_was_)
         _settle_stems(tm_, melody)
         _settle_stems(td_, drums)
         parts_ = {**{k: x_[:L] for k, x_ in td_.items()}, "bass": bass[:L].copy(), **{k: x_[:L] for k, x_ in tm_.items()}}
@@ -7239,7 +7318,7 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False,
         out[k][-f:] *= np.linspace(1, 0, f)[:, None]
     out["mix"] = out["drums"] + out["bass"] + out["melody"]
     S.even_db = TWICE.even_db(S, out["mix"])                                  # (what the master lifts it by: twice.py)
-    S.stands_out, S.place_error = None, ""
+    S.stands_out, S.place_error, S.place = None, "", None
     if int(((getattr(S, "replay", None) or {}).get("variety")) or 1) >= 42 and not own_mix_ and all(v_ == 1.0 for v_ in U_.values()):   # and is every instrument in its place
         #                                                                       now? (volumes set by hand are a choice, never a fault)
         import in_place as PLACE_
@@ -7253,6 +7332,12 @@ def render(S, samples_dir, lib=None, variant=None, ffmpeg="ffmpeg", stems=False,
             was_ = getattr(S, "turned_down", None) or {}
             S.turned_down, S.turns = {**was_, **{k_: was_.get(k_, 1.0) * v_ for k_, v_ in less_.items()}}, getattr(S, "turns", 0) + 1
             return render(S, samples_dir, lib, variant, ffmpeg, stems, _kept=keep_)
+    elif not own_mix_:                                                        # parts left out or volumes by hand: nothing is turned down, but the judges still get to know how loud each part
+        import in_place as PLACE_                                             # stands (the loudest instrument of a beat without bass was "missing")
+        try:
+            S.place = PLACE_.readings({**{k: x_[:L] for k, x_ in mel.items() if float(np.abs(x_).max()) > 1e-5}, "bass": out["bass"], "drums": out["drums"]}, out["mix"], _k_weight, out["melody"])
+        except Exception as e_:
+            S.place_error = repr(e_)[-120:]
     if stems:
         for k in parts_:
             parts_[k] = (parts_[k] * g).astype(np.float32)

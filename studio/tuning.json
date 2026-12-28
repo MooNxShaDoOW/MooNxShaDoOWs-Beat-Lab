@@ -1,4 +1,4 @@
-{"version": 62, "locked": true, "changes": [
+{"version": 66, "locked": true, "changes": [
   {"key": "hat.ring_ms", "who": "all", "since": 37, "value": 155, "why": "Detail Check, 24 Dec: hats that rang like open hats, runs nobody sings, a second drummer"},
   {"key": "team.space", "who": "boom bap", "since": 37, "value": [0.15, 0.82], "why": "his rule: half of every phrase is the singer's, so the tune is silent more than the old ranges allowed"},
   {"key": "style.kick", "who": "chicago drill", "since": 37, "value": [[0, 6, 10, 12, 16, 20], [0, 6, 10, 12, 20, 30], [0, 6, 10, 12, 18, 20], [0, 6, 10, 12, 20, 28], [0, 6, 10, 12, 20, 25], [0, 6, 10, 12, 20, 27], [0, 6, 10, 12, 17, 20], [0, 6, 10, 12, 16, 30]], "why": "where the kicks of 4 real songs fall, taken together"},

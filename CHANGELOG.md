@@ -2,6 +2,28 @@
 
 What changed in every version of MooNxShaDoOW's Beat Lab, newest first. (Notes of older versions describe the app as it was then.)
 
+## What's new in v1.7.1
+
+Small and careful: Beat Lab now does what it is asked, and says so when it can't. Beats you made before re-play exactly as they were.
+
+**What you ask for is what you get**
+- **The length you ask for**: a beat lands within a few seconds of it. Some came out half a minute short.
+- **Every verse as long as you asked**, not only the first one, and an early hook stays early.
+- **The length wins**: four hooks and long verses in two minutes used to give a beat of six. Now it has fewer hooks and stays close to your length.
+- **Nothing is dropped in silence**: when hooks are left out, or a length can't be reached, Beat Lab tells you.
+- **Leaving parts out works properly**: what is left plays the whole song, and the bass no longer takes over.
+- **The genre you name is the genre you get**: a few longer requests ("new jack swing, hook early ...") came out as hip hop.
+- **AI apps are understood better**: when they write "tempo", "exclude" or "3 minutes", Beat Lab knows what is meant, and it says so when it can't use a wish.
+
+**Sound**
+- **More bite**: beats that came out darker than their genre's records get their highs back, mostly from the instruments.
+- **House, deep house and afro house** lead with kick and bass; **NY drill, Chicago drill, jerk and rage** pick instruments closer to their records.
+- **NY drill and jersey club** are mastered denser, like their songs.
+- **Left and right in balance**: pianos, guitars and leads no longer lean to one ear.
+
+**Judges**
+- No more "the piano is missing" about a piano that plays, no missing bass in a beat you asked for without one, and house is compared with the right songs.
+
 ## What's new in v1.7
 
 The biggest update so far. Beats you made before re-play exactly as they were.

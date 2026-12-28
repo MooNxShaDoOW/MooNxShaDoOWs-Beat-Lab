@@ -61,7 +61,7 @@ def _chosen(why) -> str:
 
 
 def problem_weight(tag, mode):
-    return 2.0 if tag in CRITICAL.get(mode, ()) else 1.0 if tag in MAJOR else 0.5
+    return 3.5 if tag in ("silent", "nearly_empty") else 1.5 if tag == "bare" else 2.0 if tag in CRITICAL.get(mode, ()) else 1.0 if tag in MAJOR else 0.5
 
 
 def verdict_of(tags, mode):
@@ -1264,6 +1264,13 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             else:
                 kept_.append((t, txt))
         problems = kept_
+    if mode == "beat" and _STATE.get("left"):                                 # so many parts were left out that hardly a beat remains
+        import left_out as LEFT_
+        gone_ = LEFT_.judge(_STATE["left"])
+        problems += gone_
+        if gone_:
+            works = [w for w in works if not w.startswith("it clearly sounds like")]
+            tips.insert(0, "Bring a part back: unmute it in the Mixer")
     score -= 0.15 * sum(problem_weight(t, mode) for t, _ in problems)
     verdict = verdict_of([t for t, _ in problems], mode)
     seen, uniq = set(), []
@@ -1272,7 +1279,7 @@ def evaluate(path, numbers=None, genre_hint="", mode="check", ffmpeg="ffmpeg", r
             seen.add(t)
             uniq.append(t)
     # most important problems first: critical ones for this mode
-    problems.sort(key=lambda p: (p[0] not in CRITICAL[mode],))
+    problems.sort(key=lambda p: (p[0] not in ("silent", "nearly_empty", "bare"), p[0] not in CRITICAL[mode],))
     ev = {"name": name, "mode": mode, "verdict": verdict, "score": round(float(score), 4), "problems": problems,
           "works": works, "lines": lines, "tips": uniq, "listened": emb is not None}
     m_ = next((re.search(r"similarity to the reference: (\d+)%", l_) for l_ in lines if l_.startswith("similarity to the reference")), None)

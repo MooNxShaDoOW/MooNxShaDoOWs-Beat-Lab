@@ -298,6 +298,18 @@ def house_air(drums, rest, high, sr):
     return shape(drums, [0.0 if f < 3500 else db * (.5 if f < 4500 else 1.0) for f in BANDS], sr), round(db, 1)
 
 
+def top_aim(S):
+    """Version 64: the least a finished beat has above 4 kHz: three quarters of its own record's (a bright record counts as 5%). None: a tone or level set by hand, a remix, a taped
+    genre. Nine of 44 beats came out at 1.4% where their records have 3.7, and only those sounded muffled."""
+    import composer as C
+    o = getattr(S, "own_aim", None) or {}
+    if int(((getattr(S, "replay", None) or {}).get("variety")) or 1) < 64 or getattr(S, "remix", False) or not o.get("high") or (getattr(S, "feel", None) or {}).get("tone"):
+        return None
+    if any(v not in (0.0, 1.0) for v in C.mix_gains(S).values()):
+        return None
+    return .75 * min(.05, float(o["high"]))
+
+
 def shape(x, gains, sr):
     """The part with that tone (linear phase, so nothing shifts against the other parts)."""
     from scipy.signal import firwin2, oaconvolve

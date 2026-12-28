@@ -182,7 +182,8 @@ function mxGenreHTML() {
       + (melodic && MX.pk === role && left.length ? mxPickHTML(role, left, defs) : "");
   }).join("");
   // volumes
-  const vols = MX_PARTS.map(([p, l]) => mxVolRow(p, l, vol[p] ?? 0, mute.includes(p), "g")).join("");
+  const vols = MX_PARTS.map(([p, l]) => mxVolRow(p, l, vol[p] ?? 0, mute.includes(p), "g")).join("")
+    + (MX_PARTS.filter(([p]) => !mute.includes(p)).length <= 2 ? `<p class="sub mx-warn" role="status">⚠ ${mxL("Nearly everything is muted: new beats will be almost empty.")}</p>` : "");
   // beat rules - every 'Default' says what it is (the studio's built-in taste, the same for everyone)
   const over = isStyle ? [MX.cfg.all || {}, ((MX.cfg.genres || {})[top]) || ((MX.cfg.styles || {})[top]) || {}] : [];   // on a style's page 'Default' is what it follows
   const D = {...((defs && defs.rules) || MX_ALL_DEFAULTS)};

@@ -192,8 +192,9 @@ def _style_in(msg):
             for x in own_:
                 parts[i] = re.sub(rf"(?i)(?<![\w-]){re.escape(x)}(?![\w-])", " ", parts[i])
         if not done and re.search(rx, parts[i]):
-            parts[i], done = re.sub(rx, f" {g_} ", parts[i], count=1), True
-            parts[i] = re.sub(rx, " ", parts[i]) if not re.search(rx, g_) else parts[i]
+            at, done = re.search(rx, parts[i]), True                          # ('a dark dark plugg beat': the mood and the genre must not grow together into the style again)
+            after = parts[i][at.end():]
+            parts[i] = f"{parts[i][:at.start()]} {g_} " + (re.sub(rx, " ", after) if not re.search(rx, g_) else after)
     return n, re.sub(r"[ ]+", " ", "".join(parts)).strip()
 
 
@@ -323,7 +324,7 @@ def _studio_run(msg: str) -> str:
             sref_ = _song_ref(msg) if r["mode"] == "beat" and not links_ else ""
             rs = _research_style(msg.replace(sref_, " ") if sref_ else msg)   # a reference song's title is not a style
             _RESEARCH["notes"] = rs["notes"]   # the song notes are added when the background research is done
-            if rs["genre"] and r["mode"] == "beat" and not a.get("take_genres"):
+            if rs["genre"] and r["mode"] == "beat" and not a.get("take_genres") and not (st_ and not isinstance(st_, tuple)):   # (a style Beat Lab knows keeps its own genre)
                 a["genre"] = rs["genre"]   # the researched style beats a word match
             if rs["sounds"]:
                 key = "prompt_tags" if r["mode"] == "beat" else ("target_genre_tags" if r["mode"] == "restyle" else "new_instruments")

@@ -6,6 +6,7 @@ that is OPEN on this PC (127.0.0.1), so an agent's beats wait in the same queue,
   - it stops only what an agent started, unless the user said to stop their own job
   - it sends nothing anywhere itself; what the agent reads goes to the agent's own app, like anything else in its chat
 Set up: Settings > Connect to an AI app, or connect_agents.bat. (studio_mcp.py can still run as its own MCP server, without the window.)"""
+import contextvars
 import json
 import os
 import random
@@ -126,11 +127,11 @@ def _send(text) -> dict:
 def _result(last) -> dict:
     """A finished job, short: what was made, the scores, the one fix, warnings."""
     card = (last or {}).get("card") or {}
-    out = {"job": (last or {}).get("n"), "ok": bool(card.get("ok")) or bool(re.match(   # (a health check or a report makes no beat - it isn't a failure)
+    out = {"job": (last or {}).get("n"), **({"request": _oneline(last["request"], 200)} if (last or {}).get("request") else {}), "ok": bool(card.get("ok")) or bool(re.match(   # (a health check or a report makes no beat - it isn't a failure)
         r"\s*studio understood: (doctor|check|analyze|genres|instrcheck|rate|learn)\b", str(card.get("text") or "")))}
     beats = []
     for t in card.get("takes") or []:
-        b = {k: t.get(k) for k in ("file", "length", "verdict", "team", "similarity") if t.get(k)}
+        b = {k: t.get(k) for k in ("file", "length", "similarity") if t.get(k)}   # (one score, not three: the rest is in beat_report)
         if t.get("hoq") is not None:
             b["head_of_quality"] = t["hoq"]
         if t.get("fix"):
@@ -178,7 +179,73 @@ def _choices() -> dict:
 
 
 ALIASES = {"rnb": "r&b", "randb": "r&b", "rb": "r&b", "rnbsoul": "r&b", "hiphoprap": "hip hop", "rap": "hip hop", "gangstafunk": "g-funk", "westcoast": "modern west coast",
-           "memphis": "memphis rap", "newjack": "new jack swing", "rhodes": "electric piano", "sax": "saxophone"}
+           "memphis": "memphis rap", "newjack": "new jack swing", "rhodes": "electric piano", "sax": "saxophone",
+           "lofihiphop": "lo-fi", "lofibeats": "lo-fi", "jazzyhiphop": "jazz rap", "soul": "neo soul", "westcoasthiphop": "modern west coast", "synthesizer": "synth lead", "synth": "synth lead",
+           "synths": "synth lead", "keyboard": "piano", "electricguitar": "guitar", "violin": "strings", "violins": "strings", "cello": "strings", "orchestra": "strings",
+           "motivational": "uplifting", "inspiring": "uplifting", "inspirational": "uplifting", "calm": "chill", "relaxing": "chill", "relaxed": "chill", "peaceful": "chill", "laidback": "chill",
+           "angry": "aggressive", "spooky": "dark", "scary": "dark", "eerie": "dark", "joyful": "happy", "melancholic": "sad", "orchestral": "cinematic", "atmospheric": "ambient", "intense": "hard",
+           "hats": "hi-hats", "hat": "hi-hats", "hihat": "hi-hats", "drum": "drums", "lead": "melody", "cymbal": "cymbals", "crash": "cymbals", "pads": "pad", "tag": "producer tag", "voicetag": "producer tag"}
+
+# What AI apps write instead of a setting's own name. The mcp package drops every name it doesn't know without a word: "tempo": 180 was lost and the beat came out at 84.
+OTHER_NAMES = {
+    "bpm": "tempo beats_per_minute speed", "length_seconds": "length duration seconds duration_seconds length_sec duration_sec song_length beat_length length_minutes duration_minutes minutes",
+    "verse_bars": "verse_length verse_length_bars bars_per_verse verse bars", "hooks": "hook_count number_of_hooks num_hooks hooks_count choruses", "leave_out": "exclude excluded without no remove omit skip leave_out_parts parts_left_out",
+    "moods": "mood vibe vibes feeling feel emotion atmosphere", "instruments": "instrument sounds", "count": "number amount quantity how_many number_of_beats", "key": "scale key_signature", "style": "subgenre sub_genre substyle",
+    "hook_early": "early_hook", "best_quality": "high_quality", "genre": "genres", "file": "beat filename file_name beat_file beat_name", "files": "beats", "link": "url song song_link song_url", "request": "text prompt message",
+    "make_it": "changes adjustments", "volumes_db": "volumes volume levels", "drum_kit": "kit", "new_part": "new_parts", "mute": "muted"}
+_LOST = contextvars.ContextVar("lost", default=())                            # what this call asked for and the tool has no place for
+
+
+def _whole(name, v):
+    """'140 bpm', '3:20', '3 minutes', 139.6 -> a whole number (anything else as it was)."""
+    t = str(v).strip().lower()
+    m = re.fullmatch(r"(\d+):(\d\d)", t)
+    if m:
+        return int(m.group(1)) * 60 + int(m.group(2))
+    m = re.fullmatch(r"(-?\d+(?:\.\d+)?)\s*([a-z]*)\.?", t)
+    if not m or isinstance(v, bool):
+        return v
+    return round(float(m.group(1)) * (60 if "minutes" in name or name == "minutes" or m.group(2).startswith("min") else 1))
+
+
+def _understand(given, kinds) -> tuple:
+    """What an AI app sent -> (the tool's own settings, what it has no place for). kinds: {setting: its type as text}. Its own names always win."""
+    out, lost = {}, []
+    other = {o: s for s, os_ in OTHER_NAMES.items() if s in kinds for o in os_.split() if o not in kinds}
+    for k, v in sorted(dict(given or {}).items(), key=lambda kv: kv[0] not in kinds):
+        s = k if k in kinds else other.get(re.sub(r"[^a-z0-9]+", "_", re.sub(r"(?<=[a-z])(?=[A-Z])", "_", str(k)).lower()).strip("_"))
+        if v in (None, "", [], {}) and k not in kinds:
+            continue
+        if s is None or s != k and s in out:
+            lost.append(f"{k}: {_oneline(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False), 60)}")
+            continue
+        if kinds[s].startswith("list[str]"):
+            if isinstance(v, str) and v.strip().startswith("["):
+                try:
+                    v = json.loads(v)
+                except ValueError:
+                    pass
+            v = [x.strip() for x in re.split(r"\s*(?:,|;|\band\b)\s*", v) if x.strip()] if isinstance(v, str) else v
+        elif kinds[s] == "int":
+            v = _whole(k, v)
+        elif kinds[s] == "str" and isinstance(v, list) and len(v) == 1:
+            v = v[0]
+        out[s] = v
+    return out, lost
+
+
+def _listens(name):
+    """The tool called name reads the settings the way _understand does, before the mcp package drops what it doesn't know."""
+    from pydantic import model_validator
+    meta = mcp._tool_manager.get_tool(name).fn_metadata
+    own = meta.arg_model
+    kinds = {n: re.sub(r"<class '(\w+)'>", r"\1", str(f.annotation)) for n, f in own.model_fields.items()}
+
+    def before(cls, given):
+        got, lost = _understand(given, kinds) if isinstance(given, dict) else (given, [])
+        _LOST.set(tuple(lost))
+        return got
+    meta.arg_model = type(own.__name__, (own,), {"__module__": __name__, "_before": model_validator(mode="before")(classmethod(before))})
 
 
 def _key(x) -> str:
@@ -196,10 +263,10 @@ def _pick(given, allowed, what) -> list:
         k = _oneline(g, 40).lower()
         if not k:
             continue
-        hit = low.get(k) or loose.get(_key(k)) or low.get(ALIASES.get(_key(k), ""))
+        hit = low.get(k) or loose.get(_key(k)) or low.get(ALIASES.get(_key(k), "")) or loose.get(_key(k).rstrip("s"))
         if hit is None:
             near = list(dict.fromkeys([a for a in low if k in a or a in k] + difflib.get_close_matches(k, list(low), 4, 0.6)))[:6]
-            raise BeatLabError(f"'{_oneline(g, 40)}' isn't {what} Beat Lab knows." + (f" Close: {', '.join(near)}." if near else f" It knows: {', '.join(list(low)[:24])}.")
+            raise BeatLabError(f"'{_oneline(g, 40)}' isn't {what} Beat Lab knows." + (f" Close: {', '.join(near)}." if near else f" It knows: {', '.join(list(low)[::1 if len(low) < 45 else -(-len(low) // 30)])}.")
                                + " See list_choices.")
         out.append(hit)
     return list(dict.fromkeys(out))
@@ -232,7 +299,10 @@ def _tool(fn, look=False):
     @functools.wraps(fn)
     def run(*a, **k):
         try:
-            return json.dumps(fn(*a, **k), ensure_ascii=False, indent=1)
+            out = fn(*a, **k)
+            if _LOST.get() and isinstance(out, dict):
+                out = {**out, "not_used": "; ".join(_LOST.get()) + f" - {fn.__name__} has no such setting. Tell the user, or use: " + ", ".join(inspect.signature(fn).parameters)}
+            return json.dumps(out, ensure_ascii=False, indent=1)
         except BeatLabError as e:
             return json.dumps({"ok": False, "why": str(e)}, ensure_ascii=False)
         except Exception as e:
@@ -241,9 +311,14 @@ def _tool(fn, look=False):
     run.__annotations__ = dict(fn.__annotations__, **{"return": str})
     try:
         from mcp.types import ToolAnnotations
-        return mcp.tool(annotations=ToolAnnotations(readOnlyHint=look, destructiveHint=False, openWorldHint=False))(run)
+        made = mcp.tool(annotations=ToolAnnotations(readOnlyHint=look, destructiveHint=False, openWorldHint=False))(run)
     except Exception:                                                         # an older mcp package: the same tool without the hint
-        return mcp.tool()(run)
+        made = mcp.tool()(run)
+    try:
+        _listens(fn.__name__)
+    except Exception:                                                         # another mcp package: the tool works, with its own names only
+        pass
+    return made
 
 
 def _look(fn):
@@ -289,9 +364,11 @@ def beat_lab_status() -> dict:
 def list_choices(genre: str = "") -> dict:
     """The genres, styles, moods and instruments Beat Lab knows, in its own spelling; the family Yours holds the user's own sounds. Give a genre to see the instruments that suit it."""
     c = _choices()
-    out = {"genres": c.get("genres"), "moods": c.get("moods"), "styles": {g: {s["name"]: s["say"] for s in ss} for g, ss in (c.get("styles") or {}).items()}}
+    of = {s["name"]: g for g, ss in (c.get("styles") or {}).items() for s in ss}
+    out = {"genres": list(c.get("genres") or []) + [x for x in ("house",) if x in of], "moods": c.get("moods"), "styles": {g: {s["name"]: s["say"] for s in ss} for g, ss in (c.get("styles") or {}).items()}}
     if genre:
-        g = _pick(genre, c.get("genres") or [], "a genre")[0]
+        g = _pick(genre, list(c.get("genres") or []) + list(of), "a genre or style")[0]
+        g = of.get(g, g)
         out.update(genre=g, instruments_that_suit_it=(c.get("by_genre") or {}).get(g))
     else:
         out["instruments"] = {f["family"]: f["items"] for f in c.get("instruments") or []}
@@ -425,6 +502,7 @@ def _part_notes(beat, part) -> dict:
 # ------------------------------------------------------------------------------------------------ make
 LEAVE_OUT = ("drums", "hi-hats", "kick", "snare", "percussion", "cymbals", "bass", "808", "melody", "pad", "arp", "chords", "intro", "outro", "bridge", "producer tag",
              "piano", "guitar", "strings", "organ", "choir", "flute", "bells")
+SOUNDS_OUT = LEAVE_OUT[-7:] + ("pad",)                                        # these are sounds as well as parts: asked for and left out can't both be
 
 
 @_tool
@@ -440,9 +518,25 @@ def make_beat(genre: str, moods: list[str] | None = None, instruments: list[str]
     g = _pick(genre, list(c.get("genres") or []) + list(have), "a genre or style")
     if not g:
         raise BeatLabError("Which genre? See list_choices.")
-    md = _pick(moods, c.get("moods") or [], "a mood")
+    notes, md = [], []
+    for m in moods or []:                                                     # "medieval cathedral": what no mood says is told, not lost
+        known = c.get("moods") or []
+        try:
+            md += _pick(m, known, "a mood")
+        except BeatLabError:
+            hit = [x for w in re.findall(r"[a-z]+", str(m).lower()) for x in known if x in (w, ALIASES.get(w))]
+            if not hit and len(moods) == 1 and " " not in str(m).strip():
+                raise
+            md += hit
+            notes.append(f"the mood '{_oneline(m, 40)}' " + (f"became '{' '.join(hit)}'" if hit else f"was left out: Beat Lab knows {', '.join(known)}"))
+    md = list(dict.fromkeys(md))
     ins = _pick(instruments, [i for f in c.get("instruments") or [] for i in f["items"]], "an instrument")
-    no = _pick(leave_out, LEAVE_OUT, "something that can be left out")
+    no = _pick([x for x in leave_out or [] if _key(x) not in ("vocal", "vocals", "voice", "voices", "singing", "lyrics", "rap")], LEAVE_OUT, "something that can be left out")   # (a beat never has a singer)
+    gone = {p for x in no for p in {"drums": DRUMS, "hi-hats": ("hats",), "kick": ("kick",), "snare": ("snare",), "percussion": ("perc",), "cymbals": ("crash",), "bass": ("bass",),
+                                    "melody": ("lead", "counter"), "pad": ("pad",), "arp": ("arp",), "chords": ("chords", "double")}.get(x, ())}
+    if len(gone) == len(PARTS + DRUMS):
+        raise BeatLabError("That leaves out every part, so nothing would play. Keep at least the drums, the bass or the melody.")
+    few = [k for k, ps in (("drums", DRUMS), ("bass", ("bass",)), ("melody and chords", ("lead", "counter", "chords", "double", "pad", "arp"))) if not set(ps) <= gone]
     n = max(1, min(3, int(count)))
     if bpm and not 60 <= int(bpm) <= 180:
         raise BeatLabError("The tempo has to be between 60 and 180 BPM.")
@@ -457,7 +551,7 @@ def make_beat(genre: str, moods: list[str] | None = None, instruments: list[str]
         raise BeatLabError("verse_bars is 8, 12, 16 or 24.")
     if int(hooks) == 0 and hook_early:
         raise BeatLabError("hook_early and no hooks at all don't go together.")
-    clash = [i for i in ins if any(_key(x).rstrip("s") in _key(i) for x in no)]
+    clash = [i for i in ins if any(x in SOUNDS_OUT and re.search(rf"\b{x.rstrip('s')}s?\b", i.lower()) for x in no)]   # whole words: "no bass" found its "ba" in marimba, "no drums" a drum in steel drum
     if clash:
         raise BeatLabError(f"'{clash[0]}' is both asked for and left out.")
     if style:
@@ -471,7 +565,13 @@ def make_beat(genre: str, moods: list[str] | None = None, instruments: list[str]
         + (", hook early" if hook_early else "") + (f", {int(verse_bars)} bar verses" if verse_bars else "") \
         + ("" if int(hooks) < 0 else ", no hooks" if int(hooks) == 0 else f", {int(hooks)} hook{'s' if int(hooks) > 1 else ''}") \
         + (f", {int(length_seconds)} seconds long" if length_seconds else "") + "".join(f", no {x}" for x in no) + (", best quality" if best_quality else "")
-    return _send(text)
+    out = _send(text)
+    notes += [f"only the {few[0]} are left, so this will be nearly empty and score low"] if len(few) == 1 and gone else []
+    if int(length_seconds or 0) > 300 and (int(hooks) > 0 or hook_early):
+        notes.append("a beat over 300 seconds has no hooks, so the hooks asked for are left out; ask for 300 or less to keep them")
+    if bpm and int(bpm) < 100:
+        notes.append(f"some genres count in half-time: {int(bpm)} BPM may be shown as {int(bpm) * 2}; it is the same speed to the ear")
+    return {**out, **({"good_to_know": "; ".join(notes)} if notes else {})}
 
 
 @_tool
@@ -677,7 +777,7 @@ def wait_for_beats(seconds: int = 45, finished_jobs_before: int = -1, all_done: 
         if done < n0:                                                         # Beat Lab was closed and opened again: it counts from one
             n0 = 0
         if idle or (done > n0 and not all_done) or (time.time() >= t_end and done > n0):
-            new = [dict(_result(x), **({"request": _oneline(x["request"], 200)} if x.get("request") else {})) for x in _finished(n0, s)]
+            new = [_result(x) for x in _finished(n0, s)]
             out = {"state": "finished" if new or s.get("last") else "idle - nothing has been made since Beat Lab was opened"}
             if new:
                 _SEEN["n"] = max([_SEEN["n"]] + [int(x.get("job") or 0) for x in new]) if done >= _SEEN["n"] else done
@@ -689,11 +789,13 @@ def wait_for_beats(seconds: int = 45, finished_jobs_before: int = -1, all_done: 
                 out["result"] = _result(s["last"])
             if s.get("running") or s.get("queue"):
                 out["still_to_come"] = ([s.get("text")] if s.get("running") else []) + list(s.get("queue") or [])
-                out["next"] = "call wait_for_beats again for the next one"
+                out["next"] = "this result belongs to the 'request' inside it, not to your newest one; call wait_for_beats again for the next one"
+            elif new:
+                out["next"] = "nothing is left to wait for: tell the user the result, then let them decide"
             return out
         if time.time() >= t_end:
-            return {"state": "still working", "request": s.get("text"), "step": s.get("stage"), "seconds_so_far": s.get("elapsed"),
-                    "usual_total_seconds": s.get("eta"), "queue": s.get("queue") or [], "next": "call wait_for_beats again"}
+            return {"state": "still working", "request": s.get("text"), "seconds_left": max(5, int(float(s.get("eta") or 0) - float(s.get("elapsed") or 0))),
+                    "waiting_after_it": len(s.get("queue") or []), "next": "call wait_for_beats again"}
         time.sleep(min(2.0, max(0.1, t_end - time.time())))
         s = _call("/api/status")
 

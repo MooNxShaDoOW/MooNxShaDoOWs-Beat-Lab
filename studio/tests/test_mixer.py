@@ -23,9 +23,11 @@ class Rules(unittest.TestCase):
             for k in ("intro", "outro", "bridge"):
                 if r.random() < 0.5:
                     R[k] = r.random() < 0.5
-            S = C.compose(g, None, "", i, "", None, float(r.choice([150, 210, 240])), EVERYTHING, prefs={"rules": R}, recent=[])
+            dur = float(r.choice([150, 210, 240]))
+            S = C.compose(g, None, "", i, "", None, dur, EVERYTHING, prefs={"rules": R}, recent=[])
             names = [n for n, _, _ in S.sections]
-            if (sum(n.startswith("hook") for n in names) != R["hooks"] or (R.get("intro") is False and names[0] == "intro")
+            kept = sum(n.startswith("hook") for n in names) == R["hooks"] or S.duration > 0 and any(x.startswith("Hooks: ") for x in S.not_done) and dur != 210.0   # (version 66: a length that was asked for wins, and it is said)
+            if (not kept or (R.get("intro") is False and names[0] == "intro")
                     or (R.get("bridge") is False and "bridge" in names) or (R.get("outro") is False and names[-1] == "outro")
                     or any(not ok for ok, r_ in S.checks if "hook" in r_.lower())):
                 bad.append((g, R, names))
@@ -387,7 +389,8 @@ class EveryRuleKept(unittest.TestCase):
             k = [(nm.rstrip("0123456789"), nb) for nm, _, nb in S.sections]
             hooks = [n for x, n in k if x == "hook"]
             why = []
-            if "hooks" in R and len(hooks) != R["hooks"]:
+            told = "length" in R and 0 < len(hooks) < R.get("hooks", 0) and any(x.startswith(f"Hooks: {len(hooks)}, not {R['hooks']}") for x in S.not_done)   # version 66: the length wins, and it is said
+            if "hooks" in R and len(hooks) != R["hooks"] and not told:
                 why.append("hooks")
             if len(set(hooks)) > 1:
                 why.append("hooks differ")

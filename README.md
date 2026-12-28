@@ -43,6 +43,7 @@ https://github.com/user-attachments/assets/85b13361-20c7-40d7-bc67-a1e42fb27d19
 - **Be the producer**: change parts and single notes, record your voice, use your own drum files.
 - **A page for every style** in the Mixer, and house as a genre of its own.
 - **Works without an NVIDIA card**, by keyboard and with screen readers, and in 15 languages.
+- **1.7.1 does what you ask**: the length, the verses, the hooks and the parts you leave out. When something doesn't fit, it tells you.
 
 Everything that changed, in this version and the ones before: **[CHANGELOG.md](CHANGELOG.md)**. Beats you made before re-play exactly as they were.
 

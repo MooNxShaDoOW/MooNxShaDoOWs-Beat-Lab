@@ -62,6 +62,8 @@ Beat Lab composes a beat note by note, plays it on its instruments, masters it a
 
 ## mistakes: what goes wrong
 - Waiting only once: "still working" is not a failure. Call `wait_for_beats` again.
+- Mixing up results: every result carries its own `request`. Match by that, not by the order you asked in.
+- Leaving out nearly everything: with one kind of part left a beat is nearly empty and scores low. Two or three things left out is plenty.
 - Sending the request again because it takes long: now there are two.
 - Filling in every field: you get your taste instead of the team's variety.
 - Reading the whole report aloud: one sentence is enough.

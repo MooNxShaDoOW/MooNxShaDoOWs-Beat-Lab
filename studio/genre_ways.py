@@ -400,6 +400,12 @@ BED_55 = {"hip hop": {"piano": 2.0, "epiano": .3, "epiano_soft": .3, "wurli": .5
 #  the other parts: the loop's piano is the chords, so another piano doesn't lead over it; an organ or horns behind it, not a carpet of strings; an upright bass is boom bap's
 PART_55 = {"hip hop": {"lead": {"piano": .4, "epiano": .5, "guitar_hollow": 1.8, "trumpet": 1.3}, "pad": {"strings": .4, "organ": 1.6}, "double": {"strings": 1.8, "synth_pad": .6},
                        "arp": {"guitar_hollow": 1.5, "guitar_acoustic": 1.5, "epiano": .4}}}
+#  version 64: 23 drafts heard next to real songs. NY drill led by the plain synth lead came out .14 under them, by a piano, pluck or bell .10; jerk .08 against .05, and its chords
+#  are nearer on an electric piano; rage on the supersaw or synth pad .10, on the glass or analog one .08. Likely, not certain: every beat still picks its own.
+PART_64 = {"ny drill": {"lead": {"synth_lead": .2, "piano": 1.4, "bell": 1.4}, "chords": {"synth_pad": .3, "piano": 1.5}},
+           "chicago drill": {"chords": {"dark_keys": .25}},                    # (strings, choir and brass are its own; on dark keys it came out as another genre)
+           "jerk": {"lead": {"synth_lead": .3}, "chords": {"epiano": 1.6, "epiano_soft": 1.6}},
+           "rage": {"chords": {"glass_pad": 1.6, "analog_pad": 1.5, "synth_pad": .6}}}
 BASS_55 = {"hip hop": {"808": 1.3, "moog_bass": .3, "upright_bass": .5}}
 BACK_55 = {"hip hop": 1.5}                                                    # dB the instruments stand further behind the drums
 
@@ -415,7 +421,8 @@ def bed(style, variety, genre=""):
 
 def part(role, style, variety, genre, x):
     """How likely an instrument plays this part, of the studio's own picks."""
-    return PART_55.get(style or genre, {}).get(role, {}).get(x, 1.0) if variety >= 55 else 1.0
+    P = {**(PART_55 if variety >= 55 else {}), **(PART_64 if variety >= 64 else {})}
+    return P.get(style or genre, {}).get(role, {}).get(x, 1.0)
 
 
 def low(style, variety, genre):
@@ -423,11 +430,16 @@ def low(style, variety, genre):
     return BASS_55.get(style or genre, {}) if variety >= 55 else {}
 
 
+#  version 64: house stood on its chords, which made r&b of it; in real house the kick and the bass lead
+BACK_64 = {"deep house": 3.0, "afro house": 3.0, "tech house": 2.0, "house": 1.5}
+
+
 def behind(S):
     """The instruments' level next to the drums (1 = as before)."""
     R = getattr(S, "replay", None) or {}
     on = (R.get("variety") or 1) >= 55 and not getattr(S, "remix", False) and not (R.get("follow") or {}).get("like")
-    return 10 ** (-BACK_55.get(R.get("style") or getattr(S, "genre", ""), 0) / 20) if on else 1.0
+    me = R.get("style") or getattr(S, "genre", "")
+    return 10 ** (-(BACK_64 if (R.get("variety") or 1) >= 64 and me in BACK_64 else BACK_55).get(me, 0) / 20) if on else 1.0
 
 
 def tune(style, variety, x):
@@ -451,13 +463,15 @@ TAPE = (3.0, 4.5)                                                             # 
 #  version 50: a light touch of the same holds pop together. 7 of 7 finished pop beats came nearer to the records and 6 of 7 to official instrumentals (which are dense and
 #  full of energy); more than this takes them away again, and synth-pop, dense by itself, gains nothing
 GLUED = {("pop", ""): (1.6, 2.4)}
+#  version 65: the records of these two are pushed hard. Four finished beats of each came .02 nearer; trap, rage and hip hop gained nothing and g-funk lost .03, so they stay free
+GLUED_65 = {("drill", "ny drill"): (2.7, 3.3), ("trap", "jersey club"): (2.7, 3.3)}
 
 
 def tape(S):
     """How hard this beat's mix is driven, or 0. The Mixer's 808 drive has the last word: clean is clean, dirty is more."""
     R, his = getattr(S, "replay", None) or {}, (getattr(S, "feel", None) or {}).get("drive")
     v, who = R.get("variety") or 1, (S.genre, R.get("style") or "")
-    much = TAPE if who in TAPED else GLUED.get(who) if v >= 50 else None
+    much = TAPE if who in TAPED else {**GLUED, **(GLUED_65 if v >= 65 else {})}.get(who) if v >= 50 else None
     if v < FROM or getattr(S, "remix", False) or R.get("follow") or not much or his == "clean":
         return 0.0
     return round(random.Random(f"{S.seed}:tape").uniform(*much) + (1.0 if his == "dirty" and who in TAPED else 0.0), 2)

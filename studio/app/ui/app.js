@@ -242,7 +242,8 @@ function suggestNext(card) {
   if (!t || !t.file) { $("#next").classList.add("hidden"); return; }
   const fx = (t.fix || "").toLowerCase(), out = [["Another take", "another take"], ["Make it better", "make it better"]];
   if (/drum|punch/.test(fx)) out.push(["Punchier drums", "give it punchier drums"]);
-  if (/bass|low end/.test(fx)) out.push(["More bass", "give it more bass"]);
+  if (/muddy|too much bass|boomy/.test(fx)) out.push(["Less bass", "give it less bass"]);
+  else if (/bass|low end/.test(fx)) out.push(["More bass", "give it more bass"]);
   if (/hook/.test(fx)) out.push(["Bigger hooks", "give it bigger hooks"]);
   if (/busy|empty|space/.test(fx)) out.push(["Emptier verses", "give it emptier verses"]);
   out.push(["Darker", "make it darker"], ["Check it", "check it"]);

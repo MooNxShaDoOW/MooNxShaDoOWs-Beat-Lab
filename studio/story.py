@@ -55,6 +55,7 @@ def natural(secs, fb, duration, slack=16.0, longest=None):
     return [(nm, x) for (nm, _), x in zip(secs, best[1])] if best else secs
 
 
+TAIL_S = 2.4                                                                  # the last chord rings out
 LONGEST, HOOKS_UNTIL = 600.0, 300.0                                          # seconds: the longest beat; past the second number a beat has no hooks
 
 
@@ -90,6 +91,97 @@ def around(secs, fb, duration, longest=None, bridge=None):
             if best is None or cost < best[0]:
                 best = (cost, c)
     return [(nm, x) for (nm, _), x in zip(out, best[1]) if x] if best else out
+
+
+USUAL = 210.0                                                                 # seconds: what a beat gets when nobody asks for a length
+
+
+def land(secs, fb, want, verse=None, bridge=None, tail=TAIL_S, intro=None, more=False):
+    """Version 64: a length that was asked for is the length it gets, give or take a few seconds (a trap soul beat of 180 came out at 148). Whole phrases only: the ending,
+    the start and the breaks move first, then all verses alike, then all hooks alike; a break is added where there is room, and where every verse has its fixed length a beat may begin without its intro.
+    more (version 65): up to three more verses with a break between them, for a long beat of short verses (new jack swing, 4:02 where 4:23 was asked for). verse: the bars every verse was asked to have."""
+    kind = lambda nm: nm.rstrip("0123456789")
+    base = [(kind(nm), int(verse) if verse and kind(nm) == "verse" else n) for nm, n in secs]
+    goal, near_ = float(want) - tail, max(4.0, 1.1 * fb)
+    if abs(sum(n for _, n in base) * fb - goal) <= near_:
+        return _numbered(base)
+    cap = lambda s: max(2, int(s / fb) // 2 * 2)
+    first = lambda L: next((sum(n for _, n in L[:i]) * fb for i, (k, _) in enumerate(L) if k == "hook"), 0.0)
+    latest = first(base) + 4.0 if verse else max(62.0, first(base))           # (a hook that was asked for early stays early)
+    body = [i for i, (k, _) in enumerate(base) if k in ("verse", "hook")]
+    shapes = [(0, base)]
+    if bridge is not False and len(body) > 1:
+        spots = [i for i in body[1:] if base[i - 1][0] != "bridge"]           # (never two breaks in a row)
+        last, mid = spots[-1:], spots[: max(0, len(spots) - 1)][len(spots) // 2 - 1:][:1]
+        for add in ([last] if last else []) + ([sorted(last + mid)] if mid else []):
+            L = list(base)
+            for i in reversed(add):
+                L.insert(i, ("bridge", 4))
+            shapes.append((3 * len(add), L))
+    v_ = int(verse) if verse else next((n for k, n in reversed(base) if k == "verse"), 8)
+    at = body[-1] + 1 if body else len(base)
+    shapes += [(c + 4, L[:len(L) - (len(base) - at)] + [("verse", v_)] + L[len(L) - (len(base) - at):]) for c, L in list(shapes)]
+    if more:
+        gap = [("bridge", 4)] if bridge is not False else []
+        shapes += [(c + 4 * k, L[:at_] + [("verse", v_)] + (gap + [("verse", v_)]) * (k - 1) + L[at_:]) for c, L in shapes[:len(shapes) // 2] for at_ in [len(L) - (len(base) - at)] for k in (2, 3)]
+    best = None
+    for c0, L in shapes:
+        ends = lambda k, s: sorted({n for q, n in L if q == k} | set(range(2, cap(s) + 1, 2))) if any(q == k for q, _ in L) else [0]
+        for i, o, b, v, h in itertools.product(ends("intro", 16.0) + ([0] if verse and intro is not True and len(L) > 1 and L[0][0] == "intro" and L[1][0] == "verse" else []), ends("outro", 17.4), (-4, -2, 0, 2, 4), (0,) if verse else (-4, 0, 4), (-4, 0, 4)):
+            C = [(k, i if k == "intro" else o if k == "outro" else max(2, min(max(n, cap(20.5)), n + b)) if k == "bridge" else max(min(n, 8), n + v) if k == "verse" else max(min(n, 8), n + h)) for k, n in L]
+            c1 = 6 if not i and any(q == "intro" for q, _ in L) else 0
+            if any(k == "verse" and n * fb > 62.0 and not verse for k, n in C) or first(C) > latest or any(k == "hook" and not 13.0 <= n * fb <= 42.0 for k, n in C) and h:
+                continue
+            off = abs(sum(n for _, n in C) * fb - goal)
+            cost = c0 + c1 + off + 3 * max(0.0, off - near_) + sum(abs(n - m) * (.25 if k in ("intro", "outro", "bridge") else .5 if k == "verse" else 1.0) for (k, n), (_, m) in zip(C, L))
+            if best is None or cost < best[0]:
+                best = (cost, C)
+    return _numbered([x for x in (best[1] if best else base) if x[1]])
+
+
+def fits(secs, fb, want, tail=TAIL_S, *how) -> list:
+    """Version 66: land(), and when the hooks and verses that were asked for would run far over the length that was asked for, the last verse goes together with its hook until it is close
+    (16 bar verses and 4 hooks in a slow drill beat: 6:34 where 2:00 was asked for). One verse and one hook always stay."""
+    kind = lambda nm: nm.rstrip("0123456789")
+    late = lambda L: sum(n for _, n in L) * fb + tail - float(want)
+    best = now = land(secs, fb, want, *how[:2], tail, *how[2:])
+    while late(now) > max(20.0, .15 * float(want)):
+        at = lambda k, end: [i for i, (nm, _) in enumerate(secs[:end]) if kind(nm) == k]
+        hooks, verses = at("hook", None), at("verse", None)
+        if len(verses) < 2:
+            break
+        b = hooks[-1] if len(hooks) > 1 else verses[-1]                       # (one hook left: a verse goes on its own)
+        a = (at("verse", b) or [b])[-1] if len(hooks) > 1 else b
+        a -= 1 if a and kind(secs[a - 1][0]) == "bridge" and a - 1 > 0 else 0
+        gone = [x for x in secs[a:b + 1] if kind(x[0]) == "bridge"]
+        secs = list(secs[:a]) + list(secs[b + 1:])
+        if how[1] is True and gone and not at("bridge", None):                # (a break that was asked for stays: it leads into the last hook)
+            secs.insert((at("hook", None) or at("verse", None))[-1], gone[0])
+        now = land(secs, fb, want, *how[:2], tail, *how[2:])
+        if abs(late(now)) < abs(late(best)):
+            best = now
+    return best
+
+
+NO_HOOKS_SAYS = "Over 5:00 a beat plays without hooks - hooks don't work in a beat this long."   # (the Mixer's own words, mixer.js)
+
+
+def length_says(got, asked) -> str:
+    t = lambda s: f"{int(round(s)) // 60}:{int(round(s)) % 60:02d}"
+    return f"The beat is {t(got)} long, not {t(asked)} - the hooks and verse lengths that were asked for don't fit in that."
+
+
+def hooks_say(got, asked, length) -> str:
+    return f"Hooks: {int(got)}, not {int(asked)} - more don't fit in {int(round(length)) // 60}:{int(round(length)) % 60:02d} with verses this long."
+
+
+def _numbered(L):
+    n, out = {}, []
+    for k, x in L:
+        if k in ("verse", "hook"):
+            n[k] = n.get(k, 0) + 1
+        out.append((f"{k}{n[k]}" if k in n else k, int(x)))
+    return out
 
 
 # ---------------------------------------------------------------- 2. the hook's own sound, verses that fill up
@@ -230,7 +322,7 @@ def _short(ns, t0, t1):
 
 
 # ---------------------------------------------------------------- 4. an ending, not a cut
-TAIL = 2.4
+TAIL = TAIL_S
 
 
 def ending(S):

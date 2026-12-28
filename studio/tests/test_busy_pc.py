@@ -41,7 +41,7 @@ class SecondEar(unittest.TestCase):
                 S._aes_score(["a.mp3"], 75)
             self.assertIn("too slow", S._aes_wait())
 
-    def run_spec(self, busy, plays, picks, what="piano"):
+    def run_spec(self, busy, plays, picks, what="piano", strong=None):
         import numpy as np
         segs = [(t * 10.0, np.array([1.0, float(t)])) for t in range(21)]
         cr = types.SimpleNamespace(segment_embs=lambda *a: segs, INSTRUMENTS={what: what}, _STATE={},
@@ -50,7 +50,7 @@ class SecondEar(unittest.TestCase):
         with mock.patch.multiple(S, _cr=cr, _aes_ready=lambda: True, _aes_votes=lambda: False, _aes_score=ask,
                                  _aes_wait=lambda: busy, _genre_instr_ear=lambda *a: {}, _instr_base=lambda: None):
             S._WARNINGS.clear()
-            out = S._specialists("b.mp3", "beat", {"score10": 8}, core=[what], genre="drill", plays=plays)
+            out = S._specialists("b.mp3", "beat", {"score10": 8}, core=[what], genre="drill", plays=plays, strong=strong)
             return out, ask, list(S._WARNINGS)
 
     def test_busy_card_skips_it_without_a_warning(self):
@@ -66,6 +66,8 @@ class SecondEar(unittest.TestCase):
         every = {"piano": [(t * 10.0 + i, 0.5) for t in range(21) for i in range(4)]}
         self.assertFalse([f for f in self.run_spec("x", three, {4})[0]["flags"] if f[0] == "instrument"])
         self.assertTrue([f for f in self.run_spec("x", every, {4})[0]["flags"] if f[0] == "instrument"])   # a real one is still heard
+        self.assertFalse([f for f in self.run_spec("x", every, {4}, strong={"piano": 1.0})[0]["flags"] if f[0] == "instrument"])   # measured: louder than the rest
+        self.assertTrue([f for f in self.run_spec("x", every, {4}, strong={"piano": -16.0})[0]["flags"] if f[0] == "instrument"])   # measured: buried
 
     def test_a_pad_under_the_rest_is_not_missing(self):
         out = self.run_spec("x", {"synth pad": [(t * 10.0, 9.0) for t in range(21)]}, {4}, "synth pad")[0]

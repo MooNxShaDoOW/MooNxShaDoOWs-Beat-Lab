@@ -140,6 +140,8 @@ def _bass_back(inputs, mix_, mix_wav: str, work_dir: str, want: float, kick: boo
     """24 Dec (variety 32): the beat left the composer with the record's low end and the instruments' compressors moved it - a trap beat went from 78% to
     86% (muddy), a phonk beat from 55% to 43%. The finished mix is read again and only the bass's own low end is moved back (3 dB at most)."""
     share = lambda: _tc.mix_share(mix_wav, "bass", FFMPEG)
+    if _ADAPT.get("few_left"):
+        return _few_back(inputs, mix_, mix_wav, work_dir, want, share) if kick else None
     if _ADAPT.get("low_both") is not None:
         return _low_back(inputs, mix_, mix_wav, work_dir, want, float(_ADAPT["low_both"]) if kick else None, share)
     first = now = share()
@@ -180,6 +182,37 @@ def _bass_back(inputs, mix_, mix_wav: str, work_dir: str, want: float, kick: boo
                 break
     _STAGE["bass_back"] = {"before": round(first, 3), "after": round(now, 3), "want": round(want, 3), "db": round(db, 1), **({"kick_db": round(kick_db, 1)} if kick_db else {})}
     _FIXES_PRE.append(f"the bass's low end {db:+.1f} dB{f', the kick {kick_db:+.1f} dB' if kick_db else ''}: the mix had moved it from the record it aims at ({first * 100:.0f}% -> {now * 100:.0f}%, aim {want * 100:.0f}%)")
+
+
+def _few_back(inputs, mix_, mix_wav: str, work_dir: str, want: float, share) -> None:
+    """Version 64: _bass_back for a beat with parts left out. What is left steps forward (9 dB at most) before the low end gives way (6 dB at most), and kick and bass
+    keep their balance: turning only the bass down took 24 dB off it and left the kick alone."""
+    first = now = share()
+    if first <= 0.02 or first - want < 0.03:
+        return
+    from scipy.signal import butter, sosfiltfilt
+    (d, sr), (y, _), (m, _) = (sf.read(p, dtype="float32", always_2d=True) for p in inputs[:3])
+    lp = butter(2, 120.0, "lp", fs=sr, output="sos")
+    deep, low = (sosfiltfilt(lp, x, axis=0).astype("float32") for x in (d, y))
+    nd, nb, nm = (os.path.join(work_dir, n) for n in ("few_drums.wav", "few_bass.wav", "few_rest.wav"))
+    need = 0.0
+    for _ in range(4):
+        step = 10 * np.log10((now / max(1e-3, 1 - now)) / (want / (1 - want)))
+        nxt = float(np.clip(need + step, 0.0, 15.0))
+        if abs(nxt - need) < 0.3:
+            break
+        need = nxt
+        up, down = min(9.0, need * .6), min(6.0, need - min(9.0, need * .6))
+        sf.write(nm, m * 10 ** (up / 20), sr, subtype="FLOAT")
+        for p, x, l_ in ((nd, d, deep), (nb, y, low)):
+            sf.write(p, x + l_ * (10 ** (-down / 20) - 1), sr, subtype="FLOAT")
+        mix_([nd, nb, nm])
+        now = share()
+        if abs(now - want) < 0.03:
+            break
+    if need:
+        _STAGE["bass_back"] = {"before": round(first, 3), "after": round(now, 3), "want": round(want, 3), "db": round(-down, 1), "rest_db": round(up, 1)}
+        _FIXES_PRE.append(f"parts were left out: the others step forward {up:+.1f} dB and the low end gives way {-down:+.1f} dB ({first * 100:.0f}% -> {now * 100:.0f}% of the sound, aim {want * 100:.0f}%)")
 
 
 def _low_back(inputs, mix_, mix_wav: str, work_dir: str, want: float, beside, share) -> None:
@@ -340,6 +373,32 @@ def _bass_body(inputs, mix_, mix_wav: str, work_dir: str, aim) -> None:
     _FIXES_PRE.append(f"the bass got more body: its deepest notes sound an octave higher too ({first:.1f} -> {now:.1f} dB, real songs {least:.1f} dB and up)")
 
 
+def _top_back(inputs, mix_, mix_wav: str, work_dir: str, want: float) -> None:
+    """Version 64: a mix that came out darker than its record gets its bite back, above all from the instruments (a shelf from 2 kHz, 5 dB at most); the top of the
+    drums follows at half of that, so the hats stay soft."""
+    first = now = _tc.tone_shares(mix_wav, FFMPEG)[1]
+    if first <= 1e-5 or first >= want * .95:
+        return
+    (d, sr), (m, _) = (sf.read(inputs[i], dtype="float32", always_2d=True) for i in (0, 2))
+    from scipy.signal import butter, sosfiltfilt
+    top_m, top_d = sosfiltfilt(butter(1, 2000.0, "hp", fs=sr, output="sos"), m, axis=0).astype("float32"), sosfiltfilt(butter(1, 4500.0, "hp", fs=sr, output="sos"), d, axis=0).astype("float32")
+    nd, nm, db = os.path.join(work_dir, "drums_top.wav"), os.path.join(work_dir, "melody_top.wav"), 0.0
+    for _ in range(3):
+        nxt = float(np.clip(db + 12 * np.log10(want / max(now, 1e-5)), 0.0, 5.0))
+        if abs(nxt - db) < 0.3:
+            break
+        db = nxt
+        sf.write(nm, m + top_m * (10 ** (db / 20) - 1), sr, subtype="FLOAT")
+        sf.write(nd, d + top_d * (10 ** (db / 40) - 1), sr, subtype="FLOAT")
+        mix_([nd, inputs[1], nm])
+        now = _tc.tone_shares(mix_wav, FFMPEG)[1]
+        if now >= want * .95:
+            break
+    if db:
+        _STAGE["top_back"] = {"before": round(first, 4), "after": round(now, 4), "want": round(want, 4), "db": round(db, 1)}
+        _FIXES_PRE.append(f"the instruments' highs {db:+.1f} dB, the drums' {db / 2:+.1f} dB: the mix was darker than its record ({first * 100:.1f}% -> {now * 100:.1f}%, aim {want * 100:.1f}%)")
+
+
 def _worn_tape(wav: str, drive: float, loud=()) -> None:
     """Version 49 (genre_ways.tape): everything over about 150 Hz goes through one soft curve together, at 4x sample rate (no aliasing) and at the level it had.
     loud: the hooks (s) - their level says where the curve begins. In pieces, so a long beat doesn't fill the memory."""
@@ -450,6 +509,13 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
             _bass_body(lanes_, mix_, mix_wav, work_dir, _ADAPT["bass_body"])
         except Exception as e:
             _warn(f"the bass's body couldn't be checked after the mix ({str(e)[-60:]})")
+            mix_(lanes_)
+    if _ADAPT.get("composed") and _ADAPT.get("top_aim") and len(inputs) == 3:
+        lanes_ = list(last_)
+        try:
+            _top_back(lanes_, mix_, mix_wav, work_dir, float(_ADAPT["top_aim"]))
+        except Exception as e:
+            _warn(f"the highs couldn't be checked after the mix ({str(e)[-60:]})")
             mix_(lanes_)
     if _ADAPT.get("composed") and _ADAPT.get("wide_back") and len(inputs) == 3:
         lanes_ = list(last_)

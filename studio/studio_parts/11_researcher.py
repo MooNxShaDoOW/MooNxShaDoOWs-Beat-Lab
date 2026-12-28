@@ -417,6 +417,9 @@ def _research_style(text: str) -> dict:
     if changed:
         out["notes"].append("read your words as: " + "; ".join(changed))
     known = _genres_in_text(clean)
+    said = re.match(r"(?is)(.*?)\bbeats?\b", clean)                            # 'make an r&b beat, hook early, ...': the genre stands before "beat", what follows are wishes
+    if known and said and known[0] in _genres_in_text(said.group(1)):         # ("early" was looked up, and the page made hip hop of it)
+        clean = said.group(1)
     rest = clean
     for g_ in _gs.GENRES:   # take out whole genre names first ("west coast", "hip hop", "drum and bass")
         rest = re.sub(g_["pat"], " ", rest, flags=re.I)
