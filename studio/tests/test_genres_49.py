@@ -328,7 +328,10 @@ class Genres49(unittest.TestCase):
         import tempfile
         import numpy as np
         import soundfile as sf
-        import studio_mcp as M
+        try:
+            import studio_mcp as M
+        except ImportError as e:                                               # (GitHub's test machine has none of the studio's packages)
+            self.skipTest(f"the studio's packages aren't here ({e})")
         sr, f = 44100, os.path.join(tempfile.mkdtemp(), "m.wav")
         t = np.arange(sr * 25) / sr
         x = .3 * np.sin(2 * np.pi * 45 * t) + .2 * np.sin(2 * np.pi * 1000 * t)

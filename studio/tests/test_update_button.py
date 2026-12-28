@@ -393,7 +393,7 @@ class TheSwap(Base):
 
     def test_a_file_that_is_stuck(self):
         job, real = self.stage(), U._move
-        with mock.patch.object(U, "_move", lambda a, b, tries=40: (_ for _ in ()).throw(PermissionError(13, "in use")) if b.endswith("composer.py") and a.startswith(U._box(self.S)) else real(a, b, tries)):
+        with mock.patch.object(U, "_move", lambda a, b, tries=40: (_ for _ in ()).throw(PermissionError(13, "in use")) if b.endswith("composer.py") and os.path.realpath(a).startswith(os.path.realpath(U._box(self.S))) else real(a, b, tries)):
             with self.assertRaises(PermissionError):
                 U.swap(self.S, job)
         self.untouched()
