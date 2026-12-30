@@ -33,6 +33,13 @@ FOR = {"trap": dict(stick=3, analog=3, hiss=2, breath=1, foot=1, beads=1), "dril
        "lo-fi": dict(wire=3, skin=2, gourd=2, foot=2, wood=1, loose=1), "hip hop": dict(stick=3, loose=3, jingle=1, gourd=2, foot=1, analog=1),
        "g-funk": dict(gourd=3, jingle=2, analog=2, loose=2, beads=2), "r&b": dict(gourd=2, snap=2, wire=2, beads=2, breath=1, skin=1, stick=2),
        "pop": dict(gourd=2, analog=2, jingle=2, stick=2, beads=1, snap=1, loose=1)}
+#  version 71: house made its hats with pop's list (it is written under pop): an afro house beat got a drum machine's hat or a tambourine where its shaker belongs
+FOR_71 = {"afro house": dict(gourd=5, beads=3), "deep house": dict(gourd=3, beads=2, foot=1, wire=1), "house": dict(analog=3, loose=2, jingle=1, gourd=1, stick=1),
+          "tech house": dict(analog=4, hiss=2, gourd=1, beads=1)}
+#  the drummer plans one thing (timekeeper.py) and plays it that way; what it is made of was drawn apart from that: a planned shaker came out as a drum machine's hat in most genres
+TSS = ("stick", "analog", "hiss")                                             # hats that tick when they are too short
+MADE_OF = {"tip": ("stick",), "shank": ("stick",), "loose": ("loose",), "chick": ("foot",), "kit": ("stick", "loose", "analog"), "paper": ("analog", "hiss", "breath"),
+           "brush": ("wire",), "shaker": ("gourd", "beads"), "tamb": ("jingle",), "finger": ("skin", "snap")}
 HIS = {"hat": ("stick", "loose", "foot", "analog"), "shaker": ("gourd", "beads"), "brush": ("wire",), "tamb": ("jingle",), "finger": ("skin", "snap")}   # his Mixer: Timekeeper
 #            brightest Hz          darkest side Hz     length s          soft start ms
 SHAPE = {"stick": ((4500, 12000), (400, 4500), (.014, .070), (.8, 4)), "loose": ((3800, 9500), (300, 3000), (.035, .11), (.8, 4)), "foot": ((3000, 8500), (250, 2500), (.02, .08), (1, 5)),
@@ -71,15 +78,18 @@ def _reson(x, f, q):
 
 
 # ---------------------------------------------------------------- one idea, and one stroke of it
-def idea(r, genre, kinds=None, light=0.0):
+def idea(r, genre, kinds=None, light=0.0, own=None):
     """light 0..1: how much air this beat needs (from the real record it aims at): a dark brush alone left a drill beat without any top (24 Dec)"""
-    w = FOR.get(genre) or FOR["hip hop"]
+    import tuning
+    w = own or FOR.get(genre) or FOR["hip hop"]
     if kinds:
         w = {k: w.get(k, 1) for k in kinds}
     least = 3500 + 4000 * light if light > .3 else 0
     w = {k: v for k, v in w.items() if SHAPE[k][0][1] > 1.15 * least} or w
     k = r.choices(list(w), list(w.values()))[0]
     hi, lo, ln, at = SHAPE[k]
+    if tuning.now() >= 71 and k in TSS:                                       # five of six ticky beats (87 heard) had a hat of 14 to 21 ms: a click, not a 'tss'
+        ln = (max(ln[0], .030), ln[1])
     lg = lambda a, b: float(np.exp(r.uniform(np.log(a), np.log(b))))
     d = {"kind": k, "hi": round(lg(max(hi[0], min(least, .8 * hi[1])), hi[1])), "lo": round(lg(*lo)), "len": round(lg(*ln), 4), "att": round(lg(*at), 2), "pitch": round(r.uniform(-7, 6), 2), "seed": r.randint(1, 10 ** 6),
          "form": round(lg(1200, 7500)), "q": round(r.uniform(1.2, 9), 2), "ring": round(r.choice((0, 0, .25, .5, .8)) * r.uniform(.6, 1), 2),    # a colour of its own
@@ -202,14 +212,14 @@ def apart(a, b):
     return float(np.sqrt(np.mean((a - b) ** 2)))
 
 
-def farthest(make, hear, heard, tries, r):
-    """Of many ideas the one least like anything heard lately (the newest count most)."""
+def farthest(make, hear, heard, tries, r, aim=None):
+    """Of many ideas the one least like anything heard lately (the newest count most). aim: and nearest to this sound (version 67)."""
     best = None
     for i in range(tries):
         d = make()
         h = hear(d)
         s = min([apart(h, x) * (1 + .012 * j) for j, x in enumerate(heard) if x and len(x) == len(h)] or [20.0])
-        s = min(s, 14.0) + r.uniform(0, 1.5)                                  # far enough is far enough: the genre's own favourites keep their chance
+        s = min(s, 14.0) + r.uniform(0, 1.5) - (0.0 if aim is None else .25 * __import__("drum_home").far(h, aim))                                  # far enough is far enough: the genre's own favourites keep their chance
         if best is None or s > best[0]:
             best = (s, d, h)
     return best[1], best[2]
@@ -224,7 +234,7 @@ def shape(x):
     return top / 2, (r_[-1] - r_[0]) / 2 if len(r_) else 0.0
 
 
-def design(genre, seed, heard=None, his=None, style="", tonic=0, high=0.0):
+def design(genre, seed, heard=None, his=None, style="", tonic=0, high=0.0, homes=(), kind=None):
     """Everything small that keeps coming back in a beat. heard: {part: [what the last beats' sounds were, newest first]}"""
     import maker_drums as MD
     import tuning
@@ -232,7 +242,7 @@ def design(genre, seed, heard=None, his=None, style="", tonic=0, high=0.0):
     H = heard or {}
     out, ears = {}, {}
     light = min(1.0, float(high or 0) / .022)
-    out["hat"], ears["hat"] = farthest(lambda: idea(r, genre, HIS.get(his), light), lambda d: ear(stroke(d)), H.get("hat") or [], 26, r)
+    out["hat"], ears["hat"] = farthest(lambda: idea(r, genre, HIS.get(his) or (MADE_OF.get(kind) if tuning.now() >= 71 else None), light, FOR_71.get(style) if tuning.now() >= 71 else None), lambda d: ear(stroke(d)), H.get("hat") or [], 26, r)
     #  24 Dec (Detail Check): some closed hats rang 200 ms and more - in lo-fi, jazzhop and g-funk nearly every one of these is an open hat to a listener
     ring = float(tuning.get("hat.ring_ms", style, genre))
     if ring < 9000:
@@ -274,9 +284,13 @@ def design(genre, seed, heard=None, his=None, style="", tonic=0, high=0.0):
     import drum_body as BODY
     new = BODY.on()                                                           # version 51: more ideas, and the whole drum is heard, its low end and its real stroke too
     pool = [drums() for _ in range(int(tuning.get("drum.ideas", style, genre)) if new else 12)]
+    import drum_home as HOME
+    if HOME.on():                                                             # version 67: drums of the genre's own family, and still new ones (drum_home.py)
+        out["home"] = HOME.pick(genre, style, seed, homes)
     for p in ("kick", "snare", "clap"):
         it = iter(pool)
-        out[p], ears[p] = farthest(lambda: next(it)[p], lambda d, p=p: BODY.ear(BODY.whole(MD, p, d)) if new else ear(base_sound(MD, p, d)), H.get(p) or [], len(pool), r)
+        aim = HOME.aim(p, genre, style, out["home"].get(p)) if out.get("home") else None
+        out[p], ears[p] = farthest(lambda: next(it)[p], lambda d, p=p: BODY.ear(BODY.whole(MD, p, d)) if new else ear(base_sound(MD, p, d)), H.get(p) or [], len(pool), r, aim)
     out["ohat"], ears["ohat"] = farthest(lambda: open_idea(r, genre, light), lambda d: ear(open_hat(d)), H.get("ohat") or [], 12, r)
     out["rim"], ears["rim"] = farthest(lambda: idea(r, genre, ("wood", "skin", "snap")), lambda d: ear(stroke(d)), H.get("rim") or [], 12, r)
     out["perc"] = {"pitch": round(r.uniform(-5, 5), 2), "hi": round(np.exp(r.uniform(np.log(2500), np.log(9000)))), "len": round(r.uniform(.05, .35), 3)}

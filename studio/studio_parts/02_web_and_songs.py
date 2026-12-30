@@ -480,7 +480,8 @@ def _trim_leading_intro(audio_path: str) -> str:
             if 3.0 < start_sec < 35.0:
                 trimmed = os.path.splitext(audio_path)[0] + "_trimmed.mp3"
                 if not os.path.exists(trimmed):
-                    subprocess.run([FFMPEG, "-y", "-ss", f"{max(0.0, start_sec - 0.25):.2f}", "-i", audio_path, *MP3_ARGS, trimmed], check=True, capture_output=True)
+                    subprocess.run([FFMPEG, "-y", "-ss", f"{max(0.0, start_sec - 0.25):.2f}", "-i", audio_path, *MP3_ARGS, trimmed[:-4] + "_new.mp3"], check=True, capture_output=True)
+                    os.replace(trimmed[:-4] + "_new.mp3", trimmed)
                 if os.path.exists(trimmed):
                     return trimmed
     except Exception:
@@ -753,9 +754,13 @@ def _same_song(want: str, got: str) -> bool:
     return bool(words) and all(w in g_.split() for w in words) and (not a_ or a_[0] in g_.split() or not title)
 
 
+LINK_MAX_SEC = 1800   # half an hour: a long video can still hold a short song; a whole mix is not even downloaded
+
+
 def _download_yt_audio(query_or_url: str, trim_intro: bool = True, song_check: bool = True, max_sec: int = 0) -> tuple[str, str]:
     """Returns (mp3_path, real_title). Accepts a YouTube / SoundCloud link, a Spotify / Apple Music / Deezer link (found
     by name on SoundCloud), or a search text (YouTube first; SoundCloud when YouTube is blocking downloads)."""
+    import glob
     q = str(query_or_url).strip()
     os.makedirs(REF_CACHE_DIR, exist_ok=True)
     safe_q = _safe_slug(q, "ytref")
@@ -769,7 +774,8 @@ def _download_yt_audio(query_or_url: str, trim_intro: bool = True, song_check: b
         with open(title_file, "w", encoding="utf-8") as tf:
             tf.write(own_["title"])
     if not os.path.exists(cached_mp3):
-        out_tmpl = os.path.join(REF_CACHE_DIR, f"{safe_q}.%(ext)s")
+        new_mp3 = os.path.join(REF_CACHE_DIR, f"{safe_q}_new.mp3")            # (its own name only when everything is done: half a download was taken for the song next time)
+        out_tmpl = os.path.join(REF_CACHE_DIR, f"{safe_q}_new.%(ext)s")
         batch_file = os.path.join(REF_CACHE_DIR, f"{safe_q}_query.txt")
         want_ = ""
         if _SERVICE_RX.match(q):
@@ -786,16 +792,20 @@ def _download_yt_audio(query_or_url: str, trim_intro: bool = True, song_check: b
         is_url = q.startswith(("http://", "https://")) and not want_
 
         def _run(line):
+            for old_ in glob.glob(glob.escape(new_mp3[:-4]) + ".*"):
+                os.remove(old_)
             with open(batch_file, "w", encoding="utf-8") as bf:
                 bf.write(line)
             r_ = subprocess.run([*YTDLP_CMD, "--batch-file", batch_file, "-f", "ba/b", "-x", "--audio-format", "mp3",
                                  "--ffmpeg-location", FFMPEG_DIR, "--no-playlist",
                                  *(["--js-runtimes", f"node:{NODE_EXE}"] if os.path.exists(NODE_EXE) else []),
                                  "--remote-components", "ejs:github",
-                                 *([] if is_url else ["--match-filter", f"duration < {int(max_sec or MAX_SOURCE_SEC)}"]),
+                                 "--match-filter", f"duration <=? {LINK_MAX_SEC}" if is_url else f"duration < {int(max_sec or MAX_SOURCE_SEC)}",
                                  "--max-downloads", "1",
                                  "--no-simulate", "-O", "after_move:%(title)s", "-o", out_tmpl],
-                                capture_output=True, text=True, encoding="utf-8", errors="ignore")
+                                capture_output=True, text=True, encoding="utf-8", errors="ignore", stop=_stop_point)
+            if os.path.exists(new_mp3) and r_.returncode not in (0, 101) and not (r_.stdout or "").strip():   # (101: one song was enough; the title is printed when the file is finished)
+                os.remove(new_mp3)
             try:
                 os.makedirs(LOG_DIR, exist_ok=True)
                 with open(os.path.join(LOG_DIR, "ytdlp_last.log"), "w", encoding="utf-8") as lf:
@@ -806,10 +816,12 @@ def _download_yt_audio(query_or_url: str, trim_intro: bool = True, song_check: b
         try:
             res = _run(target_line)
             blocked = bool(re.search(r"(?i)not a bot|sign in to confirm", res.stderr or ""))
-            if not os.path.exists(cached_mp3) and blocked and not is_url and not want_:   # a song NAME: SoundCloud instead
+            if not os.path.exists(new_mp3) and blocked and not is_url and not want_:   # a song NAME: SoundCloud instead
                 want_ = re.sub(r"(?i)\s*\b(official audio|official video|lyrics)\b", "", q).strip()
                 res = _run(f"scsearch5:{want_}\n")
-            if not os.path.exists(cached_mp3):
+            if not os.path.exists(new_mp3):
+                if is_url and res.returncode in (0, 101) and not (res.stderr or "").strip():   # nothing went wrong and nothing came: the length limit
+                    raise RuntimeError(_song_file.TOO_LONG)
                 if blocked and is_url:
                     raise RuntimeError("YouTube is blocking downloads from this connection for now (its bot check - usually "
                                        "after many downloads in one day; it lifts on its own within a few hours). " + YT_BLOCKED_ASK)
@@ -819,26 +831,28 @@ def _download_yt_audio(query_or_url: str, trim_intro: bool = True, song_check: b
                 raise RuntimeError(f"yt-dlp: {msg}. Try another link to the same song (an 'Official Audio' upload works best)")
             got_ = (res.stdout.strip().splitlines() or [""])[-1].strip()
             if want_ and not _same_song(want_, got_):                          # SoundCloud's search found something else
-                try:
-                    os.remove(cached_mp3)
-                except Exception:
-                    pass
                 raise RuntimeError(f"SoundCloud only had '{got_[:80]}', not '{want_}'. Try a SoundCloud link, or the song's MP3 file on your PC.")
             title = (res.stdout.strip().splitlines() or [q])[-1].strip() or q
             with open(title_file, "w", encoding="utf-8") as tf:
                 tf.write(title)
             if song_check and is_url:
                 try:   # a music video is not the song -> the official length decides what the song is
-                    note_ = _song_not_video(q, cached_mp3)
+                    note_ = _song_not_video(q, new_mp3)
                 except Exception as e:
                     note_ = ""
                     _warn(f"song-vs-video check skipped ({str(e)[-60:]})")
                 if note_:
                     with open(cached_mp3[:-4] + ".song.txt", "w", encoding="utf-8") as nf:
                         nf.write(note_)
+            if is_url and song_check and _song_file.seconds(new_mp3, FFMPEG) > _song_file.LONG:   # (after the check: the video of a four-minute song may run fourteen)
+                raise RuntimeError(_song_file.TOO_LONG)
+            os.replace(new_mp3, cached_mp3)
         finally:
-            if os.path.exists(batch_file):
-                os.remove(batch_file)
+            for old_ in (batch_file, *glob.glob(glob.escape(new_mp3[:-4]) + ".*")):
+                try:
+                    os.remove(old_)
+                except OSError:
+                    pass
     title = q
     if os.path.exists(title_file):
         with open(title_file, encoding="utf-8") as tf:

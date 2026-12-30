@@ -2,6 +2,48 @@
 
 What changed in every version of MooNxShaDoOW's Beat Lab, newest first. (Notes of older versions describe the app as it was then.)
 
+## What's new in v1.7.2
+
+All about feel: beats that move, develop and sound like their own genre. Beats you made before re-play exactly as they were.
+
+**Drums**
+- **Drums that breathe**: soft and hard hits stay different all the way to the finished beat. They used to be pressed to one level.
+- **Every genre has drums of its own**, measured on real instrumentals, and every beat adds its own twist. 96 new real kick and snare recordings are in the mix.
+- **Hip hop** has new kicks and plays its loop through an old sampler's sound.
+- **Fewer hits that annoy**: no more 808 that says "tock" before its note, less click in plugg kicks, and no hats so short that they only tick.
+- **The snare stays in the beat**: a last check, in every genre, that it isn't heard louder than on real records.
+
+**The song**
+- **The tune develops**: the verses hint at the hook's tune and vary it, and the hook says it the same way every time.
+- **More ways to build a song**: when drums and bass come in, rest and end is taken from 149 real instrumentals.
+- **Small surprises with a reason**, such as a short silence before a hook.
+- **Sections hand over to each other** instead of just switching, and hooks no longer jump out on their first beat.
+- **Chords ring and change cleanly**, with the timing of a player's hands.
+
+**Genres and moods**
+- **G-funk comes in two sounds**: plain g-funk is now clean and modern, with a lead that carries most hooks, lighter keys that sit higher and a bass that flows. **90s g-funk** is a style of its own, with the fuller, warmer sound it had before.
+- **Styles that look alike no longer share one band**: Chicago, NY, jersey and jerk drill, Milwaukee, crunk, phonk and drift phonk each have their own instruments.
+- **Afro house** has a real shaker and hand drums you can hear.
+- **Moods change the music**: key, chords, speed, tune and instruments, always inside the genre. You can mix two, and there is a new one: romantic.
+
+**Fixed**
+- With two Beat Labs open at once (the window and an AI app, for example), one could delete the other's work in the middle of a mix. The beat came out louder and flatter than it should.
+- Pro export: single tracks no longer lean to one side when the beat itself doesn't.
+- **Uninstall with "My beats" ticked** only deletes what Beat Lab really made, even when a song of your own has the same name. It also tries again by itself when a file was still open.
+- **Setup** can't work twice in one folder at the same time any more, and Uninstall waits for it.
+- **Setup** never copies into a folder with other files in it, says how much space a FAT32 / exFAT drive needs, and makes its shortcut in folders with non-English names too.
+- **Updates**: when one is cut off, your old version comes back in more cases than before, and the app always opens again.
+- **Several Beat Labs or AI apps on one PC** leave each other's jobs and settings alone.
+- **Exported stems** always add up to the exported mix, also when one of them is very loud. Hip hop's bass is clean on its own too: it used to carry a faint crackle from the drums.
+- **Changing notes**: a long note no longer rings past the end of a shorter hook.
+- **Flute, horn, harp and tubular bells** play each note from a recording near its key. Many of their notes were stretched from one far away.
+- **Mixer**: a muted part can be unmuted on its own and comes back at its level, a volume put back to 0 is really back to 0, and another 808 replaces your own one. When a part uses one of your sounds that you have removed, it says so.
+- **New melody** keeps the swing of the beat it goes into (r&b and pop).
+- **Darker, more bass, check it**: always the beat you picked, whatever is in its file name.
+- **Louder and quieter** also work when the title has Arabic, Polish or other special letters, and the report says the level the file really has.
+- **Songs from a link**: a download that was cut off is never used, a link is never mixed up with a song on your PC, and Stop works while it downloads. Songs over 10 minutes are refused.
+- **Remixes**: the separate tracks belong to the take you get, and a song without singing is no longer made louder because of a "buried vocal".
+
 ## What's new in v1.7.1
 
 Small and careful: Beat Lab now does what it is asked, and says so when it can't. Beats you made before re-play exactly as they were.

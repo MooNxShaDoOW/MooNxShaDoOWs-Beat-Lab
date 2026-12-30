@@ -415,6 +415,58 @@ class TheSwap(Base):
             self.untouched()
 
 
+    def test_a_journal_that_cannot_be_opened_just_now_is_kept(self):
+        """A virus scanner holds it: nothing is thrown away, and the next start puts the old version back."""
+        job, real, op = self.stage(), U._move, open
+        n = [0]
+
+        def move(a, b, tries=40):
+            n[0] += not b.endswith("journal.json")
+            if n[0] == 3:
+                raise SystemExit("power cut")
+            return real(a, b, tries)
+        with mock.patch.object(U, "_move", move), self.assertRaises(SystemExit):
+            U.swap(self.S, job)
+
+        def held(p, *a, **k):
+            if str(p).endswith("journal.json"):
+                raise PermissionError(13, "in use")
+            return op(p, *a, **k)
+        with mock.patch("builtins.open", held), mock.patch.object(U.time, "sleep"):
+            self.assertEqual(U.recover(self.S), "")
+        self.assertTrue(os.path.isfile(U._box(self.S, "journal.json")))
+        self.assertEqual(U.recover(self.S), "undone")
+        self.untouched()
+
+    def test_a_damaged_journal_uses_the_backup(self):
+        for bad, twin in (("", 1), ("{", 1), ("[]", 1), ("\0" * 40, 1), ('{"unexpected": true}', 1), ('{"back": "update_x", "files": []}', 1), ("{", 0)):
+            job, real = self.stage(), U._move
+            n = [0]
+
+            def move(a, b, tries=40):
+                n[0] += not b.endswith("journal.json")
+                if n[0] == 4:
+                    raise SystemExit("power cut")
+                return real(a, b, tries)
+            with mock.patch.object(U, "_move", move), self.assertRaises(SystemExit):
+                U.swap(self.S, job)
+            self.assertNotEqual({k: v for k, v in tree(self.top).items() if k in self.before}, self.before)
+            with open(U._box(self.S, "journal.json"), "w") as fh:
+                fh.write(bad)
+            if not twin:                                                       # both damaged: at least every old file is back
+                with open(os.path.join(self.S, "_backups", U._newest(self.S), "journal.json"), "w") as fh:
+                    fh.write(bad)
+            self.assertEqual(U.recover(self.S), "undone")
+            now = tree(self.top)
+            self.assertEqual({k: now.get(k) for k in self.before}, self.before)
+            if twin:
+                self.untouched()                                               # (also what was only in the new version is gone again)
+            self.assertFalse(os.path.exists(U._box(self.S, "journal.json")))
+            shutil.rmtree(os.path.join(self.S, "_backups"))
+            for k in set(now) - set(self.before):                              # (a new file nobody uses may be left)
+                os.remove(os.path.join(self.top, k))
+
+
 class TheRestart(Base):
     """finish() with a real process: the app closes, the files change, the app comes back."""
 
@@ -448,6 +500,34 @@ class TheRestart(Base):
         ok, who, r = self.run_it(release("1.8"))
         self.assertEqual((ok, who, r["ok"], r["to"]), (True, "MooNxShaDoOWsBeatLab/1.8", True, "1.8"))
         self.assertEqual(sorted(os.listdir(U._box(self.S))), ["lock", "result.json"])
+
+    def test_setup_was_faster_and_the_old_one_comes_back_after_it(self):
+        """Never while Setup still works on the files; as soon as it has ended."""
+        import time
+        k = U.Lock(self.S)
+        self.addCleanup(k.free)
+        threading.Timer(2.5, k.free).start()
+        t0, at = time.time(), []
+        with mock.patch.object(U, "_start", side_effect=lambda *a, **q: at.append(time.time() - t0)):
+            self.assertFalse(U.finish(self.S, 0, self.port, ["--port=1"], (5.0, 5.0), (0.3, 30.0)))
+        self.assertEqual(len(at), 1)
+        self.assertGreater(at[0], 2.4)
+        self.assertEqual(U._read(U._box(self.S, "result.json"))["why"], U.STUCK)
+        self.assertFalse(os.path.exists(U._box(self.S, "job.json")))
+        self.untouched()
+
+    def test_a_setup_that_never_ends_is_left_alone(self):
+        k = U.Lock(self.S)
+        self.addCleanup(k.free)
+        with mock.patch.object(U, "_start") as start:
+            self.assertFalse(U.finish(self.S, 0, self.port, ["--port=1"], (5.0, 5.0), (0.2, 1.0)))
+        self.assertFalse(start.called)
+
+    def test_it_waits_a_moment_for_the_folder(self):
+        k = U.Lock(self.S)
+        threading.Timer(1.0, k.free).start()
+        ok, who, _r = self.run_it(release("1.8"))
+        self.assertEqual((ok, who), (True, "MooNxShaDoOWsBeatLab/1.8"))
 
     def test_a_version_that_does_not_start_or_load(self):
         for f in (release("1.8", extra="raise SystemExit(3)"), release("1.8", err="the engine is broken")):

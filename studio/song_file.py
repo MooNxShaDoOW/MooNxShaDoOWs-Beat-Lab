@@ -52,6 +52,15 @@ def _named(tags, fname):
     return stem or "Song", m.group(1) if m else "", m.group(2) if m else ""
 
 
+def seconds(path, ffmpeg):
+    """How long this sound file is; 0 when it can't be told."""
+    probe = os.path.join(os.path.dirname(ffmpeg), "ffprobe" + os.path.splitext(ffmpeg)[1])
+    try:
+        return float(_run([probe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path]).stdout.strip() or 0)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return 0.0
+
+
 def add(path, fname, log_dir, ffmpeg):
     """Keeps the song at `path` (the app's own temporary copy) under the name it was picked with -> {"link", "title", "secs"}."""
     if os.path.splitext(str(fname))[1].lower() not in EXT:

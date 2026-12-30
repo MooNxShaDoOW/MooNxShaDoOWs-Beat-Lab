@@ -74,7 +74,7 @@ def _curl_download(url, dst):
     cmd = [curl, "-L", "--fail", "--retry", "3", "--silent", "--show-error", "-A", "ai-studio-sample-fetcher/1.0",
            "-C", "-", "-o", tmp, url]
     box = {}
-    th = threading.Thread(target=lambda: box.update(r=subprocess.run(cmd, capture_output=True, text=True)), daemon=True)
+    th = threading.Thread(target=lambda: box.update(r=subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")), daemon=True)
     th.start()
     t0 = time.time()
     while th.is_alive():

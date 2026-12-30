@@ -47,6 +47,11 @@ class Selling(unittest.TestCase):
             subprocess.run([A.FFMPEG, "-y", "-v", "error", "-i", wav, "-af", "volume=-2dB", *S._beat_tags("trap", "Am", 120, "made here"), *S.MP3_ARGS, self.mp3], check=True)
         os.remove(wav)
         S._save_project(NAME, song(), {"kit": "x"})
+        rep = os.path.join(S.LOG_DIR, "sessions", NAME + ".txt")               # every finished beat has its report, also one without a project
+        os.makedirs(os.path.dirname(rep), exist_ok=True)
+        with open(rep, "w", encoding="utf-8") as fh:
+            fh.write("report")
+        self.addCleanup(os.remove, rep)
         self.before = open(self.mp3, "rb").read()
 
     def render(self, s, *a, stems=False, **k):
@@ -60,7 +65,7 @@ class Selling(unittest.TestCase):
         if "SUCCESS" not in r:
             return r
         d = S.re.search(r"(?m)^export_folder: (.+)$", r).group(1)
-        self.assertEqual([f for f in U._made_here(S.BEATS_DIR)[0] if d in f].__len__(), sum(len(f) for _, _, f in os.walk(d)))   # Uninstall knows every one of them
+        self.assertEqual([f for f in U._made_here(S.BEATS_DIR, U._recorded([S.LOG_DIR]))[0] if d in f].__len__(), sum(len(f) for _, _, f in os.walk(d)))   # Uninstall knows every one of them
         return d
 
     def test_title_and_cover_on_the_same_sound(self):

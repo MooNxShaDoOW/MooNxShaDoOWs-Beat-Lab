@@ -118,6 +118,7 @@ FILL = {"r&b": ("drag", "snare2", "hole"), "neo soul": ("drag", "snare2", "hole"
 EVEN = {"synth-pop": .3, "pop electro": .5}
 #  8. version 43: in how many of the beats that keep time on a hat the hand opens it between the kicks of a hook
 OPENS = {"dance pop": .75, "pop disco": .9, "pop electro": .5}
+OPENS_71 = {"pop band": .5, "pop tropical": .4}                             # version 71: a guide's chorus opens the hat between the beats; these never did
 STYLES = ("neo soul", "trap soul", "new jack swing", "synth-pop", "dance pop")
 
 
@@ -258,7 +259,7 @@ def backbeat(S, who, seed, strict=False):
 
 def opens(S, style, seed):
     """The closed hats between the kicks of a hook become open ones, no louder: the same hand, no new strokes. A shaker or a tambourine has nothing to open."""
-    if ((S.design or {}).get("timekeeper") or {}).get("kind") in ("shaker", "tamb") or random.Random(f"{seed or 1}:{style}:opens").random() >= OPENS.get(style, 0):
+    if ((S.design or {}).get("timekeeper") or {}).get("kind") in ("shaker", "tamb") or random.Random(f"{seed or 1}:{style}:opens").random() >= {**OPENS, **(OPENS_71 if int((getattr(S, "replay", None) or {}).get("variety") or 1) >= 71 else {})}.get(style, 0):
         return
     hook = [(b0 * S.bar_s, (b0 + nb) * S.bar_s) for n, b0, nb in S.sections if n.startswith("hook")]
     between = lambda t: round(t % S.bar_s / S.bar_s * 16) % 4 == 2
@@ -559,14 +560,21 @@ def basses(name):
     return dict(KINDS[name]["bass"])
 
 
+VARIED = .77                                                                  # of 100 pop songs, those whose drums differ between verse and chorus (mto.24.30.2)
+
+
 def groove(G, name, seed, F=None, recent=(), fixed=False):
     """The kind's foot and hats, away from the last beats' where there is a choice. fixed: a kick line was set by hand (tuning.py)."""
     r, K, F = random.Random(f"{seed or 1}:pop-groove"), KINDS[name], F or {}
     old = [tuple(x or ()) for x in _last(recent, "kick")[:4]]
     new = lambda xs, used: r.choice([x for x in xs if tuple(x) not in used] or list(xs))
     if not fixed:
-        k = tuple(sorted(new(K["kick"], old)))
+        import tuning
+        now71 = tuning.now() >= 71                                            # version 71: a hook's foot does more than the one and the three, and more than its verse
+        k = tuple(sorted(new([x for x in K["kick"] if x != _FOOT] if now71 else K["kick"], old)))
         v = tuple(sorted(r.choice([x for x in K["kick_verse"] if set(x) <= set(k)] or [k])))
+        if now71 and v == k and r.random() < VARIED:
+            v = r.choice([x for x in K["kick_verse"] + (_FOOT,) if set(x) < set(k)] or [tuple(x for x in k if x != max(y for y in k if y % 16))])
         t = next((x for x in (30, 26, 14) if not {x - 1, x, x + 1} & set(k)), None)
         turn = lambda q: tuple(sorted(set(q) | ({t} if t is not None else set())))
         G.update(kick=k, kick_verse=v, kick_turn=turn(k), verse_turn=turn(v) if t is not None and r.random() < .6 else v)

@@ -62,6 +62,15 @@ def open_app():
         subprocess.Popen(["cmd", "/c", "start", "", os.path.join(S, "app", "start_app.bat")], cwd=S)
 
 
+def _shortcuts() -> bool:
+    try:
+        sys.path.insert(0, os.path.join(S, "app", "launcher"))
+        import shortcut
+        return bool(shortcut.there())
+    except Exception:
+        return False
+
+
 def show_credits(parent):
     """CREDITS.md in a small window: the instruments, AI models and tools the Beat Lab is built on."""
     w = tk.Toplevel(parent)
@@ -120,6 +129,23 @@ def _same(a: str, b: str) -> bool:
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
+def _ours(d: str) -> bool:
+    """Is that folder a Beat Lab (also one whose Setup was cut off while copying)? A folder that only happens to have a "studio" in it isn't."""
+    has = lambda *f: os.path.isfile(os.path.join(d, "studio", *f))
+    return has("app", "studio_app.py") and has("studio_mcp.py") or has("runtime", "install_state.json") or has("_update", "lock")
+
+
+def _fat(path: str) -> bool:
+    """A drive that can't share files between folders (FAT32, exFAT) needs more space: three full copies of PyTorch."""
+    try:
+        import ctypes
+        root, kind = ctypes.create_unicode_buffer(300), ctypes.create_unicode_buffer(60)
+        k = ctypes.windll.kernel32
+        return bool(k.GetVolumePathNameW(os.path.abspath(path), root, 300)) and bool(k.GetVolumeInformationW(root, None, 0, None, None, None, kind, 60)) and "FAT" in kind.value.upper()
+    except Exception:
+        return False
+
+
 def _check_dest(dest: str) -> str:
     """'' when the folder can take the Beat Lab, else what's wrong (in plain words)."""
     d = os.path.abspath(dest)
@@ -132,6 +158,11 @@ def _check_dest(dest: str) -> str:
         return "That folder is inside the Beat Lab itself - pick another one."
     if os.path.isfile(os.path.join(d, "studio", "runtime", "install_state.json")) and not _same(d, TOP):
         return ""   # an earlier install there: it continues
+    try:
+        if os.path.exists(d) and not _ours(d) and any(n.lower() not in ("desktop.ini", "thumbs.db") for n in os.listdir(d)):
+            return f"There are other files in {d}. Pick an empty folder or a new one, so nothing of yours is replaced - for example {os.path.join(d, FOLDER_NAME)}"
+    except OSError:
+        return "Can't open that folder - pick another one."
     try:
         os.makedirs(d, exist_ok=True)
         t_ = os.path.join(d, ".beatlab_write_test")
@@ -174,14 +205,15 @@ def _risky_dest(dest: str) -> str:
     return ""
 
 
-def _size(g: dict) -> dict:
-    """The sizes for this PC (a card that only waits for its driver gets the NVIDIA version)."""
-    return graphics.SIZE[g["state"] in ("ok", "driver")]
+def _size(g: dict, dest: str = "") -> dict:
+    """The sizes for this PC and this drive (a card that only waits for its driver gets the NVIDIA version)."""
+    z = graphics.SIZE[g["state"] in ("ok", "driver")]
+    return dict(z, need=z["fat"]) if dest and _fat(dest) else z
 
 
-def needs(g: dict, free: float) -> list:
+def needs(g: dict, free: float, dest: str = "") -> list:
     """What the first page says about this PC (g: graphics.find())."""
-    z = _size(g)
+    z = _size(g, dest)
     if g["state"] == "ok":
         card = ("\u25cf", f"Graphics card: {g['name']}" + ("" if g["vram_gb"] >= 5.5 else " - under 6 GB of memory, so remixes may be slow"), OK)
     elif g["state"] == "driver":
@@ -277,7 +309,7 @@ class Setup(tk.Tk):
                      font=("Segoe UI", 10)).pack(side="left", fill="x", expand=True, ipady=5)
             self.btn(row, "Change...", self.pick_dest).pack(side="left", padx=10, pady=6)
         free = _free_gb(self.dest.get())
-        self.card(needs(self.gpu, free))
+        self.card(needs(self.gpu, free, self.dest.get()))
         bar = tk.Frame(self.body, bg=BG)
         bar.pack(side="bottom", fill="x")
         self.btn(bar, "Install", self.start, True).pack(side="right")
@@ -291,7 +323,7 @@ class Setup(tk.Tk):
             return
         d = os.path.abspath(d)
         if not _same(d, TOP) and os.path.basename(d).lower() != FOLDER_NAME.lower() \
-                and not os.path.isdir(os.path.join(d, "studio")):
+                and not _ours(d):
             d = os.path.join(d, FOLDER_NAME)          # its own folder inside the one picked (never loose files in D:\)
         self.dest.set(d)
         self.page_welcome()
@@ -323,8 +355,16 @@ class Setup(tk.Tk):
 
         def work():
             import shutil
+            import updater
+            lock, there = updater.Lock(S), None       # a second Setup window would copy into the same folder, also one of another download
             try:
-                skip = shutil.ignore_patterns(".venv", ".aes_venv", ".sep_venv", "uv_python", "uv_cache", "__pycache__",
+                if not lock.busy:
+                    there = updater.Lock(os.path.join(dest, "studio"))
+                if lock.busy or there.busy:
+                    raise RuntimeError("another Setup is already doing that. Let it finish.")
+                if not there.fh or not lock.fh:
+                    raise RuntimeError("Setup can't write to " + ("that folder." if lock.fh else "its own folder, " + S + "."))
+                skip = shutil.ignore_patterns("_update", ".venv", ".aes_venv", ".sep_venv", "uv_python", "uv_cache", "__pycache__",
                                               "*.pyc", "install_state.json", "moved_to.txt")
                 shutil.copytree(S, os.path.join(dest, "studio"), ignore=skip, dirs_exist_ok=True)
                 for f in os.listdir(TOP):   # Setup.exe, Uninstall.exe, README, LICENSE, CREDITS...
@@ -337,7 +377,7 @@ class Setup(tk.Tk):
                            UV_CACHE_DIR=os.path.join(st_, "runtime", "uv_cache"))
                 have_ = os.path.isfile(os.path.join(st_, ".venv", "Scripts", "pythonw.exe"))   # an earlier install there
                 r = subprocess.run([os.path.join(st_, "runtime", "uv.exe"), "venv", os.path.join(st_, ".venv"), "--python", "3.11"],
-                                   cwd=st_, env=env, capture_output=True, text=True,
+                                   cwd=st_, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) if not have_ else None
                 if r is not None and r.returncode != 0:
                     raise RuntimeError("couldn't get Python: " + (r.stderr or r.stdout or "")[-300:])
@@ -347,6 +387,10 @@ class Setup(tk.Tk):
                 res["ok"] = True
             except Exception as e:
                 res["why"] = str(e)
+            finally:
+                lock.free()
+                if there:
+                    there.free()
 
         th = threading.Thread(target=work, daemon=True)
         th.start()
@@ -433,7 +477,9 @@ class Setup(tk.Tk):
                 "own synth sounds (a minute or two)." if tests_ok else
                 "Everything installed, but the final check found a problem. The studio may still work - if something "
                 "doesn't, send the creator a screenshot of the details (logs\\install_log.txt has them too).")
-        self.card([("\u2714", "Shortcut on your Desktop and in the Start menu: " + NAME, OK),
+        self.card([("\u2714", "Shortcut on your Desktop and in the Start menu: " + NAME, OK) if _shortcuts() else
+                   ("\u25cf", "There is no shortcut yet: " + ("Windows didn't allow one. Start it here:\n" + APP_EXE if os.path.isfile(APP_EXE) else
+                               "the app window couldn't be built. Check the internet and run Setup again. Until then the button below opens it in your browser."), BAD),
                    ("\u2714", "Uninstall any time: Windows Settings > Apps > Installed apps > " + NAME, OK),
                    ("\u2714", f"Took {self._elapsed()}", OK),
                    *([("\u25cf", f"This PC has no NVIDIA graphics card the Beat Lab can use: {graphics.NO_CARD}", ACC)] if (_state().get("gpu") or {}).get("card") is False else []),
@@ -472,7 +518,7 @@ class Setup(tk.Tk):
             if why:
                 messagebox.showwarning(NAME, why, parent=self)
                 return
-            need_ = _size(self.gpu)["need"]
+            need_ = _size(self.gpu, dest)["need"]
             if _free_gb(dest) < int(need_) and not messagebox.askyesno(
                     NAME, f"That drive has {_free_gb(dest):.0f} GB free - the Beat Lab needs about {need_} GB.\n\nInstall there anyway?", parent=self):
                 return

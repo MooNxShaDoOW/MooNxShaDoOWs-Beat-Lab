@@ -105,7 +105,9 @@ def _line(r, genre, style, snare):
     if style == "jersey drill":
         b = r.choice(JERSEY2)
         k = tuple(JERSEY1 + b)
-        verse = JERSEY1 + tuple(x for x in b if x not in (20, 27))
+        import tuning
+        less = (20, 27) if tuning.now() < 71 else (r.choice([x for x in (20, 27) if x in b]),)   # version 71: one hit lighter, not two: its songs keep both
+        verse = JERSEY1 + tuple(x for x in b if x not in less)
         end = r.choice([x for x in JERSEY2 if x != b])
         return k, verse, tuple(JERSEY1 + end), verse
     if style in OVER and (style == "drift phonk" or r.random() < .5):

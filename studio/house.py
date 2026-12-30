@@ -75,6 +75,70 @@ def who(S, t):
     return "second" if str(s) in g["answer"] else (g["toms"].get(str(s)) or (0, None))[1]
 
 
+#  Version 71. Two afro house beats, the same group written into both: where the hand drums played 16 to 19 dB under the music (above 200 Hz) they were not heard, at 13 dB they were.
+#  They carry this style, so they never lie deeper than that; where they already do more, nothing is touched.
+HEARD = {"afro house": -13.0}
+#  Its shaker was at -31 to -33 dB, nobody hears that: it has its place among the high sounds alone (above 5 kHz), dB under all of them together
+SHAKES, HIGH = -6.0, 5000.0
+
+
+def hands_wanted(S):
+    """How far under the music the hand drums may lie at most in this beat, dB; None: not this style, an older beat, a remix, a beat like a song, or their volume was set by hand."""
+    R = getattr(S, "replay", None) or {}
+    if (R.get("variety") or 1) < 71 or getattr(S, "remix", False) or (R.get("follow") or {}).get("like"):
+        return None
+    return HEARD.get((getattr(S, "design", None) or {}).get("style") or "")
+
+
+def hands_up(hands, drums, mix, want, most=7.0, hz=200.0):
+    """-> (what is added to the drums so the hand drums are heard, or None; how far under the music they were, dB). hands: what they played, before the kit went through the mix."""
+    import numpy as np
+    import composer as C
+    over = lambda x: (x - C._onepole(C._onepole(x, hz, "lp"), hz, "lp")).astype(np.float64)
+    h, d, m, w = over(hands), over(drums), over(mix), 2 * C.SR
+    n = len(h) // w
+    if n < 2:
+        return None, None
+    each = lambda a, b: (a[:n * w] * b[:n * w]).sum(axis=1).reshape(n, w).sum(axis=1)
+    hh = each(h, h)
+    on = hh > .1 * np.percentile(hh, 90)                                      # (where they play)
+    if hh.max() <= 1e-9 or not on.any():
+        return None, None
+    now = float(np.clip(each(h, d)[on].sum() / hh[on].sum(), .05, 4.0))       # what the mix left of them: the part of the finished drums that is theirs
+    under = 10 * np.log10(now ** 2 * hh[on].sum() / max(1e-12, each(m, m)[on].sum()))
+    up = float(np.clip(want - under, 0.0, most))
+    return (None if up < .3 else (hands * (now * (10 ** (up / 20) - 1))).astype(np.float32)), round(float(under), 1)
+
+
+#  Version 71, afro house: the shaker runs in sixteenths and its strength moves (nameonthebeat.com, beatkey.app, orphiq.com); a rule meant for pop had left it eighths, 4 strokes a bar.
+#  How strong the strokes between the eighths are, for two beats of the bar: each beat has its own.
+ACCENTS = ((.62, .8, .55, .9), (.8, .55, .85, .6), (.55, .9, .6, .75), (.7, .6, .9, .55), (.85, .7, .55, .8))
+
+
+def shaker(S, seed, sw, quiet=(), free=lambda t: True):
+    """The strokes between the eighths, wherever the shaker plays its line already (it still rests where it rested). -> how many"""
+    r = random.Random(f"{seed or 1}:afro-shaker")
+    acc, bar, s16 = r.choice(ACCENTS), S.bar_s, S.bar_s / 16
+    mine, taken = {}, set()
+    for t, p, v in S.drums:
+        k = int(round((t - .3 * sw * s16) / s16))
+        if p == "hat":
+            mine.setdefault(k // 16, []).append(v)
+        if p in ("hat", "ohat"):
+            taken.add(k)
+    new = []
+    for b, vs in mine.items():
+        if b in quiet or len(vs) < 2:
+            continue
+        top = max(vs)
+        for i in range(8):
+            t = b * bar + (2 * i + 1 + sw) * s16
+            if b * 16 + 2 * i + 1 not in taken and free(t):
+                new.append((t, "hat", round(top * acc[i % 4] * r.uniform(.9, 1.08), 3)))
+    S.drums = sorted(S.drums + new, key=lambda d: d[0])
+    return len(new)
+
+
 def _only_beats(drums, S, s16):
     """The bars whose hats play on the beats alone, with no open hat between them (the drummer's quiet verses)."""
     bars = {}
@@ -181,6 +245,8 @@ def play(S, seed, style, last=()):
         if d[0] - seen.get(d[1], -9) >= .5 * s16:
             S.drums.append(d)
             seen[d[1]] = d[0]
+    if style == "afro house" and tuning.now() >= 71 and (S.design.get("timekeeper") or {}).get("kind") == "shaker" and (getattr(S, "feel", None) or {}).get("drum_variety") != "same":
+        shaker(S, seed, sw, moved, free)
     glide = {"few": 1, "many": 3}.get((getattr(S, "feel", None) or {}).get("slides"), 0) if tuning.now() >= 48 else 0
     ends = {int(x[0] / bar + .03): i for i, x in enumerate(bass)}
     for b, i in ends.items() if glide else ():                                # slides asked for in the Mixer: the last note of a bar glides into the next one

@@ -26,26 +26,14 @@ if errorlevel 1 (
 )
 echo Built: %~dp0ShaDoOWs Studio.exe
 echo.
-rem shortcuts (Desktop + Start menu) via Windows Script Host - no PowerShell
-set VBS=%TEMP%\aims_shortcut.vbs
-> "%VBS%" echo Set sh = CreateObject("WScript.Shell")
->> "%VBS%" echo Set fso = CreateObject("Scripting.FileSystemObject")
->> "%VBS%" echo For Each where In Array(sh.SpecialFolders("Desktop"), sh.SpecialFolders("Programs"))
->> "%VBS%" echo   old = where ^& "\ShaDoOW's Studio.lnk"
->> "%VBS%" echo   If fso.FileExists(old) Then
->> "%VBS%" echo     If LCase(sh.CreateShortcut(old).TargetPath) = LCase("%~dp0ShaDoOWs Studio.exe") Then fso.DeleteFile old
->> "%VBS%" echo   End If
->> "%VBS%" echo   Set s = sh.CreateShortcut(where ^& "\MooNxShaDoOW's Beat Lab.lnk")
->> "%VBS%" echo   s.TargetPath = "%~dp0ShaDoOWs Studio.exe"
->> "%VBS%" echo   s.WorkingDirectory = "%~dp0"
->> "%VBS%" echo   s.IconLocation = "%~dp0app.ico"
->> "%VBS%" echo   s.Description = "MooNxShaDoOW's Beat Lab"
->> "%VBS%" echo   s.Save
->> "%VBS%" echo Next
-cscript //nologo "%VBS%"
-del "%VBS%" 2>nul
-echo Shortcuts added to your Desktop and Start menu.
+rem shortcuts (Desktop + Start menu)
+"%~dp0..\.venv\Scripts\python.exe" "%~dp0launcher\shortcut.py"
+if errorlevel 1 (
+  echo Windows did not allow a shortcut. Start "ShaDoOWs Studio.exe" in the app folder itself.
+) else (
+  echo Shortcuts added to your Desktop and Start menu.
+)
 echo.
 if exist "%~dp0window_profile" echo (the old browser-window profile in "window_profile" isn't used anymore - you can delete it)
-echo Done. Open "MooNxShaDoOW's Beat Lab" from the Desktop.
+echo Done.
 if /i not "%1"=="nopause" pause

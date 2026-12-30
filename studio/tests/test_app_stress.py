@@ -110,7 +110,7 @@ class AppStress(unittest.TestCase):
         for n in ("My own song.mp3", "Trap_140BPM_Dm_Hook1@30s_Hook2@90s.mp3"):
             with open(os.path.join(self.bd, n), "wb") as f:
                 f.write(b"x")
-        self.ask("POST", "/api/stop", {})
+        self.ask("POST", "/api/stop", {}, {"Origin": f"http://127.0.0.1:{self.srv.server_address[1]}"})
         self.calm()
         self.S.wait = .001
         self.assertEqual([n for n in os.listdir(self.bd) if n.endswith(".mp3")], ["My own song.mp3"])

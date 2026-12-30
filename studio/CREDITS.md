@@ -18,7 +18,7 @@ with the Beat Lab itself: they are listed below.
 
 **Drum recordings that come with the Beat Lab** (short single strokes, CC0 1.0):
 - crash cymbals, hi-hats, kicks and snares from **Karoryfer Samples** (*Swirly Drums* and *Big Rusty Drums*)
-- shaker and tambourine from **Versilian Studios** (*VCSL*), some snares from their *VSCO 2 Community Edition*
+- shaker and tambourine from **Versilian Studios** (*VCSL*), some kicks and snares from their *VSCO 2 Community Edition*
 
 The synths, 808s and drum sounds marked "studio built" are the Beat Lab's own - including the instruments it models in
 code (nylon guitar, banjo, clavinet, koto, sitar, oud, qanun, balalaika, music box, celesta, toy piano, steel drum,
@@ -48,9 +48,21 @@ Each model keeps its author's licence. New beats never use the separators: they 
 when a linked song is measured. If you plan to sell something made with those, check the licences first.
 
 ## Tools
-- **FFmpeg** (GPL; builds by Gyan Doshi, gyan.dev), the audio tools. ffmpeg.org
-- **PyTorch**, **NumPy**, **SciPy**, **librosa**, **Hugging Face** transformers and hub
-- **uv** by Astral, which sets up Python
-- **Microsoft WebView2**, the app window
-- **yt-dlp**, for song links
-- **Node.js** (portable, MIT licence) - the JavaScript runtime yt-dlp needs for YouTube. nodejs.org
+- **FFmpeg**, the audio tools (GPL-3.0; builds by Gyan Doshi). ffmpeg.org, github.com/GyanD/codexffmpeg
+- **Python** (PSF licence). python.org
+- **uv** by Astral, which sets up Python (MIT or Apache 2.0). github.com/astral-sh/uv
+- **PyTorch** (BSD-3-Clause) and torchaudio (BSD-2-Clause), with parts under other open licences. pytorch.org
+- **NumPy** and **SciPy** (BSD-3-Clause). numpy.org, scipy.org
+- **librosa** (ISC). librosa.org
+- **Hugging Face**: *transformers* and *huggingface_hub* (Apache 2.0). github.com/huggingface/transformers,
+  github.com/huggingface/huggingface_hub
+- **python-soundfile** (BSD-3-Clause), **python-soxr** (LGPL-2.1 or later) and **lameenc** (LGPL-3.0 or later).
+  github.com/bastibe/python-soundfile, github.com/dofuuz/python-soxr, github.com/chrisstaite/lameenc
+- **MCP Python SDK**, for AI apps (MIT). github.com/modelcontextprotocol/python-sdk
+- **Microsoft WebView2**, the app window: Setup downloads the SDK from nuget.org under Microsoft's BSD-style licence; the
+  runtime is part of Windows and has Microsoft's own terms. developer.microsoft.com/microsoft-edge/webview2
+- **yt-dlp**, for song links (Unlicense). github.com/yt-dlp/yt-dlp
+- **Node.js** (portable), the JavaScript runtime yt-dlp needs for YouTube (MIT, with parts under other open licences). nodejs.org
+
+These need further, smaller packages. `studio/locks` names every one with its exact version, and each brings its own licence in
+its folder after the install.

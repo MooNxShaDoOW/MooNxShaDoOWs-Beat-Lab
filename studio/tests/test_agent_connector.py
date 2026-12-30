@@ -257,8 +257,8 @@ class Connector(unittest.TestCase):
             self.assertFalse(self.app.JOB["stopping"])
         finally:
             self.hold.set()
-        for _ in range(3):
-            w = self.ai("wait_for_beats", finished_jobs_before=r["finished_jobs_before"] + 1)
+        w = self.ai("wait_for_beats", all_done=True)                          # (his and its own, however busy the PC is)
+        self.assertEqual([x["request"] for x in w["results"]][-2:], ["make his beat", "make a trap beat"])
         self.assertNotIn("still_to_come", w)
 
     def test_6_it_can_stop_its_own(self):
@@ -305,6 +305,42 @@ class Connector(unittest.TestCase):
             self.hold.set()
         self.ai("wait_for_beats", all_done=True)
 
+    def test_631_the_same_words_are_not_the_same_request(self):
+        """30 Dec, an outside review: the user asked for exactly what the AI app had asked for before - it is still the user's."""
+        said = self.ai("make_beat", genre="trap")["sent"]
+        self.ai("wait_for_beats", all_done=True)
+        self.hold.clear()
+        try:
+            for _ in range(2):
+                http(self.port, "/api/run", json.dumps({"text": said, "queue": True}).encode())
+            self.assertIn("by the user", self.ai("stop_job")["why"])
+            self.assertFalse(self.app.JOB["stopping"])
+            self.ai("make_beat", genre="trap")
+            r = self.ai("cancel_waiting")
+            self.assertEqual((r["cancelled"], r["queue"]), ([said], [said]))
+            self.assertEqual([x.by for x in self.app.QUEUE], [""], "the user's stays")
+            n = self.app.JOB["n"]
+            self.assertEqual(http(self.port, "/api/stop", json.dumps({"n": n - 1}).encode()), 409)   # (a job that is over)
+            self.assertFalse(self.app.JOB["stopping"])
+            body = lambda **d: json.dumps(d).encode()
+            for path, d in (("/api/stop", {}), ("/api/stop", {"n": n, "by": "another"}), ("/api/queue", {"clear": True}), ("/api/queue", {"remove": 0})):   # a program asks for what isn't its own
+                self.assertEqual(http(self.port, path, body(**d)), 403, (path, d))
+            http(self.port, "/api/queue", body(remove_text=said))
+            self.assertEqual((self.app.JOB["stopping"], len(self.app.QUEUE)), (False, 1))
+            me = {"Origin": f"http://127.0.0.1:{self.port}"}                    # the window may
+            http(self.port, "/api/queue", body(remove_text=said), **me)
+            self.assertEqual(len(self.app.QUEUE), 0)
+            import urllib.request
+            st = self.app.H._json
+            seen = []
+            with mock.patch.object(self.app.H, "_json", lambda h, o, code=200: (seen.append(o), st(h, o, code))[1]):
+                http(self.port, "/api/status")
+            self.assertFalse({"by", "queue_by", "mine"} & set(seen[0]), "it tells nobody who asked")
+            self.assertTrue(self.ai("stop_job", users_own_job_too=True)["stopped"])
+        finally:
+            self.hold.set()
+        self.ai("wait_for_beats", all_done=True)
+
     def test_64_compare_and_the_best(self):
         fs = [b["file"] for b in self.ai("list_beats", limit=2, sort="best", min_score=8, genre="Trap")["beats"]]
         c = self.ai("compare_beats", files=fs)
@@ -313,7 +349,7 @@ class Connector(unittest.TestCase):
 
     def test_65_the_guide_is_true(self):
         g = self.ai("how_to_use")
-        self.assertEqual(g["topics"], ["start", "recipes", "improve", "scores", "genres", "mistakes"])
+        self.assertEqual(g["topics"], ["start", "recipes", "improve", "scores", "genres", "moods", "mistakes"])
         self.assertTrue(self.ai("how_to_use", topic="scores")["guide"].startswith("## scores"))
         ts = {t["name"]: t for t in self.ai.ask("tools/list", {})["tools"]}
         import re

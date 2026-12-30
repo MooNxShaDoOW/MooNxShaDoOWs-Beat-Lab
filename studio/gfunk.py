@@ -10,6 +10,7 @@ WHISTLE_MID = (72, 84)                                      # C5-C6: where the m
 WHISTLE_RANGE = (67, 89)                                    # no written note outside this
 GLIDE_MS = (45, 95)                                         # one glide time a beat, like a knob that was set once
 KICKS_BAR = (2.6, 4.5)                                      # verse and hook together
+BASS_TODAY = 0.74                                           # ... in the g-funk of today (seven instrumentals: 35 to 70 %)
 BASS_SOUNDS = (0.30, 0.62)                                  # share of the time the bass sounds: it rests
 TEMPO = (91, 98)
 VERSE_PARTS = 3                                             # melodic parts under a voice, at most
@@ -231,7 +232,9 @@ def check(S):
         share = round(sum(x[0] for x in got) / (fb * max(1, len(got))), 2)
         rests = sum(x[1] >= fb / 8 - 0.01 for x in got) / max(1, len(got))    # half a beat of silence, at least once in the bar
         top = LONG_BASS if new and (design.get("bass_riff") or {}).get("way") == "long" else BASS_SOUNDS[1]
-        ok = BASS_SOUNDS[0] <= share <= top and rests >= 0.5
+        today = bool((getattr(S, "own_aim", None) or {}).get("modern")) # version 72: its notes run into each other, and one rest in two bars is enough
+        top = max(top, BASS_TODAY) if today else top
+        ok = BASS_SOUNDS[0] <= share <= top and rests >= (0.35 if today else 0.5)
         say(ok, "bass", "no bass plays" if not got else f"the bass sounds {100 * share:.0f}% of the time and lets go in {100 * rests:.0f}% of its bars"
             + ("" if ok else f": it should sound {100 * BASS_SOUNDS[0]:.0f} to {100 * top:.0f}% and really rest"))
 

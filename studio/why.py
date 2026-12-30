@@ -48,6 +48,6 @@ def _tune(S, name):
 
 def lines(S, edited=None) -> list:
     """The report's line, or nothing."""
-    name = (getattr(S, "design", None) or {}).get("style") or S.genre
+    name = __import__("styles").shown(S) or S.genre
     said = [x for x in (_form(S, name), _tempo(S, name, edited), _tune(S, name)) if x][:2]
     return ["why: " + " ".join(said)] if said else []

@@ -10,7 +10,7 @@ numbers in error messages point to this file."""
 # ============================================================================================================
 _NUM = {"one": 1, "two": 2, "three": 3, "1": 1, "2": 2, "3": 3}
 _MOODS = ["dark", "chill", "sad", "happy", "aggressive", "energetic", "melodic", "emotional", "hard", "bouncy",
-          "smooth", "epic", "cinematic", "dreamy", "ambient", "gritty", "uplifting", "hype"]
+          "smooth", "epic", "cinematic", "dreamy", "ambient", "gritty", "uplifting", "hype", "romantic"]
 
 
 _SONG_REF_STOP = r"(?:\s*,|\s+(?:but|with|and make|lock it|locked|best quality|high quality|hq|in best|\d+\s+versions?|two versions|three versions|short verses|hook early)\b|\s*$)"
@@ -49,17 +49,38 @@ def _attached_audio() -> str:
     return best if best and time.time() - best_t <= ATTACH_MAX_AGE_H * 3600 else ""
 
 
+def _beats_named(m: str) -> list:
+    """The beats in his folder whose file names stand in this request, whatever is in them (spaces, brackets, commas): 'make it darker Night Drive (final).mp3'."""
+    low, out = str(m or "").lower(), []
+    if ".mp3" not in low or not os.path.isdir(BEATS_DIR):
+        return out
+    for fn in sorted((x for x in os.listdir(BEATS_DIR) if x.lower().endswith(".mp3")), key=len, reverse=True):   # the longest first: 'My Song.mp3' is not 'Song.mp3'
+        at = low.find(fn.lower())
+        if at >= 0 and not (at and low[at - 1].isalnum()):
+            out.append(m[at:at + len(fn)])
+            low = low[:at] + "\0" * len(fn) + low[at + len(fn):]
+    return sorted(out, key=m.find)
+
+
 def _route(msg: str) -> dict:
     """Plain rules -> {mode, args, notes}. mode: beat / swap / restyle / check / rate / help."""
     m = str(msg or "").strip()
     # a beat's FILE named in the request ('make it darker MooN123_Drill_Remix.mp3'): its name is not part of the request
     # (18 Dec: 'Remix' / 'Drill' in file names turned changes into new remixes) - route the words, then aim at the file
-    fx_ = re.findall(r"[\w#@\-\.]+\.mp3\b", m, re.I)
+    fx_ = _beats_named(m)
+    if fx_:
+        rest_ = m
+        for f_ in fx_:
+            rest_ = rest_.replace(f_, " ", 1)
+        rest_ = re.sub(r"\s+", " ", rest_).strip()
+    else:
+        rx_ = r"[\w#@\-\.]+\.mp3\b" if re.search(r"[\w#@\-\.]+\.mp3\b", m, re.I) else r"\S+\.mp3\b"   # (a name that isn't there is said to be missing: never the newest beat instead)
+        fx_ = re.findall(rx_, m, re.I)
+        rest_ = re.sub(r"\s+", " ", re.sub(rx_, " ", m, flags=re.I)).strip()
     if fx_ and not re.search(r"https?://", m):
-        rest_ = re.sub(r"\s+", " ", re.sub(r"[\w#@\-\.]+\.mp3\b", " ", m, flags=re.I)).strip()
         r_ = _route(rest_) if rest_ else {"mode": "help", "args": {}, "notes": []}
         if r_["mode"] in ("revise", "check", "rate"):
-            r_["args"]["file"] = ",".join(fx_)
+            r_["args"]["file"] = ("|" if any("," in x for x in fx_) and len(fx_) > 1 else ",").join(fx_)
             return r_
     if re.search(_ATTACH_RX, m, re.I) and not re.search(r"https?://|[^\s<>\"]+\.(mp3|wav|flac)\b", m, re.I):
         att = _attached_audio()
@@ -345,7 +366,7 @@ def _route_inner(m: str, forced_ref: str = "") -> dict:
         return {"mode": "help", "args": {}, "notes": ["a link without an instruction"]}
     genres = _genres_in_text(text)
     instruments = _instruments_in_text(text)
-    moods = [w for w in _MOODS if re.search(rf"\b{w}\b", low)]
+    moods = sorted((w for w in _MOODS if re.search(rf"\b{w}\b", low)), key=lambda w: re.search(rf"\b{w}\b", low).start())   # in the order they were said: the first one leads
     if re.search(r"\bmy style\b", low):
         moods.append("my style")
     tags = ", ".join(instruments + moods)

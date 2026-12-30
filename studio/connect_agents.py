@@ -105,8 +105,14 @@ def _keep(path) -> None:
     shutil.copyfile(path, f"{to}{f'_{n}' if n > 1 else ''}.bak")
 
 
+def _elsewhere(e) -> bool:
+    """The entry opens the Beat Lab of another folder, and that one is still there."""
+    a = e.get("args") if isinstance(e, dict) else None
+    return not _ours(e) and any(isinstance(x, str) and os.path.isfile(x) for x in (a if isinstance(a, list) else ()))
+
+
 def change(path, remove=False) -> str:
-    """-> 'added' / 'updated' / 'already there' / 'removed' / 'not there'. Raises ValueError when the file can't be understood (then it's untouched)."""
+    """-> 'added' / 'updated' / 'already there' / 'removed' / 'not there' / 'left alone ...' (another folder's Beat Lab). Raises ValueError when the file can't be understood (then it's untouched)."""
     path = os.path.realpath(path)                                             # (a link stays a link)
     with SF.changing(path):
         raw, t, d = _read(path)
@@ -117,6 +123,8 @@ def change(path, remove=False) -> str:
         if remove:
             if NAME not in s:
                 return "not there"
+            if _elsewhere(old):
+                return "left alone, it opens the Beat Lab of another folder"
             del s[NAME]
             new, word = _drop(t, inner, NAME), "removed"
         else:

@@ -63,6 +63,7 @@ PHRASES = {
     " energetic ": ["حماسي", "حماسية", "طاقة", "نشيط", "有活力", "जोशीला", "enérgico", "énergique", "এনার্জেটিক", "энергичный", "پرجوش", "enerjik", "energik", "エネルギッシュ", "에너지 넘치는", "energisch"],
     " emotional ": ["عاطفي", "مؤثر", "احساس", "إحساس", "感人", "भावुक", "emotivo", "émouvant", "emocional", "আবেগের", "эмоциональный", "جذباتی", "duygusal", "emosional", "エモい", "감성적인", "emotionaler"],
     " aggressive ": ["عدواني", "عنيف", "قوي مره", "شرس", "激进", "आक्रामक", "agresivo", "agressif", "agressivo", "আগ্রাসী", "агрессивный", "جارحانہ", "agresif", "攻撃的", "공격적인", "aggressiv"],
+    " romantic ": ["رومانسي", "رومانسية", "浪漫", "रोमांटिक", "romántico", "romántica", "romantique", "romântico", "romântica", "রোমান্টিক", "романтичный", "романтический", "رومانوی", "romantik", "romantis", "ロマンチック", "로맨틱한", "로맨틱", "romantisch"],
     # ---- numbers of beats
     " 2 beats ": ["لحنين", "بيتين"],
     " 2 ": ["اثنين", "ثنتين", "两个", "两", "दो", "dos", "deux", "দুটো", "দুই", "dois", "duas", "два", "две", "دو", "iki", "dua", "2つ", "二つ", "두 개", "두개", "zwei", "2개"],

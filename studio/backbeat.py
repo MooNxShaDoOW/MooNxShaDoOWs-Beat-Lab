@@ -182,6 +182,43 @@ def unbox(x, genre, seed=1, most=BOX_MOST, softer=0.0):
 STANDS = {"boom bap": 6.3, "g-funk": 6.3, "hip hop": 7.0, "lo-fi": 5.8, "r&b": 6.3, "pop": 5.8, "trap": 4.5, "drill": 4.5, "phonk": 3.0, "rage": 5.0, "plugg": 5.0}
 
 
+EAR = 1.0       # version 72, modern g-funk: how far the snare and clap may be heard over the beat before finishing (K-weighted, over 250 Hz, 50 ms), dB. Seven finished instrumentals: 2.8
+
+
+HEARD_DONE = 5.4   # ... and in the finished mix, everything over 250 Hz at those hits: 18 beats agree with the split drums (.98); the seven stand at about 5.4, the loudest at 6.5
+
+
+def _ear_done(x, sr, hits):
+    """How loud the hit on 2 and 4 is heard in a finished mix, dB over the whole beat."""
+    from composer import _k_weight
+    from scipy.signal import butter, sosfilt
+    k, w = _k_weight(x.mean(1)), int(.01 * sr)
+    e, y = ((v[: len(v) // w * w].reshape(-1, w) ** 2).mean(1) for v in (k, sosfilt(butter(4, 250, "hp", fs=sr, output="sos"), k)))
+    c = np.convolve(y, np.ones(5) / 5, "valid")
+    v = [c[max(0, i - 1): i + 4].max() for i in (int(t * sr / w) for t in hits) if i + 9 < len(c)]
+    return float(10 * np.log10(np.median(v) / e[e > 1e-3 * e.mean()].mean() + 1e-9)) if len(v) > 5 and e.any() else -99.0
+
+
+def _by_ear(S, drums, rest, hits, by_hand):
+    """How far down (dB) the backbeat has to come to sound as loud as on the records of today. seat() reads the first crack; a snare that rings long and bright stood 5 dB over
+    the others with the same crack."""
+    import aims
+    if not aims.heard(S)[0]:
+        return 0.0
+    from composer import _k_weight
+    from scipy.signal import butter, sosfilt
+    n, w = min(len(drums), len(rest)), int(.05 * SR)
+    own = sosfilt(butter(4, 250, "hp", fs=SR, output="sos"), np.asarray(drums[:n], np.float32), axis=0)
+    e = lambda x: np.convolve(_k_weight(np.asarray(x, np.float32).mean(1)) ** 2, np.ones(w) / w, "valid")[::w // 5]
+    d, m = e(own), e(np.asarray(drums[:n], np.float32) + np.asarray(rest[:n], np.float32))
+    at = [i for i in (int(t * SR / (w // 5)) for t in hits) if i + 6 < len(d)]
+    if len(at) < 6 or not m.any():
+        return 0.0
+    now = 10 * np.log10(np.median([d[max(0, i - 1): i + 5].max() for i in at]) / m[m > 1e-3 * m.mean()].mean() + 1e-9)
+    most = EAR + {"hard": 2.0, "soft": -1.0}.get((getattr(S, "feel", None) or {}).get("punch"), 0.0) + 20 * np.log10(max(by_hand, .05))
+    return float(np.clip(most - now, -7.0, 0.0))
+
+
 def seat(S, drums, rest, by_hand=1.0):
     """The gain that brings the backbeat to its place in the finished balance: only around those hits, only down, 5 dB at most. None: it sits already.
     (Turned down earlier it came back up: the mix sets every other part by the loudness of the drums.) by_hand: the snare's own volume from the Mixer stays on top."""
@@ -203,9 +240,10 @@ def seat(S, drums, rest, by_hand=1.0):
     mine = np.array([d[max(0, i - 2): i + 12].max() for i in at])
     now = 10 * np.log10(np.median(top) / whole + 1e-9)
     most = STANDS.get(S.genre, 6.0) + {"hard": 2.0, "soft": -1.0}.get((getattr(S, "feel", None) or {}).get("punch"), 0.0) + 20 * np.log10(max(by_hand, .05))
-    if now <= most + .2 or np.median(mine) < .3 * np.median(top):              # (what stands out there isn't the drum)
+    ear = _by_ear(S, drums, rest, hits, by_hand)
+    if (now <= most + .2 or np.median(mine) < .3 * np.median(top)) and ear > -.3:   # (what stands out there isn't the drum)
         return None
-    db = max(-5.0, 1.15 * (most - now))                                       # (the parts that sound with it don't move)
+    db = min(ear, max(-5.0, 1.15 * (most - now)) if now > most + .2 and np.median(mine) >= .3 * np.median(top) else 0.0)   # (the parts that sound with it don't move)
     S.design["seated"] = round(float(db), 1)
     return (10 ** (db * _bump(hits, n, SR) / 20)).astype(np.float32)[:, None]
 
@@ -239,19 +277,54 @@ def after_mix(S, lanes, mix, read, write, by_hand=1.0):
         if len(at) < 6 or not e.any():
             return None
         return float(10 * np.log10(np.median([e[max(0, i - 2): i + 12].max() for i in at]) / e[e > 1e-3 * e.mean()].mean() + 1e-9))
-    first = now = stands(mix(lanes))
-    if calm(S) and now is not None:                                           # a step down from wherever it stands
+    import aims
+    today, over = aims.heard(S)[0] < 0, [0.0]                                 # version 72, modern g-funk: the whole hit counts, not its first crack alone
+    ear_most = HEARD_DONE + {"hard": 2.0, "soft": -1.0}.get((getattr(S, "feel", None) or {}).get("punch"), 0.0) + 20 * np.log10(max(by_hand, .05))
+
+    def listen(path):                                                         # (the ear decides: a sharp crack on a hit that is heard softly may stay)
+        if not today:
+            return stands(path)
+        over[0] = _ear_done(*read(path), hits) - ear_most
+        return min(stands(path) or 0.0, most + max(0.0, over[0] + 1.0))
+    first = now = listen(mix(lanes))
+    if calm(S) and now is not None and not today:                             # a step down from wherever it stands
         most = min(most - STEP, max(now - STEP, LEAST))
-    if now is None or now <= most + .4:
+    if now is None or max(now - most, over[0]) <= .4:
         return None
     x, sr = read(lanes[0])
     g, db, far = _bump(hits, len(x), sr), 0.0, 10.0 if calm(S) else 6.0        # (r&b's quiet chords: the hit stood 14 dB out, 6 weren't enough)
     for _ in range(3):
-        db = max(-far, db + 1.2 * (most - now))
-        now = stands(mix([write(x * (10 ** (db * g / 20))[:, None], sr)] + list(lanes[1:])))
-        if now <= most + .4 or db <= .05 - far:
+        db = max(-far, db - 1.2 * max(now - most, over[0]))
+        now = listen(mix([write(x * (10 ** (db * g / 20))[:, None], sr)] + list(lanes[1:])))
+        if max(now - most, over[0]) <= .4 or db <= .05 - far:
             break
     return round(first, 1), round(now, 1), round(db, 1)
+
+
+LOUDEST = 6.5      # version 72, every genre: no hit on 2 and 4 is heard further over the beat than on the loudest record measured (dB, _ear_done)
+
+
+def last_look(S, kit, others, sr, by_hand=1.0):
+    """Version 72. Making room for the drums turns the kick down and leaves the snare where it was: over the quieter beat it stood up to 2.6 dB higher again, after everything that had
+    set it. So the ear has the last word, while the drums still lie beside the rest. The thump under the hit stays (a clap often lies on a kick). -> (drums, before dB, after dB) or None"""
+    import aims
+    from scipy.signal import butter, sosfiltfilt
+    if not on(S) or int(S.replay.get("variety") or 1) < 72 or S.replay.get("era") or by_hand <= 0 or sr != SR:
+        return None
+    hits = sorted(h[0] for h in S.drums if h[1] in ("snare", "clap") and h[2] > MAIN)
+    most = (HEARD_DONE if aims.heard(S)[0] < 0 else LOUDEST) + {"hard": 2.0, "soft": -1.0}.get((getattr(S, "feel", None) or {}).get("punch"), 0.0) + 20 * np.log10(max(by_hand, .05))
+    first = now = _ear_done(kit + others, sr, hits)
+    if now <= most + .2:
+        return None
+    top = sosfiltfilt(butter(2, 180, "hp", fs=sr, output="sos"), kit, axis=0).astype(np.float32) * _bump(hits, len(kit), sr)[:, None]
+    db, new = 0.0, kit
+    for _ in range(4):
+        db = max(-6.0, db - 1.3 * (now - most))
+        new = kit - top * (1 - 10 ** (db / 20))
+        now = _ear_done(new + others, sr, hits)
+        if now <= most + .2 or db <= -5.95:
+            break
+    return (new, round(first, 1), round(now, 1)) if now < first - .1 else None    # (else it isn't the drum that is heard there)
 
 
 FINAL, FINAL_MOST = -5.0, 9.0         # box() in the finished mix (dB), and how far the drums' middle may come down for it
@@ -314,6 +387,7 @@ KNOCK.update({
     "plugg": (KNOCK["trap"][0], ((-7.0, -4.2, 0.4), (-5.0, -2.4, 1.0)))})
 KNOCK_AS = {"rage": "trap"}
 UNDER = 1.0                                                    # a step under the middle song: a hit that comes back every bar is noticed sooner than one in a mix by hand
+CLICK_MOST = 22.0                                              # version 71: a kick's click, 1000-2500 Hz, may come down further: plugg kicks stayed 0-6 dB under the music, real ones are 14-23 dB under it (8 songs)
 KNOCK_MOST, RINGS = 12.0, {"boom bap": .11, "lo-fi": .11}      # dB a band may come down; s until a hit has fallen 15 dB (songs: 20-70 ms, boom bap up to 150)
 
 
@@ -388,7 +462,9 @@ def stand_back(S, lanes, mix, alone, read, write):
         mix(lanes)
         return None
     new = None
-    for _ in range(3):
+    far = int(S.replay.get("variety") or 1) >= 71
+    most = {k: np.array([KNOCK_MOST, KNOCK_MOST, CLICK_MOST if far and k == "kick" else KNOCK_MOST]) for k in aims}
+    for _ in range(5 if far else 3):
         y = d.copy()
         for j, part in enumerate(split):
             db = sum(np.minimum(where[k] * cut[k][j] - ring[k] * long[k], 0.0) for k in aims)
@@ -396,7 +472,7 @@ def stand_back(S, lanes, mix, alone, read, write):
         new = write(y, sr)
         now = over(alone(new))
         off = {k: np.array(aims[k]) - now[k][0] for k in aims}
-        step = {k: np.clip(cut[k] + 1.15 * np.where(off[k] < -.7, off[k], np.where(cut[k] < 0, np.maximum(0, off[k]), 0)), -KNOCK_MOST, 0.0) for k in aims}
+        step = {k: np.clip(cut[k] + 1.15 * np.where(off[k] < -.7, off[k], np.where(cut[k] < 0, np.maximum(0, off[k]), 0)), -most[k], 0.0) for k in aims}
         if all(np.abs(step[k] - cut[k]).max() < .4 for k in aims):
             break
         cut = step

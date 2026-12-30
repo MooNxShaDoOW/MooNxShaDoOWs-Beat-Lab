@@ -305,6 +305,10 @@ SN43 = {"uk drill": {"counter 6": {0: [(18, .42)], 2: [(18, .42)]}, "counter 14"
 
 
 # drill's hats: 3+3+2 is the genre, but not one fixed bar - (bar 1, bar 2) lines, most hits on the 3+3+2 grid
+#  version 71: ny drill had no soft counter-snare in every fifth beat. Guides: quiet ghosts between the two main hits; never on beat three of the second bar
+SN71 = {"ny drill": {"ghost 5": {1: [(15, .38)], 3: [(15, .38)]}, "ghost 5 14": {1: [(15, .34), (42, .32)], 3: [(15, .34), (42, .32)]}, "ghost 14": {1: [(42, .38)], 3: [(42, .38)]},
+                     "ghost 2 14": {0: [(42, .36)], 1: [(6, .34)], 2: [(42, .36)], 3: [(6, .34)]}, "ghost 6": {0: [(42, .36)], 1: [(18, .38)], 3: [(18, .38)]},
+                     "ghost 5 6": {1: [(15, .3), (18, .38)], 3: [(15, .3), (18, .38)]}}}
 DRILL = {"classic": ((0, 9, 18, 24, 33, 42), (0, 9, 18, 24, 33, 42)), "rolling": ((0, 9, 18, 24, 33, 42), (0, 9, 18, 27, 36, 42)), "held": ((0, 9, 18, 24, 33), (0, 9, 18, 24, 42)),
          "skip": ((0, 9, 24, 33, 42), (0, 9, 18, 33, 42)), "push": ((0, 9, 18, 24, 30, 42), (0, 9, 18, 24, 33, 42)), "lean": ((0, 9, 18, 24, 33, 39), (0, 9, 18, 24, 33, 42)),
          "ghost": ((0, 6, 9, 18, 24, 33, 42), (0, 9, 18, 24, 33, 42, 45)), "answer": ((0, 9, 18, 24, 33, 42), (0, 9, 18, 24)), "late": ((9, 18, 24, 33, 42), (0, 9, 18, 24, 33, 42))}
@@ -358,9 +362,10 @@ def snares(genre, seed, main, feel=None, last=(), style="", kick=()):
     half = max(len(main[0]), len(main[1])) == 1
     import tuning
     pool = SN_HALF if half else SN_FULL
-    if half and style in SN43 and tuning.now() >= 43:                         # a pickup under a kick is lost: only the places this beat's kick leaves free
-        free = {k: {b: [x for x in h if x[0] // 3 + 16 * (b % 2) not in kick] for b, h in bars.items()} for k, bars in SN43[style].items()}
-        pool = {k: bars for k, bars in free.items() if any(bars.values())} or {"plain": {}}
+    own = {**SN43, **(SN71 if tuning.now() >= 71 else {})}
+    if half and style in own and tuning.now() >= 43:                         # a pickup under a kick is lost: only the places this beat's kick leaves free
+        free = {k: {b: [x for x in h if x[0] // 3 + 16 * (b % 2) not in kick] for b, h in bars.items()} for k, bars in own[style].items()}
+        pool = {k: bars for k, bars in free.items() if (bars.get(3) if style in SN71 else any(bars.values()))} or {"plain": {}}   # (a verse only plays the fourth bar's)
     likes = [k for k in SN_LIKES.get(genre, tuple(pool)) if k in pool] or list(pool)
     if F.get("drums") == "strict" or max(len(main[0]), len(main[1])) == 3:    # three snares a bar ARE the pattern (bounce, jerk): more on top was clutter
         return {"name": "plain", "adds": {}}

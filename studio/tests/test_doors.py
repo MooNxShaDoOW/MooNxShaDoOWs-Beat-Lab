@@ -125,6 +125,14 @@ class OtherPages(unittest.TestCase):
             self.assertEqual(ask(Origin=bad), 403, bad)
         self.assertEqual([ask(Sec_Fetch_Site=s, Sec_Fetch_Mode="no-cors") for s in ("same-origin", "none", "same-site", "cross-site")], [200, 200, 403, 403])
         self.assertEqual(ask("/", Sec_Fetch_Site="cross-site", Sec_Fetch_Mode="navigate"), 200)   # opening the window itself, from a link or the starter
+        for d, code in (("document", 200), ("iframe", 403), ("frame", 403), ("embed", 403), ("object", 403)):
+            self.assertEqual(ask("/", Sec_Fetch_Site="cross-site", Sec_Fetch_Mode="navigate", Sec_Fetch_Dest=d), code, d)
+        for path in ("/", "/ui/app.js", "/api/ping", "/nothing"):             # no page can put this window inside itself, whatever the browser sends
+            c = http.client.HTTPConnection("127.0.0.1", me, timeout=10)
+            c.request("GET", path)
+            r = c.getresponse()
+            self.assertEqual((r.getheader("X-Frame-Options"), r.getheader("Content-Security-Policy")), ("DENY", "frame-ancestors 'none'"), path)
+            c.close()
 
 
 if __name__ == "__main__":

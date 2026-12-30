@@ -62,6 +62,8 @@ def play(S, seed, d, groove=None, bell=None):
     near = lambda ts, t, w: any(abs(t - x) < w for x in ts)
     acc = ((getattr(S, "design", None) or {}).get("groove") or {}).get("acc")
     keys = [(b0, b0 + nb) for n, b0, nb in S.sections if n.startswith("hook")]
+    import true_styles
+    own = true_styles.hand(S)                                                 # version 71: rage and ny drill keep their figure in a light phrase
     ring = r.random() < 0.55                                                  # phonk's cowbell ran under everything, the same three hits: now in
     ways = r.choice(((0, 18, 33), (0, 24), (0, 18, 30), (12, 30)))            # the hooks of every second beat, each beat its own figure
     new = []
@@ -75,14 +77,16 @@ def play(S, seed, d, groove=None, bell=None):
         q = round(x)
         if p in hat:
             on = q % 12 == 0
-            if b in out or (b in thin and (not on or abs(x - q) > 0.4)):
+            if b in out or (b in thin and (not on or abs(x - q) > 0.4) and not (own.get("thin") and p == "hat" and q % 3 == 0 and abs(x - q) <= 0.4)):
                 continue
+            if b in thin and not on:
+                v = v * own["thin"]
             if p == "hat" and (near(crash, t, 0.03) or near(opens, t, 0.03)):  # that hand is somewhere else
                 continue
             off = x - q - (sw * 1.5 if q % 6 == 3 else 0.0)
             if abs(off) * bar / 48 < 0.0065 and q % 3 == 0:                    # an ordinary stroke (a roll keeps its own shape)
                 t = b * bar + (q + (sw * 1.5 if q % 6 == 3 else 0.0)) * bar / 48 + lag * 0.5 + drift(t)
-                v = v * ((1.0 if acc == "off" else 1.06) if on else (1.02 if acc == "off" else 0.86) if q % 6 == 0 else 0.72) * (0.8 if b in thin else 1.0) * (1.0 + 0.05 * math.sin(2 * math.pi * (b % ph + x / 48) / ph + p2))
+                v = v * ((1.0 if acc == "off" else 1.06) if on else (1.02 if acc == "off" else own.get("between", 0.86)) if q % 6 == 0 else 0.72) * (0.8 if b in thin else 1.0) * (1.0 + 0.05 * math.sin(2 * math.pi * (b % ph + x / 48) / ph + p2))
         new.append((max(0.0, t), p, v))
     # the other hand
     want = {"off": 0.0, "less": 0.35, "normal": max(0.75, CHANCE.get(g, 0.4)), "more": 1.0}.get(groove, CHANCE.get(g, 0.4))
@@ -121,5 +125,5 @@ def play(S, seed, d, groove=None, bell=None):
                 + (" in the hooks" if where == "hook" else "")
     S.drums = sorted(new, key=lambda n: n[0])
     left = {int(t / bar + 0.02) for t, p, _ in S.drums if p in hat}
-    S.drummer = said or "no extra percussion in this beat"
+    S.drummer = said or ("the hand drums carry the groove, nothing on top of them" if any(p == "perc" for _, p, _v in S.drums) else "no extra percussion in this beat")
     return {"hits": [before, sum(p in hat for _, p, _v in S.drums)], "bars": round(len(left) / max(1, S.n_bars), 2)}

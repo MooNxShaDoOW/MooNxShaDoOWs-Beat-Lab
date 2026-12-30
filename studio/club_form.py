@@ -12,6 +12,7 @@ import json
 import random
 import re
 
+SHARE_71 = {"afro house": .5}                                                 # version 71: a short intro is what its guides warn of (beatkey.app, nameonthebeat.com)
 SHARE = .3                                                                    # how many house beats get the club form by themselves
 USUAL = 210.0                                                                 # the length nobody asked for
 LEAST = 200.0                                                                 # a length asked for below this: never a club form
@@ -95,7 +96,7 @@ def choose(style, seed, words, duration, verse_bars, rules, bar, recent=(), hist
     word = bool(R.get("club")) or asked(words)
     # every draft of one beat draws the same way: the form is decided once, not by which form the drafts' judge likes
     key = json.dumps([list(recent)[:2], hist], sort_keys=True, default=str) if recent else str(seed or 1)
-    if not word and random.Random(f"{key}:{style}:club").random() >= SHARE:
+    if not word and random.Random(f"{key}:{style}:club").random() >= (SHARE_71.get(style, SHARE) if __import__("tuning").now() >= 71 else SHARE):
         return None
     r = random.Random(f"{seed or 1}:{style}:club form")
     if want and want > MOST + .5:

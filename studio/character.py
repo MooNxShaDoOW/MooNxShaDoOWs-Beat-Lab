@@ -33,6 +33,7 @@ def _allowed(genre, style):
 def basis(genre, style="") -> dict:
     """{character: "" when it is offered here, else why not}"""
     import styles as STY
+    style = "" if style in STY.OLD else style
     me, D, full = style or genre, STY.dna(genre, style or ""), _allowed(genre, style)
     return {"minimal": "" if full[0] in ("sparse", "light") else WHY["full"], "hard": WHY["soft"] if me in SOFT else "",
             "melodic": "" if "full" in full and (D.get("motif_notes") or {"hook": (0, 9)})["hook"][1] >= 6 and me not in SHORT else WHY["short"],

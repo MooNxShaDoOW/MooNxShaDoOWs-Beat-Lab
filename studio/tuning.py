@@ -23,6 +23,7 @@ KNOBS = {                                                                     # 
     "kick.floor_slow":   (.30, "how many slower pop beats have a kick on every beat", 0, 1),
     "hat.echo":          (True, "a faint hat may follow a loud one within a sixteenth", 0, 1),
     "hat.ring_ms":      (9999, "how long a closed hat may ring; longer is an open hat", 40, 9999),
+    "tune.surprise":    (0.0, "in how many beats one thing happens, once, that nobody expects (theme.py)", 0, 1),
     "tune.run_s":       (0, "notes closer than this, three in a row, are more than anyone sings: the middle one goes (0 = leave them)", 0, .3),
     "clap.hands":        (4, "the most hands in a clap", 1, 7),
     "clap.spread_ms":    (30.0, "a clap from its first hand to its last", 1, 60),
@@ -84,6 +85,15 @@ def now() -> int:
     return latest() if v is None else int(v)
 
 
+ERA = {"90s g-funk": 71}                                                      # styles.OLD: an earlier sound keeps the numbers of its time, whatever is set later
+
+
+def of(replay) -> int:
+    """The version whose numbers a beat plays with."""
+    v = int(replay.get("variety") or 1)
+    return min(v, ERA.get(replay.get("era"), v))
+
+
 class as_of:
     """with as_of(version): the numbers of that version, then back to what it was."""
     def __init__(self, version):
@@ -103,7 +113,7 @@ def of_its_time(fn):
 
     @functools.wraps(fn)
     def run(S, *a, **k):
-        with as_of((getattr(S, "replay", None) or {}).get("variety", None if getattr(S, "replay", None) is None else 1)):
+        with as_of(None if getattr(S, "replay", None) is None else of(S.replay)):
             return fn(S, *a, **k)
     return run
 

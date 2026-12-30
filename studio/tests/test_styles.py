@@ -34,7 +34,7 @@ class Styles(unittest.TestCase):
             self.assertIn(s["parent"], C.GENRES)
             self.assertEqual(ST.find(f"make a {n} beat"), n)
             self.assertTrue(s["sources"] and s["say"])
-            self.assertIn(n, M.FOR)
+            self.assertIn(ST.OLD.get(n, n), M.FOR)                            # (a genre's earlier sound plays its genre's own drums)
             for k in s.get("kick") or ():
                 self.assertTrue(k[0] == 0 and all(0 <= x < 32 for x in k))
 

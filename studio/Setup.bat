@@ -73,6 +73,7 @@ pause
 exit /b 1
 :net
 echo.
-echo Couldn't download - check the internet connection and double-click Setup.bat again.
+echo Couldn't get the setup tools. Check the internet connection, and that this drive and drive C: have a few GB free.
+echo Then double-click Setup.bat again.
 pause
 exit /b 1

@@ -310,7 +310,7 @@ function mxBeatHTML() {
   const rows = I.parts.map(p => {
     const role = p.part, melodic = !!p.inst;
     const db = E.volume[role] ?? (p.db ?? 0);
-    const muted = E.mute ? E.mute.includes(role) : p.db === null;
+    const muted = E.mute ? E.mute.includes(role) : !!p.muted;
     const cur = E.inst[role] || p.inst;
     const re_ = E.reroll.includes(role);
     return `<div class="mx-prow ${muted ? "muted" : ""}"><span class="mx-vl">${mxL(mxPart(role))}</span>
@@ -373,7 +373,7 @@ function mxChanges() {
   I.parts.forEach(p => { if (E.volume[p.part] !== undefined && E.volume[p.part] !== (p.db ?? 0)) { vol[p.part] = E.volume[p.part]; lab.push(`${mxPart(p.part)} ${mxDb(E.volume[p.part])}`); } });
   if (Object.keys(vol).length) out.volume = vol;
   if (E.mute) {
-    const was = I.parts.filter(p => p.db === null).map(p => p.part).sort().join(","), now = [...E.mute].sort().join(",");
+    const was = I.parts.filter(p => p.muted).map(p => p.part).sort().join(","), now = [...E.mute].sort().join(",");
     if (was !== now) { out.mute = E.mute; lab.push(E.mute.length ? "mute " + E.mute.map(mxPart).join(", ") : "unmute"); }
   }
   const inst = {};
@@ -463,7 +463,7 @@ function mxWire(el) {
     if (scope === "g") {
       const T = mxTarget(); const m = new Set(T.mute || []); m.has(p) ? m.delete(p) : m.add(p); T.mute = [...m]; mxSave();
     } else {
-      const cur = MX.ed.mute || MX.info.parts.filter(x => x.db === null).map(x => x.part);
+      const cur = MX.ed.mute || MX.info.parts.filter(x => x.muted).map(x => x.part);
       const m = new Set(cur); m.has(p) ? m.delete(p) : m.add(p); MX.ed.mute = [...m];
     }
     mxDraw();

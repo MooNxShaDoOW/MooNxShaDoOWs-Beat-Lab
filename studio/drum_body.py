@@ -20,6 +20,7 @@ from scipy.signal import butter, sosfilt
 SR = 44100
 SINCE = 51
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples", "studio_built", "strokes", "drums.npz")
+MORE = os.path.join(os.path.dirname(FILE), "drums67.npz")                     # version 67: 48 of each (CC0), chosen to be as unlike each other as real drums get
 _CACHE = {}
 #  a drummer's sound, a machine's, or something of both - it decides which insides fit and how much of a real stroke is heard
 PLAYED = {"boom bap", "lo-fi", "jazz rap", "jazzhop", "neo soul", "pop band", "pop acoustic", "pop piano"}
@@ -46,15 +47,19 @@ def hand(genre, style=""):
 def strokes(part):
     """{name: stroke} of the real kicks or snares; empty when the file isn't there (then the kit's own recording is used)."""
     if "" not in _CACHE:
-        try:
-            with np.load(FILE) as z:
-                _CACHE[""] = {k: z[k].astype(np.float32) / 32768 for k in sorted(z.files)}
-        except Exception:
-            _CACHE[""] = {}
+        got = {}
+        for file, mark in ((FILE, ""), (MORE, "b")):                          # (the newer ones are called kick_b00 ...: an older beat finds its own)
+            try:
+                with np.load(file) as z:
+                    got.update({k.replace("_", "_" + mark): z[k].astype(np.float32) / 32768 for k in sorted(z.files)})
+            except Exception:
+                pass
+        _CACHE[""] = got
     return {k: v for k, v in _CACHE[""].items() if k.startswith(part + "_")}
 
 
 NAMES = {"kick": tuple(f"kick_{i:02}" for i in range(16)), "snare": tuple(f"snare_{i:02}" for i in range(16))}
+NAMES_67 = {p: tuple(f"{p}_b{i:02}" for i in range(48)) for p in ("kick", "snare")}
 
 
 def give(out, genre, style, seed):
@@ -76,7 +81,7 @@ def give(out, genre, style, seed):
                   "shell_hz": round(float(np.exp(r.uniform(np.log(380), np.log(1100))))), "lag": round(r.choice((0, 0, r.uniform(1, 5))), 1)}
     out["clap"]["palm"] = [round(float(np.exp(r.uniform(np.log(750), np.log(2300))))), round(r.uniform(1.2, 5), 1), round(r.uniform(.1, .7), 2)]
     for p in ("kick", "snare"):
-        out[p]["in"] = {"name": r.choice(NAMES[p]), "share": round(min(.85, r.uniform(*share) * float(tuning.get("drum.real", style, genre))), 3), "pitch": round(r.uniform(-3.5, 3.5), 2),
+        out[p]["in"] = {"name": r.choice((NAMES_67 if tuning.now() >= 67 else NAMES)[p]), "share": round(min(.85, r.uniform(*share) * float(tuning.get("drum.real", style, genre))), 3), "pitch": round(r.uniform(-3.5, 3.5), 2),
                         "peak": float(tuning.get("drum.peak", style, genre))}
 
 

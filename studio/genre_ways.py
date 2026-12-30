@@ -292,6 +292,43 @@ def bare(S, me, key, seed, named=()):
     return S.design["bare"]
 
 
+#  version 71, hip hop: in 50 of 50 beats the chords played in every bar of every verse. Guides and producers: the verse is thin, the hook is the fullest part
+#  (https://violetrecording.com/how-to-make-a-beat-for-a-rapper/, https://hiphopmakers.com/how-to-make-beats-song-arrangements, https://www.musicradar.com/tuition/tech/24-hip-hop-tips-for-better-beats-and-vocals-537314)
+THIN = .6
+THIN_WAYS = {"opens": ((0, 4),), "answers": ((6, 2),), "turns": ((4, 2),), "middle": ((4, 4),)}   # of every 8 counted bars: where the drums and the bass have it alone
+THIN_SAYS = {"opens": "every verse starts on drums and bass alone, then the chords come in", "answers": "the last two bars of every eight in the verses belong to the drums and the bass",
+             "turns": "the chords step out for two bars in the middle of the verses", "middle": "half of the verse belongs to the drums and the bass"}
+
+
+def thin(S, me, key, named=()):
+    """Bars of the verses for drums and bass alone. -> in words, or None"""
+    F, P = getattr(S, "feel", None) or {}, getattr(S, "prefs", None) or {}
+    named = {str(x).rstrip("7") for x in named or ()}
+    rest = [p for p in MEL if S.notes.get(p)]
+    if me != "hip hop" or not draw(key, me, "thin", THIN) or not S.notes.get("bass") or F.get("melody") == "busy" or {"bass", "kick", "chords"} & set(P.get("mute") or ()) \
+            or any(str(S.inst.get(p)).rstrip("7") in named for p in rest if p != "chords"):
+        return None
+    way = random.Random(f"{key}:thin way").choice(sorted(THIN_WAYS))
+    T, pf, spans = S.bar_s, max(1, int(round(S.bpm / S.felt))), []
+    kick, bass = {int(d[0] / T + .02) for d in S.drums if d[1] == "kick"}, {b for n in S.notes["bass"] for b in range(int(n[0] / T + .02), int((n[0] + n[2] - .05) / T) + 1)}
+    for name, b0, nb in S.sections:
+        if not name.startswith("verse") or nb < 8 * pf:
+            continue
+        for a in range(b0, b0 + nb - 8 * pf + 1, 8 * pf if way != "opens" else 10 ** 6):
+            for off, n in THIN_WAYS[way]:
+                bars = range(a + off * pf, a + (off + n) * pf)
+                if sum(b in kick for b in bars) >= .7 * len(bars) and sum(b in bass for b in bars) >= .7 * len(bars):
+                    spans.append((bars[0], len(bars)))
+    for b, n in spans:
+        t0, t1 = b * T, (b + n) * T
+        for p in rest:
+            S.notes[p] = [(x[0], x[1], max(.08, min(x[2], t0 + .3 - x[0])), x[3]) + tuple(x[4:]) if x[0] < t0 - .06 else x for x in S.notes[p] if not t0 - .06 <= x[0] < t1 - .06]   # (what rings goes out by itself, just after the line)
+    if not spans:
+        return None
+    S.design["thin"] = {"way": way, "spans": [list(s) for s in spans]}
+    return THIN_SAYS[way]
+
+
 def carried(S):
     """Share of the hooks' counted bars where the cowbell plays (a beat without hooks: it answers in its verses, and rests in some of them)."""
     T, pf = S.bar_s, max(1, int(round(S.bpm / S.felt)))
@@ -406,6 +443,11 @@ PART_64 = {"ny drill": {"lead": {"synth_lead": .2, "piano": 1.4, "bell": 1.4}, "
            "chicago drill": {"chords": {"dark_keys": .25}},                    # (strings, choir and brass are its own; on dark keys it came out as another genre)
            "jerk": {"lead": {"synth_lead": .3}, "chords": {"epiano": 1.6, "epiano_soft": 1.6}},
            "rage": {"chords": {"glass_pad": 1.6, "analog_pad": 1.5, "synth_pad": .6}}}
+#  version 71: brass led 7 of 12 jersey drill beats and a piano none, guides name distorted or plain dark synths and pianos; long and plucked strings lay behind 9 of 11 ny drill
+#  beats, whose records are bare
+PART_71 = {"jersey drill": {"lead": {"brass_stab": .35, "brass_stac": .35, "piano": 3.0, "dist_lead": 2.5}},
+           "ny drill": {**PART_64["ny drill"], "double": {"strings": .08, "strings_pizz": .1}},
+           "brazilian phonk": {"lead": {"cowbell808": 3.0, "pluck": .35}}}     # (brazilianfunk.com, klexxer.com, underowl.net, Wikipedia: the 808 cowbell carries the tune; five new beats had it once)
 BASS_55 = {"hip hop": {"808": 1.3, "moog_bass": .3, "upright_bass": .5}}
 BACK_55 = {"hip hop": 1.5}                                                    # dB the instruments stand further behind the drums
 
@@ -415,19 +457,28 @@ BACK_55 = {"hip hop": 1.5}                                                    # 
 BED_60 = {"hip hop": {"strings": 0, "organ": 0, "organ_soft": 0, "synth_pad": 0, "analog_pad": 0, "glass_pad": 0, "strings_stac": 2.2}}
 
 
+#  version 71: 34 of 60 hip hop beats stood on the same soft piano. The same beat with chopped strings in its place, everything else as it was: energy +.14, clarity +.25 on
+#  average (played harder: nothing); real records are at .63 and .83. The piano stays the likeliest single one, no longer more than all others together
+#  Plugg moved Zaytoven's airy style from played instruments to synthetic ones (en.wikipedia.org/wiki/Plugg, reasonstudios.com/news/post/how-to-make-plugg-beats): 26 of 40 beats stood on a
+#  piano, an organ or an electric piano and leaned to g-funk or r&b. Pluggnb keeps its electric keys (splice.com/blog/what-is-pluggnb); the 808 is the bass of all three
+BED_71 = {"hip hop": {"piano": 1.0, "strings_stac": 5.0, "guitar_acoustic": 1.0, "guitar_hollow": 1.8},
+          "plugg": {"piano": .15, "organ_soft": .1, "organ": .1, "epiano": .5, "epiano_soft": .6, "epiano_bell": 2.5, "synth_pad": 1.6, "glass_pad": 1.6}}
+BASS_71 = {k: {"moog_bass": .1, "fm_bass": .1, "bass_guitar": 0, "upright_bass": 0} for k in ("plugg", "pluggnb", "dark plugg")}
+
+
 def bed(style, variety, genre=""):
-    return {**BED.get(style, {}), **(BED_50.get(style, {}) if variety >= 50 else {}), **(BED_55.get(style or genre, {}) if variety >= 55 else {}), **(BED_60.get(style or genre, {}) if variety >= 60 else {})}
+    return {**BED.get(style, {}), **(BED_50.get(style, {}) if variety >= 50 else {}), **(BED_55.get(style or genre, {}) if variety >= 55 else {}), **(BED_60.get(style or genre, {}) if variety >= 60 else {}), **(BED_71.get(style or genre, {}) if variety >= 71 else {})}
 
 
 def part(role, style, variety, genre, x):
     """How likely an instrument plays this part, of the studio's own picks."""
-    P = {**(PART_55 if variety >= 55 else {}), **(PART_64 if variety >= 64 else {})}
+    P = {**(PART_55 if variety >= 55 else {}), **(PART_64 if variety >= 64 else {}), **(PART_71 if variety >= 71 else {})}
     return P.get(style or genre, {}).get(role, {}).get(x, 1.0)
 
 
 def low(style, variety, genre):
     """How likely each bass is next to the genre's usual weights."""
-    return BASS_55.get(style or genre, {}) if variety >= 55 else {}
+    return {**(BASS_55.get(style or genre, {}) if variety >= 55 else {}), **(BASS_71.get(style or genre, {}) if variety >= 71 else {})}
 
 
 #  version 64: house stood on its chords, which made r&b of it; in real house the kick and the bass lead
@@ -516,8 +567,8 @@ def plan_of(S, P):
     if v:
         P["verse_bars"], P["verse_at"] = v[1] // pf, [round(v[0] * T, 2), round((v[0] + v[1]) * T, 2)]
     P["verses"] = [[b, n] for k, b, n in S.sections if k.startswith("verse")]
-    if (S.design or {}).get("bare"):
-        P["bare"] = S.design["bare"]["spans"]
+    if (S.design or {}).get("bare") or (S.design or {}).get("thin"):
+        P["bare"] = (S.design.get("bare") or S.design["thin"])["spans"]
     if (S.design or {}).get("riff"):
         P["riff"] = True
     return P

@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/85b13361-20c7-40d7-bc67-a1e42fb27d19
 ## What it does
 
 **Makes beats**
-- **12 genres** - drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop and house - and **27 styles** inside them, from UK drill and
+- **12 genres** - drill, trap, phonk, rage, plugg, g-funk, boom bap, lo-fi, hip hop, r&b, pop and house - and **28 styles** inside them, from UK drill and
   Detroit to drift phonk, neo soul and afro house.
 - **Each genre by its own rules**: which drums, chords, basses and instruments it uses and how they are played, from research and 297 measured songs.
 - **Every beat is its own.** It gets its own drums and 808, its own patterns, melody and song shape, all chosen to be unlike your last beats.
@@ -37,7 +37,15 @@ https://github.com/user-attachments/assets/85b13361-20c7-40d7-bc67-a1e42fb27d19
 
 15 languages, and a **Guide** page inside the app that explains everything.
 
-## New in v1.7
+## New in v1.7.2
+
+- **Drums that breathe**: soft and hard hits stay different, and every genre has drums of its own.
+- **Songs that develop**: the tune grows from verse to hook, sections flow into each other, and there are more ways to build a beat.
+- **Moods that change the music**, not only the sound. Mix two if you like.
+- **G-funk in two sounds**: clean and modern, or warm like the 90s.
+- **Hip hop** with new kicks and an old sampler's sound, and styles that no longer share one band.
+
+**And from v1.7**
 
 - **Closer to every genre**: drums, chords, bass and mix reworked for all of them. No hit knocks through the music any more.
 - **Be the producer**: change parts and single notes, record your voice, use your own drum files.
@@ -53,7 +61,7 @@ Everything that changed, in this version and the ones before: **[CHANGELOG.md](C
 - **You may use your beats for anything, money included**: every sound is CC0 or made by the studio. Remixes are different - they keep the original song's
   vocals, which belong to its owners.
 - YouTube may still flag a beat by mistake (Content ID), because other producers use the same free recordings. You can answer such a claim: the sounds are CC0.
-- Everything you make and everything the studio learns about your taste stays on your PC. The internet is used only for song links, looking up a song or an
+- Everything you make and everything the studio learns about your taste stays on your PC. After the install, the internet is used only for song links, looking up a song or an
   unknown style, keeping the YouTube downloader working and telling you about a new version.
 
 ## Requirements
@@ -66,6 +74,7 @@ Everything that changed, in this version and the ones before: **[CHANGELOG.md](C
 | Remixes and instrument swaps | minutes | about 5 to 20 minutes |
 | Downloads during the install | about 9 GB | about 7 GB |
 | Free disk space while it installs | about 18 GB | about 16 GB |
+| The same on a FAT32 / exFAT drive | about 25 GB | about 18 GB |
 | Stays in use (more on FAT32 / exFAT drives) | about 8.5 GB | about 6 GB |
 
 ## Install
@@ -143,7 +152,7 @@ Feedback from real PCs is the fastest way to make the Beat Lab better. Want to c
 | `trap_family.py`, `drillphonk.py`, `rnbpop.py`, `movement.py` | the rules of the other genres and their styles |
 | `keys.py`, `bass_ways.py`, `drum_ways.py`, `choirs.py`, `twice.py`, `in_place.py` | how chords, basses, drummers, choirs and doubled guitars play, and every instrument kept in its place |
 | `maker_808.py`, `maker_drums.py`, `oneoff.py` | build each beat's own 808, drums and small percussion, unlike the last 40 beats |
-| `styles.py`, `progressions.py`, `melodist.py`, `story.py` | the 27 styles and house, each genre's chord loops, the tune written for them, and how the song moves from verse to hook to ending |
+| `styles.py`, `progressions.py`, `melodist.py`, `story.py` | the 28 styles and house, each genre's chord loops, the tune written for them, and how the song moves from verse to hook to ending |
 | `aims.py`, `density.py`, `rests.py`, `touch.py` | the balance of one real record, fuller instruments, who rests when, how hard each note is played |
 | `session_player.py` | the Session Player's knowledge: how each instrument is played and how each genre places and colours it (with sources) |
 | `style_songs.json`, `logs/genre_library.json` | what was measured on real songs - numbers only, never their audio |

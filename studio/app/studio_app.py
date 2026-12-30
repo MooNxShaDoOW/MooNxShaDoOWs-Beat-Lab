@@ -32,7 +32,7 @@ if sys.stdout is None or sys.stderr is None:   # started hidden (pythonw, no con
 STUDIO_DIR = os.path.dirname(APP_DIR)
 UI_DIR = os.path.join(APP_DIR, "ui")
 SETTINGS_FILE = os.path.join(APP_DIR, "app_settings.json")
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 REPO = "MooNxShaDoOW/MooNxShaDoOWs-Beat-Lab"
 UPDATING = "Beat Lab is updating. Wait until it's done."
 UPDATE_FILE = os.path.join(APP_DIR, "update.json")
@@ -214,8 +214,22 @@ def show_text(text: str) -> str:
     return SONG.words(text, _paths().LOG_DIR) if SONG.HOST in str(text) else text
 
 
+NOT_YOURS = "That wasn't asked for by you."
+
+
+class Ask(str):
+    """A request and who sent it: by = the AI app's own number, "" = the window. (Two can ask with the same words.)"""
+    by = ""
+
+
+def _ask(text, by="") -> Ask:
+    a = Ask(text)
+    a.by = str(by or "")[:64]
+    return a
+
+
 def _start(text: str) -> int:
-    JOB.update(running=True, text=text, t0=time.time(), result="", error="", card=None, n=JOB["n"] + 1, stopping=False,
+    JOB.update(running=True, text=text, by=getattr(text, "by", ""), t0=time.time(), result="", error="", card=None, n=JOB["n"] + 1, stopping=False,
                kind=_kind(text), eta=_eta(_kind(text)))
     threading.Thread(target=_run_job, args=(text,), daemon=True).start()
     return JOB["n"]
@@ -682,7 +696,7 @@ def list_beats(limit=None) -> list:
 
 GENRE_NAMES = {"gfunk": "g-funk", "boombap": "boom bap", "lofi": "lo-fi", "rb": "r&b", "hiphop": "hip hop", "hardrock": "hard rock",
                "drumandbass": "drum and bass", "saudishaabi": "saudi shaabi",
-               "jerseyclub": "jersey club", "memphisrap": "memphis rap"}
+               "jerseyclub": "jersey club", "memphisrap": "memphis rap", "ninetiesgfunk": "90s g-funk"}   # (a file name has no digits in its genre)
 GENRE_PARENT = {}   # style -> its genre (the library's filter: 11 genres, the styles inside them)
 try:   # every style by its own name (styles.py), so a new one is never shown as "newjackswing"
     import styles as _sty_
@@ -982,7 +996,7 @@ def retag_all() -> dict:
 
 # ---------------------------------------------------------------- what the studio knows (for the click-to-build panel)
 MOODS_FALLBACK = ["dark", "chill", "sad", "happy", "aggressive", "energetic", "melodic", "emotional", "hard", "bouncy",
-                  "smooth", "epic", "cinematic", "dreamy", "ambient", "gritty", "uplifting", "hype"]
+                  "smooth", "epic", "cinematic", "dreamy", "ambient", "gritty", "uplifting", "hype", "romantic"]
 
 
 _NET = {"t": 0.0, "ok": True}
@@ -1036,7 +1050,7 @@ def catalog() -> dict:
         cat_ = _inst_catalog(gi, offered)
     except Exception:
         cat_ = {"instruments": [{"family": "All", "items": sorted(offered)}], "feel": {}}
-    return {"ready": True, "genres": [g for g in S._comp.GENRES], "moods": list(S._MOODS), **cat_, "by_genre": by_genre, "styles": _styles(), "tops": _tops(),
+    return {"ready": True, "genres": [g for g in S._comp.GENRES], "moods": list(S._MOODS), "moods_apart": __import__("mood").opposites(), "moods_guest": __import__("mood").guests(), **cat_, "by_genre": by_genre, "styles": _styles(), "tops": _tops(),
             "card": S._gfx.has_card()}
 
 
@@ -1138,6 +1152,17 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def end_headers(self):
+        """No web page may show this window inside itself: laid under a page of its own, it could make somebody press our buttons."""
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        super().end_headers()
+
+    def _not_theirs(self, by, d) -> bool:
+        """A program (an AI app) may stop or take back only what it asked for itself: it says its number, and Beat Lab never tells it another one's. The window always sends its Origin;
+        anyones = the user said so. (No lock against a program that lies - that one could close Beat Lab as well - but nobody does it by mistake.)"""
+        return not self.headers.get("Origin") and d.get("anyones") is not True and not (d.get("by") and d["by"] == by)
+
     def _json(self, obj, code=200):
         b = json.dumps(obj).encode("utf-8")
         self.send_response(code)
@@ -1157,7 +1182,7 @@ class H(BaseHTTPRequestHandler):
         org, get = self.headers.get("Origin"), self.headers.get
         me = self.server.server_address[1]   # a page of another program on this PC has another port: an outsider too
         if ok(get("Host")) and (org is None or org.lower() in (f"http://127.0.0.1:{me}", f"http://localhost:{me}")) \
-                and (get("Sec-Fetch-Site") not in ("cross-site", "same-site") or get("Sec-Fetch-Mode") == "navigate"):
+                and (get("Sec-Fetch-Site") not in ("cross-site", "same-site") or get("Sec-Fetch-Mode") == "navigate" and get("Sec-Fetch-Dest") in (None, "document")):
             return False
         self.close_connection = True
         if 0 < self._length() <= 1 << 20:                                     # hear it out first: a door shut mid-sentence reaches the caller as a broken line
@@ -1252,10 +1277,13 @@ class H(BaseHTTPRequestHandler):
                     calib = {"done": S._CALIB.get("songs_done", 0), "total": S._CALIB.get("songs_total", 0)}
             except Exception:
                 pass
-            return self._json({"loading": STATE["loading"], "load_error": STATE["load_error"], "running": JOB["running"],
+            line_ = list(QUEUE)
+            me_ = (q.get("by") or [""])[0]
+            own_ = {"mine": bool(JOB["running"]) and JOB.get("by") == me_, "queue_mine": [getattr(x, "by", "") == me_ for x in line_]} if me_ else {}
+            return self._json({**own_, "loading": STATE["loading"], "load_error": STATE["load_error"], "running": JOB["running"],
                                "text": show_text(JOB["text"]), "elapsed": round(el), "stage": _stage_now() if JOB["running"] else "",
                                "n": JOB["n"], "version": VERSION, "card": JOB["card"], "stopping": JOB["stopping"], "calib": calib,
-                               "eta": JOB.get("eta"), "kind": JOB.get("kind"), "queue": [show_text(x) for x in QUEUE], "removed": JOB.get("removed") or [], "last": JOB.get("last"),
+                               "eta": JOB.get("eta"), "kind": JOB.get("kind"), "queue": [show_text(x) for x in line_], "removed": JOB.get("removed") or [], "last": JOB.get("last"),
                                "timeline": _timeline() if JOB["running"] else [],
                                "settings": _settings_out(), "profiles": {k: v["label"] for k, v in PROFILES.items()}})
         if u.path == "/api/beats":
@@ -1525,7 +1553,7 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._json({"ok": False, "why": _plain(e)}, 400)
         if u.path == "/api/run":
-            text = str(d.get("text") or "").strip()
+            text = _ask(str(d.get("text") or "").strip(), d.get("by"))
             if not text:
                 return self._json({"ok": False, "why": "empty"}, 400)
             if INSTALL.busy():
@@ -1575,12 +1603,14 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "why": _plain(e)}, 400)
         if u.path == "/api/queue":
             with QUEUE_LOCK:
+                if (d.get("clear") or "remove" in d) and self._not_theirs(None, d):
+                    return self._json({"ok": False, "why": NOT_YOURS}, 403)
                 i = d.get("remove")
                 if isinstance(i, int) and 0 <= i < len(QUEUE):
                     QUEUE.pop(i)
                 if isinstance(d.get("remove_text"), str):   # by its words: the place in the line may have moved meanwhile
                     for i_ in range(len(QUEUE) - 1, -1, -1):
-                        if d["remove_text"] in (QUEUE[i_], show_text(QUEUE[i_])):
+                        if d["remove_text"] in (QUEUE[i_], show_text(QUEUE[i_])) and not self._not_theirs(getattr(QUEUE[i_], "by", ""), d):
                             QUEUE.pop(i_)
                             break
                 if d.get("clear"):
@@ -1588,6 +1618,10 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "queue": [show_text(x) for x in QUEUE]})
         if u.path == "/api/stop":
             with JOB_LOCK:
+                if d.get("n") not in (None, JOB["n"]):                        # that job is over: another one runs now, and it wasn't meant
+                    return self._json({"ok": False, "why": "That job has already finished."}, 409)
+                if JOB["running"] and self._not_theirs(JOB.get("by"), d):
+                    return self._json({"ok": False, "why": NOT_YOURS}, 403)
                 if STATE["S"] is not None and JOB["running"]:
                     STATE["S"]._JOB["id"] += 1   # the studio's own stop: the running job quits at its next step
                     JOB["stopping"] = True

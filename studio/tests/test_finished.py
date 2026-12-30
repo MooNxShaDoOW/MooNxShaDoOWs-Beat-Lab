@@ -133,6 +133,7 @@ class OnlyFinished(unittest.TestCase):
                 fh.write(b"12345")
             os.utime(f, (now - h * 3600,) * 2)
         self.assertEqual(S._drop_left_work(now - 3600), 5)
+        self.assertEqual(S._drop_left_work(now), 0)                            # a quick job in another window: what is half an hour old may be a mix being made
         self.assertEqual(sorted(os.listdir(self.tmp)), ["composed_now", "my_song", "split_now"])
         self.assertEqual(self.files(), sorted(["b.mp3.1.beatlab-part", "user.mp3", "user.mp3.part", "composed_by_me.mp3"]))
 

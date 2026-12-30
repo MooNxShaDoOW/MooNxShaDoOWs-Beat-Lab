@@ -37,6 +37,7 @@ const SAYS = {
   "pluggnb": "Plugg drums under smooth, jazzy R&B chords",
   "dark plugg": "Plugg's bounce turned dark: low notes and a lot of empty space",
   "jazz rap": "Swinging drums, an upright bass, jazzy keys and short horn lines",
+  "90s g-funk": "The same band with fuller keys and a warmer, thicker sound, like 90s records",
   "jazzhop": "Loose drums, an upright bass, jazz piano and small sax or trumpet lines",
   "new orleans bounce": "A busy dancing kick, snappy claps and short brass or synth hits",
   "neo soul": "A laid-back groove that sounds hand-played, with electric piano and guitar",
@@ -241,9 +242,20 @@ function genresField(max) {
       <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01"/></svg>${t("Surprise me")}</button>` : ""}</div>
     <div class="chips">${gs.map(g => `<button class="chip ${B.genres.includes(g) ? "on" : ""}" data-bg="${esc(g)}" data-no-tr title="${esc(sayOf(g))}">${esc(g)}</button>`).join("")}</div>${sayLine(B.genres)}</div>`;
 }
+// a picked mood that this one would cancel (chill and aggressive); happy and sad may meet: bittersweet
+const moodAgainst = m => B.moods.find(x => x !== m && ((CAT && CAT.moods_apart && CAT.moods_apart[x]) || []).includes(m));
+// one quiet line under the moods: what they do together, and what a genre makes of them
+function moodSay() {
+  if (B.action !== "beat") return "";
+  const [a, b] = B.moods, g = styleOn() || (B.genres.length === 1 ? B.genres[0] : ""), guest = B.moods.find(m => ((CAT && CAT.moods_guest && CAT.moods_guest[g]) || []).includes(m));
+  const up = ["happy", "uplifting"], low = ["sad", "emotional"], both = (up.includes(a) && low.includes(b)) || (low.includes(a) && up.includes(b));
+  return guest ? t("{0} isn't quite at home in {1}, so you get the closest mood that is", guest, g) : both ? t("{0} and {1} together make a bittersweet beat", a, b)
+    : t("Up to {0} moods. The first one leads, and the beat stays true to its genre", LIMITS.moods);
+}
 function moodsField(lbl) {
   const ms = (CAT && CAT.moods) || [];
-  return ms.length ? `<div class="b-f"><label>${lbl || t("Mood (optional)")}</label><div class="chips small">${ms.map(m => chip(m, m, B.moods.includes(m), "data-bm")).join("")}</div></div>` : "";
+  return ms.length ? `<div class="b-f"><label>${lbl || t("Mood (optional)")}</label><div class="chips small">${ms.map(m => { const x = moodAgainst(m), c = chip(m, m, B.moods.includes(m), "data-bm");
+    return x ? c.replace("<button ", `<button style="opacity:.4" title="${esc(t("{0} and {1} pull a beat in opposite directions. For both, make two beats", x, m))}" `) : c; }).join("")}</div>${moodSay() ? `<p class="sub b-say">${esc(moodSay())}</p>` : ""}</div>` : "";
 }
 function instrField(max, required) {
   const sel = B.instr.map(i => `<span class="pick-pill" data-no-tr>${esc(i)}<button data-rm="${esc(i)}" title="${esc(t("Remove"))} - ${esc(i)}">×</button></span>`).join("");
@@ -420,6 +432,7 @@ function wireBuilder(el) {
   el.querySelectorAll("[data-bm]").forEach(b => b.onclick = () => {
     const m = b.dataset.bm;
     if (B.moods.includes(m)) B.moods = B.moods.filter(x => x !== m);
+    else if (moodAgainst(m)) return toast(t("{0} and {1} pull a beat in opposite directions. For both, make two beats", moodAgainst(m), m));
     else if (B.moods.length >= LIMITS.moods) return toast(t("You can pick up to {0}", LIMITS.moods));
     else B.moods.push(m);
     redraw();

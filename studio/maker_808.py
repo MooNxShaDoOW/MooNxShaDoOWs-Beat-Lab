@@ -51,6 +51,33 @@ FOR = {
 }
 
 
+KNOCK, LATE = -5.0, 15                                                        # version 71: dB the attack's middle may reach against the thump, ms until the thump is there
+
+
+def attack(d, midi=31):
+    """How a note of this 808 begins: (its middle, 150-900 Hz, against its thump, dB; ms until the thump is there)."""
+    from scipy.signal import butter, sosfiltfilt
+    w = SR // 200
+    x = np.concatenate([np.zeros(20 * w), _note(d, midi, 0.4, 0.85, None).astype(np.float64), np.zeros(20 * w)])
+    mid, low = (10 * np.log10((sosfiltfilt(butter(3, hz, "bandpass", fs=SR, output="sos"), x)[:len(x) // w * w].reshape(-1, w) ** 2).mean(1) + 1e-12) for hz in ((150, 900), (30, 120)))
+    low = low[19:80]
+    return float(mid[19:32].max() - low.max()), int(np.argmax(low > low.max() - 3)) * 5 - 5
+
+
+def settled(d):
+    """No 808 says 'tock' before it says 'boom': a fall of three octaves in 26 ms put a hand on a box on every bass note (finished beats: 15 dB over the music, the thump 40-80 ms late).
+    The fall gets smaller and quicker until the thump leads. An 808 that knocks by its colour and not by its fall stays as it is."""
+    for _ in range(10):
+        mid, late = attack(d)
+        if mid <= KNOCK and late <= LATE:
+            break
+        new = dict(d, drop=round(d["drop"] * .85, 4), drop_ms=round(d["drop_ms"] * .88, 4))
+        if late <= LATE and attack(new)[0] > mid - .2:
+            break
+        d = new
+    return d
+
+
 def design(genre, seed, used=()):
     """This beat's 808: a kind the last beats didn't use, every setting moved around its middle."""
     rng = random.Random(((seed or 0) * 48271 + 808) & 0xFFFFFFFF)
@@ -64,7 +91,8 @@ def design(genre, seed, used=()):
     d["col"] = round(d["col"] + rng.uniform(-2.5, 2.5), 2)
     d["phase"] = round(rng.uniform(0, 1), 3)
     d["name"] = kind
-    return d
+    import tuning
+    return settled(d) if tuning.now() >= 71 else d
 
 
 def driven(d, how):

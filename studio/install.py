@@ -143,7 +143,7 @@ def fetch(url, dst, label, hook=None):
         raise RuntimeError(f"{label}: the site's certificate couldn't be checked and Windows' curl isn't available")
     say(f"  {label}: the site's certificate needs Windows' own check - downloading with Windows' curl")
     r = subprocess.run([curl, "-L", "--fail", "--retry", "3", "--silent", "--show-error", "-o", dst, url],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise RuntimeError(f"{label}: " + (r.stderr or r.stdout).strip()[-160:])
 
@@ -262,7 +262,7 @@ def venv(name: str, cu: str, log: str, card: bool = True):
     say(f"  {what}: installing its packages...")
     if run([*exact, "-r", os.path.join(S, "locks", LOCKS[name]), "--index-url", "https://pypi.org/simple"], log) != 0:   # the rest: only from PyPI
         fail(f"the packages of {name} didn't install - see {log}")
-    gpu = subprocess.run([py, "-c", "import torch; print(torch.cuda.is_available())"], capture_output=True, text=True, env=ENV)
+    gpu = subprocess.run([py, "-c", "import torch; print(torch.cuda.is_available())"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=ENV)
     if not card and "False" in (gpu.stdout or ""):       # (it loads: that is all it has to do here)
         say(f"  {name}: ready (runs on the processor)")
         return
@@ -316,11 +316,25 @@ def lists(name, cu) -> str:
 
 
 def main():
+    lock = None                                       # held until main() ends: two Setups in one folder would write over each other's work
     try:   # an update that was cut off is undone first
         import updater
-        updater.recover(S)
+        try:
+            updater.recover(S)
+        except Exception as e:
+            say(f"  the last update couldn't be put right ({e})")
+        lock = updater.Lock(S)
+        for _ in range(12):                           # Windows can take a moment to let go of a Setup that was just closed (30 ms measured, more on a busy PC)
+            if not lock.busy:
+                break
+            time.sleep(0.25)
+            lock = updater.Lock(S)
     except Exception as e:
-        say(f"  the last update couldn't be put right ({e})")
+        fail(f"a part of Setup is missing or damaged ({e}). Download Beat Lab again and unzip it into this folder.")
+    if lock.busy:
+        fail("another Setup or an update is already working in this folder. Let it finish, then try again.")
+    if not lock.fh:
+        fail("Setup can't write to this folder. Check that it isn't write-protected and that no other program is using it, then try again.")
     os.makedirs(os.path.join(S, "logs"), exist_ok=True)
     log = os.path.join(S, "logs", "install_log.txt")
     st = state()
@@ -431,14 +445,17 @@ def main():
 
     step(6, T, "The app window and the shortcut")
     if run(["cmd", "/c", os.path.join(S, "app", "build_app.bat"), "nopause"], cwd=os.path.join(S, "app")) != 0:
+        window = False
         say("  the app window couldn't be built - you can still start the studio with app\\start_app.bat")
     else:
+        window = True
         done("app")
     register()
 
     step(7, T, "Final check")
     rc = run([py, "quick_check.py"], cwd=S)
-    say("\n" + ("  ALL DONE. Open MooNxShaDoOW's Beat Lab from the Desktop shortcut. The first start builds the studio's own "
+    say("\n" + ("  ALL DONE. " + ("Open MooNxShaDoOW's Beat Lab from the Desktop shortcut." if window else "Only its own window is missing: check the internet and run Setup again. "
+                                     "Until then, app\\start_app.bat opens it in your browser.") + " The first start builds the studio's own "
                 "synth sounds (a minute or two)." if rc == 0 else
                 "  Installed, but something isn't right yet (see above). Run Setup again; if it stays, send a screenshot of this window."))
     say("  Credits - the free instruments, AI models and tools the Beat Lab is built on: CREDITS.md")

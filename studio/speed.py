@@ -95,7 +95,7 @@ def gpu_temp():
     import subprocess
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"],
-                           capture_output=True, text=True, timeout=4,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=4,
                            creationflags=0x08000000 if os.name == "nt" else 0)          # no console window
         vals = [float(v) for v in r.stdout.split() if v.strip().replace(".", "", 1).isdigit()]
         return max(vals) if vals else None
@@ -108,7 +108,7 @@ def gpu_load():
     import subprocess
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.free", "--format=csv,noheader,nounits"],
-                           capture_output=True, text=True, timeout=4,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=4,
                            creationflags=0x08000000 if os.name == "nt" else 0)
         a, b = r.stdout.strip().splitlines()[0].split(",")
         return float(a), float(b)

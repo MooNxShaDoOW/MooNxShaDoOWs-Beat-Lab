@@ -14,7 +14,7 @@ NO_CARD = "beats work and take about 3 minutes or more each; remixes and instrum
 
 
 def _run(cmd, wait=30):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=wait, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=wait, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def windows_cards() -> list:

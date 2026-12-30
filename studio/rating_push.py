@@ -24,7 +24,7 @@ def made(S):
 
 
 def _page(S):
-    return (getattr(S, "design", None) or {}).get("style") or getattr(S, "genre", "")
+    return __import__("styles").shown(S) or getattr(S, "genre", "")
 
 
 def _cfg():

@@ -147,6 +147,8 @@ def new_id(samples_dir, name: str) -> str:
     have = set(load(samples_dir, True)["sounds"])
     base = "my_" + slug(name)
     i, out = 2, base
+    old = os.path.join(_dir(samples_dir), "_to_delete")                       # a sound taken out keeps its id: beats made with it must not play another one instead
+    have |= {re.sub(r"_\d{8}_\d{6}$", "", x) for x in (os.listdir(old) if os.path.isdir(old) else [])}
     while out in have or os.path.exists(os.path.join(_dir(samples_dir), out)):
         out, i = f"{base}_{i}", i + 1
     return out

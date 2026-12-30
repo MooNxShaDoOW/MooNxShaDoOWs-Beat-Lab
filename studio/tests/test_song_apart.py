@@ -81,7 +81,7 @@ class Sound:
         open(path, "wb").close()
 
     def read(self, path, **_):
-        return self.of[path]
+        return self.of[path if path in self.of else path[:-4] + "_new.wav"]   # (written under another name first, then renamed)
 
 
 class NoCard(unittest.TestCase):

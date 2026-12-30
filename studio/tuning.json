@@ -1,4 +1,4 @@
-{"version": 66, "locked": true, "changes": [
+{"version": 72, "locked": true, "changes": [
   {"key": "hat.ring_ms", "who": "all", "since": 37, "value": 155, "why": "Detail Check, 24 Dec: hats that rang like open hats, runs nobody sings, a second drummer"},
   {"key": "team.space", "who": "boom bap", "since": 37, "value": [0.15, 0.82], "why": "his rule: half of every phrase is the singer's, so the tune is silent more than the old ranges allowed"},
   {"key": "style.kick", "who": "chicago drill", "since": 37, "value": [[0, 6, 10, 12, 16, 20], [0, 6, 10, 12, 20, 30], [0, 6, 10, 12, 18, 20], [0, 6, 10, 12, 20, 28], [0, 6, 10, 12, 20, 25], [0, 6, 10, 12, 20, 27], [0, 6, 10, 12, 17, 20], [0, 6, 10, 12, 16, 30]], "why": "where the kicks of 4 real songs fall, taken together"},
@@ -219,5 +219,28 @@
   {"key": "clap.most_s", "who": "g-funk", "since": 52, "value": 0.085, "why": "crisp, on top of a tight snare"},
   {"key": "snare.most_s", "who": "g-funk", "since": 52, "value": 0.13, "why": "tight and crisp"},
   {"key": "dna.arp_pref", "who": "dance pop", "since": 62, "value": ["pluck", "synth_lead", "bell", "piano"], "why": "a club record is made of synths, a piano at most: with an acoustic guitar and electric pianos it was a jazz band over a club kick"},
-  {"key": "dna.not_inst", "who": "dance pop", "since": 62, "value": ["flute", "pan_flute", "ocarina", "clarinet", "alto_sax", "tenor_sax", "harp", "celesta", "music_box", "xylo", "horn", "guitar_acoustic", "nylon_guitar", "guitar_hollow", "epiano", "epiano_soft", "epiano_bell", "epiano_trem", "wurli"], "why": "a club record is made of synths, a piano at most: with an acoustic guitar and electric pianos it was a jazz band over a club kick"}
+  {"key": "dna.not_inst", "who": "dance pop", "since": 62, "value": ["flute", "pan_flute", "ocarina", "clarinet", "alto_sax", "tenor_sax", "harp", "celesta", "music_box", "xylo", "horn", "guitar_acoustic", "nylon_guitar", "guitar_hollow", "epiano", "epiano_soft", "epiano_bell", "epiano_trem", "wurli"], "why": "a club record is made of synths, a piano at most: with an acoustic guitar and electric pianos it was a jazz band over a club kick"},
+  {"key": "dna.chords_pref", "who": "chicago drill", "since": 67, "value": ["piano", "brass_stac", "strings", "dark_keys"], "why": "a dark, sparse piano or short brass; the held pad is UK drill's"},
+  {"key": "dna.arp_pref", "who": "crunk", "since": 67, "value": ["pluck", "strings_stac", "square_lead"], "why": "a high, simple synth riff over strings and organ; the electric piano and kalimba are Milwaukee's"},
+  {"key": "dna.chords_pref", "who": "crunk", "since": 67, "value": ["strings", "organ", "synth_pad"], "why": "a high, simple synth riff over strings and organ; the electric piano and kalimba are Milwaukee's"},
+  {"key": "dna.lead_pref", "who": "crunk", "since": 67, "value": ["square_lead", "synth_lead", "brass_stab"], "why": "a high, simple synth riff over strings and organ; the electric piano and kalimba are Milwaukee's"},
+  {"key": "dna.arp_pref", "who": "drift phonk", "since": 67, "value": ["pluck", "dist_lead", "synth_lead"], "why": "almost no chords: the cowbell and the bass carry it over a dark synth pad"},
+  {"key": "dna.chords_pref", "who": "drift phonk", "since": 67, "value": ["synth_pad", "supersaw_pad", "analog_pad"], "why": "almost no chords: the cowbell and the bass carry it over a dark synth pad"},
+  {"key": "dna.double_pref", "who": "drift phonk", "since": 67, "value": ["synth_pad", "supersaw_pad", "analog_pad"], "why": "almost no chords: the cowbell and the bass carry it over a dark synth pad"},
+  {"key": "dna.arp_pref", "who": "jerk drill", "since": 67, "value": ["pluck", "chip_lead", "piano"], "why": "jerk's bright, toy-like synths and an airy piano over drill's 808: no organ, brass or dark choir"},
+  {"key": "dna.chords_pref", "who": "jerk drill", "since": 67, "value": ["piano", "analog_pad", "epiano", "glass_pad"], "why": "jerk's bright, toy-like synths and an airy piano over drill's 808: no organ, brass or dark choir"},
+  {"key": "dna.double_pref", "who": "jerk drill", "since": 67, "value": ["glass_pad", "analog_pad", "synth_pad"], "why": "jerk's bright, toy-like synths and an airy piano over drill's 808: no organ, brass or dark choir"},
+  {"key": "dna.lead_pref", "who": "jerk drill", "since": 67, "value": ["synth_lead", "supersaw_lead", "chip_lead", "pluck"], "why": "jerk's bright, toy-like synths and an airy piano over drill's 808: no organ, brass or dark choir"},
+  {"key": "dna.arp_pref", "who": "jersey drill", "since": 67, "value": ["pluck", "synth_lead", "organ"], "why": "the club chop over drill's 808: short synth, horn and organ stabs, not plain drill's piano and strings"},
+  {"key": "dna.chords_pref", "who": "jersey drill", "since": 67, "value": ["organ_soft", "piano", "synth_pad", "epiano"], "why": "the club chop over drill's 808: short synth, horn and organ stabs, not plain drill's piano and strings"},
+  {"key": "dna.double_pref", "who": "jersey drill", "since": 67, "value": ["choir", "synth_pad", "brass_stac"], "why": "the club chop over drill's 808: short synth, horn and organ stabs, not plain drill's piano and strings"},
+  {"key": "dna.lead_pref", "who": "jersey drill", "since": 67, "value": ["synth_lead", "square_lead", "brass_stab", "pluck"], "why": "the club chop over drill's 808: short synth, horn and organ stabs, not plain drill's piano and strings"},
+  {"key": "dna.chords_pref", "who": "milwaukee", "since": 67, "value": ["piano", "epiano", "guitar"], "why": "cheerful, simple keys; the menacing synth riff is crunk's"},
+  {"key": "dna.lead_pref", "who": "milwaukee", "since": 67, "value": ["piano", "synth_lead", "kalimba", "epiano"], "why": "cheerful, simple keys; the menacing synth riff is crunk's"},
+  {"key": "dna.chords_pref", "who": "ny drill", "since": 67, "value": ["piano", "upright_piano", "dark_keys", "strings_stac"], "why": "a short dark synth or a bare piano that is said again and again; long strings are UK drill's"},
+  {"key": "dna.lead_pref", "who": "ny drill", "since": 67, "value": ["synth_lead", "piano", "dist_lead", "pluck"], "why": "a short dark synth or a bare piano that is said again and again; long strings are UK drill's"},
+  {"key": "dna.chords_pref", "who": "phonk", "since": 67, "value": ["epiano", "dark_keys", "strings", "organ_soft"], "why": "an old soul or jazz record underneath: electric piano, strings, a soft organ"},
+  {"key": "dna.chords_pref", "who": "uk drill", "since": 67, "value": ["strings", "synth_pad", "piano", "dark_keys"], "why": "film-score strings and dark pads first"},
+  {"key": "tune.surprise", "who": "all", "since": 68, "value": 0.85, "why": "a listener who heard something twice expects it a third time; once it comes differently"},
+  {"key": "dna.bpm", "who": "brazilian phonk", "since": 71, "value": [125, 136], "why": "five of its 8 real songs stand at 129, the guides say 130 and up; beats at 117 to 124 leaned towards deep house"}
 ]}

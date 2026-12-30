@@ -235,6 +235,38 @@ class Export(unittest.TestCase):
         self.assertIn("ERROR", self.go(["midi"], "Old beat.mp3"))
         self.assertIn("ERROR", self.go([]) if False else self.go(["nothing"]))
 
+    def test_the_files_add_up_to_the_mix(self):
+        """30 Dec 2026, an outside review: a stem louder than its file can hold was turned down alone. The WAV files themselves are added up here."""
+        import glob
+        import sys
+        import _sound as A
+        sf = A.soundfile
+        t = np.arange(C.SR) / C.SR
+        w = np.stack([np.sin(2 * np.pi * 55 * t)] * 2, 1).astype(np.float32)
+        for loud in (2.6, 0.7):                                               # two parts that nearly cancel each other; and a quiet beat: its level stays
+            parts = {"kick": w * loud, "bass": w * (0.6 - loud), "lead": w[::-1] * 0.2}
+            mix = sum(parts.values())
+            made = {"mix": mix.copy(), "drums": parts["kick"], "bass": parts["bass"], "melody": parts["lead"], "used": {}, "parts": dict(parts)}
+            with mock.patch.object(S._comp, "render", return_value=made), mock.patch.object(S, "_slib", lambda: None), mock.patch.dict(sys.modules, {"soundfile": sf}):
+                self.assertIn("SUCCESS", self.go(["stems", "mix"]))
+            box = max(glob.glob(os.path.join(S.BEATS_DIR, "Pro Exports", "*")), key=os.path.getctime)
+            stems = [sf.read(p)[0] for p in glob.glob(os.path.join(box, "Stems", "*.wav"))]
+            whole = sf.read(glob.glob(os.path.join(box, "*Unmastered mix.wav"))[0])[0]
+            self.assertEqual(len(stems), 3)
+            self.assertLess(float(np.abs(sum(stems) - whole).max()), 1e-5, loud)
+            self.assertLessEqual(max(float(np.abs(x).max()) for x in stems), 0.9991)
+            if loud < 1:
+                self.assertAlmostEqual(float(np.abs(whole).max()), float(np.abs(mix).max()) * X.HEADROOM, places=4)
+
+    def test_silence_has_no_tempo(self):
+        import trackcheck as T
+        self.assertEqual(T._tempo(T._onset(np.zeros(T.SR * 10, np.float32))), (0.0, 0.0))
+        clicks = np.zeros(T.SR * 30, np.float32)
+        clicks[::int(T.SR * 0.5)] = 1.0
+        bpm, sure = T._tempo(T._onset(clicks))
+        self.assertAlmostEqual(bpm, 120, delta=4)
+        self.assertGreater(sure, 0.5)
+
     def test_a_failed_export_leaves_nothing_behind(self):
         with mock.patch.object(S._comp, "render", side_effect=RuntimeError("stop")), mock.patch.object(S, "_slib", lambda: None):
             with self.assertRaises(RuntimeError):

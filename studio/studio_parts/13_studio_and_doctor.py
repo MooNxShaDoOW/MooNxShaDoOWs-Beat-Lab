@@ -33,7 +33,7 @@ def _tidy_after_job(t0: float) -> None:
             for n_ in os.listdir(REF_CACHE_DIR):
                 fp = os.path.join(REF_CACHE_DIR, n_)
                 try:
-                    if n_.endswith(".json") or any(k and k in n_ for k in keep) or os.path.getmtime(fp) >= t0 - 5:
+                    if n_.endswith(".json") or any(k and k in n_ for k in keep) or os.path.getmtime(fp) >= min(t0 - 5, time.time() - 3600):   # (an hour: another Beat Lab may be listening to one)
                         continue
                     sz = _dir_size(fp) if os.path.isdir(fp) else os.path.getsize(fp)
                     shutil.rmtree(fp) if os.path.isdir(fp) else os.remove(fp)
@@ -64,7 +64,10 @@ def _studio_sync(request: str = "", message: str = "", text: str = "") -> str:
         _JOB["done"].wait(timeout=3600)
         return "(same request as the one already running - its result:)\n" + str(_JOB.get("result") or "")
     # 23 Dec: the Mixer's and the Export window's own orders are not sentences - "mute the arp" was refused as an instrument we don't have
-    rg_ = "" if _comp is None or str(msg).startswith(("mixer edit {", "pro export {")) else ("" if _style_in(msg)[0] or _remix_style(msg)[1] else _not_made_here(msg)) or _removed_instrument_asked(_style_in(_wishes_in(__import__("other_names").nearest(msg)[0])["text"])[1])
+    say_ = str(msg)
+    for f_ in _beats_named(say_):                                               # (a beat called "Country Road.mp3" is not a wish for country)
+        say_ = say_.replace(f_, " ", 1)
+    rg_ = "" if _comp is None or str(msg).startswith(("mixer edit {", "pro export {")) else ("" if _style_in(say_)[0] or _remix_style(say_)[1] else _not_made_here(say_)) or _removed_instrument_asked(_style_in(_wishes_in(__import__("other_names").nearest(say_)[0])["text"])[1])
     if rg_:
         return _finish(rg_)
     _JOB["id"] += 1   # any older job still running (the user stopped it) quits at its next step
@@ -572,7 +575,7 @@ def studio_doctor() -> str:
     ok("ffmpeg") if os.path.exists(FFMPEG) else warn("ffmpeg not found", "open Setup -> Repair (it re-checks every step and puts back what's missing)")
     if os.path.exists(YTDLP):
         try:
-            v = subprocess.run([*YTDLP_CMD, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+            v = subprocess.run([*YTDLP_CMD, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30).stdout.strip()
             d = time.strptime(v[:10], "%Y.%m.%d")
             age = int((time.time() - time.mktime(d)) / 86400)
             (ok(f"YouTube downloader yt-dlp {v} ({age} days old)") if age <= 45 else

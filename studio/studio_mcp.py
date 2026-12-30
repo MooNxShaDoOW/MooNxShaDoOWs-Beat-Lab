@@ -105,7 +105,7 @@ def _gpu_stats():
     """(used GB, total GB, temperature C) of the GPU, or None. Hidden nvidia-smi call, never fails."""
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total,temperature.gpu",
-                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10,
+                              "--format=csv,noheader,nounits"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip().splitlines()[0]
         u, t, c = [float(x) for x in out.split(",")]
         return u / 1024.0, t / 1024.0, c

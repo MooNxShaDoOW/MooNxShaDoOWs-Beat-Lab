@@ -166,15 +166,17 @@ def _over(S, part, k, ops, k2) -> dict:
             q = min(near, key=lambda q: abs((ns[q][0] - a2) - (ns[p][0] - a)))
             free.remove(q)
             pair[p] = q
-    out = {"set": {}, "del": {pair[p] for p in ops["del"] if p in pair}, "add": [x for x in ops["add"] if x[0] < ln2 - _tol(S)]}
+    fits = lambda t, d: d if ln2 >= _l else min(d, max(.03, ln2 - t))         # a shorter hook: nothing is held on into the part after it
+    out = {"set": {}, "del": {pair[p] for p in ops["del"] if p in pair}, "add": [(t, m, fits(t, d)) for t, m, d in ops["add"] if t < ln2 - _tol(S)]}
     for p, (t, m, d) in ops["set"].items():
         if p in pair and t < ln2 - _tol(S):                                   # what wasn't moved stays exactly where this hook had it
             q = pair[p]
-            out["set"][q] = (float(ns[q][0]) - a2 + (t - (float(ns[p][0]) - a)), m, float(ns[q][2]) + d - float(ns[p][2]))
+            t2, d2 = float(ns[q][0]) - a2 + (t - (float(ns[p][0]) - a)), float(ns[q][2]) + d - float(ns[p][2])
+            out["set"][q] = (t2, m, fits(t2, d2) if t2 + d2 > float(ns[q][0]) - a2 + float(ns[q][2]) + 1e-6 else d2)   # (one that already rang over stays as it was)
         elif p in pair:
             out["del"].add(pair[p])
         elif t < ln2 - _tol(S):                                               # (this hook hadn't got that note: now it has)
-            out["add"].append((t, m, d))
+            out["add"].append((t, m, fits(t, d)))
     return out
 
 
@@ -305,7 +307,7 @@ def player(S, part, INS, samples, ffmpeg):
     for flag, more in (("v6", "UPGRADE"), ("v7", "UPGRADE7"), ("v41", "UPGRADE41"), ("v43", "UPGRADE43")):
         if inst is not None and getattr(S, flag, False) and name in getattr(INS, more, {}):
             inst = INS.get(getattr(INS, more)[name], samples, ffmpeg) or inst
-    return inst
+    return INS.closest(inst, S) if hasattr(INS, "closest") else inst
 
 
 def play(S, part, k, comp, INS, samples, ffmpeg, lib=None, variant=None, a=0.0, secs=30.0):

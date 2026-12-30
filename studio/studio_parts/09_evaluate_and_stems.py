@@ -35,14 +35,14 @@ def _critique_line(ev: dict) -> str:
 def _stems_for(mp3: str) -> str:
     return os.path.join(BEATS_DIR, "stems", os.path.splitext(os.path.basename(mp3))[0])
 
-def _export_beat_stems(stems: dict, mp3: str, out_dir: str = "") -> str:
+def _export_beat_stems(stems: dict, mp3: str, out_dir: str = "", voice: bool = False) -> str:
     """Settings -> 'Save stems with each new beat' (18 Dec; off by default - MooNxShaDoOW keeps only the MP3, other users may
     want them): drums / bass / melody as 320 kbps MP3s in beats\\stems\\<beat name>\\. One shared gain for all
     three, so they keep their balance and add back up to the beat; the loudest peaks at -1 dBFS."""
     out_dir = out_dir or _stems_for(mp3)
     os.makedirs(out_dir, exist_ok=True)
     xs = {}
-    for name_, key_ in (("drums", "drums"), ("bass", "bass"), ("melody", "harmony_all")):
+    for name_, key_ in (("drums", "drums"), ("bass", "bass"), ("melody", "harmony_all")) + ((("vocals", "vocals"),) if voice else ()):
         p_ = stems.get(key_)
         if p_ and os.path.exists(p_):
             xs[name_], _sr = sf.read(p_, dtype="float32", always_2d=True)
@@ -64,6 +64,36 @@ def _stems_dir_for(name: str) -> str:
     if KEEP_STEMS:
         return os.path.join(BEATS_DIR, "stems", name)
     return tempfile.mkdtemp(prefix="stems_check_")
+
+def _drop_take(mp3: str) -> None:
+    """A take that isn't kept goes, and its saved stems with it."""
+    for gone, p in ((os.remove, mp3), (shutil.rmtree, _stems_for(mp3))):
+        try:
+            if os.path.exists(p) and (gone is os.remove or KEEP_STEMS):
+                gone(p)
+        except OSError as e:
+            _warn(f"a take that isn't used could not be removed ({str(e)[-60:]})")
+
+
+def _take_over(better: str, first: str) -> str:
+    """The better take gets the first one's name, and its stems too. -> its path. When a player holds the first one open, the better one keeps its own name."""
+    if not better or os.path.normcase(better) == os.path.normcase(first):
+        return first
+    try:
+        os.replace(better, first)
+    except OSError:
+        _warn(f"the first try is open in another program, so the better one is kept as '{os.path.basename(better)}'")
+        return better
+    if KEEP_STEMS and os.path.isdir(_stems_for(better)):
+        try:
+            shutil.rmtree(_stems_for(first), ignore_errors=True)
+            os.replace(_stems_for(better), _stems_for(first))
+        except OSError as e:
+            _warn(f"the stems of the better take are in '{os.path.basename(_stems_for(better))}' ({str(e)[-60:]})")
+    if _cr is not None:
+        _cr.rename_source(better, first)
+    return first
+
 
 def _drop_temp_stems(path: str) -> None:
     if not KEEP_STEMS and path and os.path.basename(path).startswith("stems_check_"):
@@ -189,7 +219,10 @@ def _np_stft(x, n=2048, hop=512):
     w = np.hanning(n).astype(np.float32)
     pad = np.pad(x, (n // 2, n // 2 + n))
     fr = np.lib.stride_tricks.sliding_window_view(pad, n)[::hop]
-    return np.fft.rfft(fr * w, axis=1), len(x)
+    Z = np.empty((len(fr), n // 2 + 1), np.complex64)                         # (in pieces and in single precision: ten minutes took 8 GB)
+    for a in range(0, len(fr), 1024):
+        Z[a:a + 1024] = np.fft.rfft(fr[a:a + 1024] * w, axis=1)
+    return Z, len(x)
 
 
 def _np_istft(Z, L, n=2048, hop=512):
@@ -269,7 +302,8 @@ def _clean_vocals(src: str, orig: dict) -> dict:
                     break
             v = best
             rep["strength"] = chosen
-        sf.write(out, v, sr, subtype="FLOAT")
+        sf.write(out[:-4] + "_new.wav", v, sr, subtype="FLOAT")
+        os.replace(out[:-4] + "_new.wav", out)                                # (a full drive left half a vocal under this name, and the next remix took it)
         try:
             os.remove(raw)
         except OSError:

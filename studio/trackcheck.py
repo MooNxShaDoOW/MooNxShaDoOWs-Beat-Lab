@@ -32,6 +32,8 @@ def _tempo(o):
     if len(o) < 400:
         return 0.0, 0.0
     ac = np.correlate(o, o, "full")[len(o) - 1:]
+    if ac[0] < 1e-6:                                                          # silence has no tempo
+        return 0.0, 0.0
     fr = SR / HOP
     lags = np.arange(len(ac))
     bpm = 60 * fr / np.maximum(lags, 1)
@@ -63,7 +65,7 @@ def analyze_track(path, stems_dir=None, ffmpeg="ffmpeg", ffprobe=None):
     # format
     try:
         out = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration,bit_rate:stream=sample_rate,channels",
-                              "-of", "default=nw=1", path], capture_output=True, text=True).stdout
+                              "-of", "default=nw=1", path], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
         kv = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
         r["duration"] = float(kv.get("duration", 0) or 0)
         r["kbps"] = round(float(kv.get("bit_rate", 0) or 0) / 1000)
@@ -73,7 +75,7 @@ def analyze_track(path, stems_dir=None, ffmpeg="ffmpeg", ffprobe=None):
     # loudness + true peak
     try:
         err = subprocess.run([ffmpeg, "-hide_banner", "-i", path, "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
-                             capture_output=True, text=True).stderr
+                             capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
         summ = err[err.rfind("Summary:"):] if "Summary:" in err else err
         r["lufs"] = float(re.search(r"I:\s+(-?[\d.]+) LUFS", summ).group(1))
         r["lra"] = float(re.search(r"LRA:\s+([\d.]+) LU", summ).group(1))
@@ -563,7 +565,7 @@ def mix_profile(path, ffmpeg="ffmpeg", seconds=150):
         out["movement_db"] = float(np.percentile(sdb, 90) - np.percentile(sdb, 25))
     try:
         err = subprocess.run([ffmpeg, "-hide_banner", "-i", path, "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
-                             capture_output=True, text=True).stderr
+                             capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
         out["lufs"] = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", err)[-1])
     except Exception:
         out["lufs"] = None
@@ -783,7 +785,7 @@ def measure_master(path, ffmpeg="ffmpeg"):
     out = {}
     try:
         err = subprocess.run([ffmpeg, "-hide_banner", "-i", path, "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
-                             capture_output=True, text=True).stderr
+                             capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
         out["lufs"] = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", err)[-1])
     except Exception:
         out["lufs"] = None

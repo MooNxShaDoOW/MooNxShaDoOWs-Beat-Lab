@@ -67,8 +67,8 @@ def _session_story(g, S, best, cands, var, tone, tag_note, fx_, chk, ev, sp_, tm
         step("Request", f'"{_song_file.words(req_, LOG_DIR)[:300]}"')
     link_ = any(x_.startswith(("the link", "the linked song")) for x_ in rs_)
     step("Researcher", ("studied the link and the genre - see THE RESEARCHER" if link_ else
-                        f"nothing new to look up - the {(getattr(S, 'design', None) or {}).get('style') or g} DNA from the stored research"))
-    plan_ = [f"{((getattr(S, 'design', None) or {}).get('style') or '') + ' - ' if (getattr(S, 'design', None) or {}).get('style') else ''}{g} at {S.bpm:g} BPM in {S.key}"]
+                        f"nothing new to look up - the {_shown(S) or g} DNA from the stored research"))
+    plan_ = [f"{_shown(S) + ' - ' if _shown(S) else ''}{g} at {S.bpm:g} BPM in {S.key}"]
     rules_ = getattr(S, "rules", None) or {}
     if rules_:
         plan_.append("your song rules kept (" + ", ".join(f"{k_} {v_}" for k_, v_ in rules_.items()) + ")")
@@ -521,8 +521,8 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         bpm_t = int(round(S.bpm))
         key_txt = f"{_comp.NAMES[S.tonic]} {'minor' if S.key.endswith('m') else 'major'}"
         h1, h2 = int(S.hook1), int(S.hook2)
-        stl_n = (getattr(S, "design", None) or {}).get("style") or ""
-        part_ = {"uk drill": "UKDrill", "ny drill": "NYDrill", "pluggnb": "PluggnB"}.get(stl_n) or _genre_file_part(stl_n or g) or "Beat"
+        stl_n = _shown(S)
+        part_ = {"uk drill": "UKDrill", "ny drill": "NYDrill", "pluggnb": "PluggnB", "90s g-funk": "NinetiesGFunk"}.get(stl_n) or _genre_file_part(stl_n or g) or "Beat"
         n_h_ = sum(1 for n_, _b, _n in S.sections if n_.startswith("hook"))
         final_name = (f"{part_}_{bpm_t}BPM_{_short_key(key_txt)}"
                       + (f"_Hook1@{h1}s_Hook2@{h2}s" if n_h_ >= 2 else (f"_Hook1@{h1}s" if n_h_ == 1 else "_NoHook")))
@@ -532,6 +532,8 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         final_name = os.path.splitext(os.path.basename(goes_to))[0]
         final_mp3 = os.path.join(work, f"{final_name}.mp3")                   # made and judged here; it goes into the beats folder when it is finished
         desc = _comp.describe(S, best["used"])
+        if (S.replay or {}).get("era") and desc.startswith(S.genre + " at "):        # (a style that is the genre as it was: "90s g-funk")
+            desc = f"{S.replay['era']} (a {S.genre} style)" + desc[len(S.genre):]
         meta_args = _beat_tags(stl_n or g, _short_key(key_txt), bpm_t, f"composed by the studio: {desc[:150]}")
         rp = _genre_profile(g) or None
         lkS_ = (((getattr(S, "replay", None) or {}).get("follow") or {}).get("like") or {})   # (a Mixer re-play keeps it too)
@@ -573,6 +575,8 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         _ADAPT["bass_aim"] = getattr(S, "bass_aim", None)                     # the low end the finished mix is brought back to (variety 32)
         _ADAPT["aligned"] = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 32   # the bands of the master arrive together
         _ADAPT["gentle"] = ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 49   # softer compressors on the groups
+        import drums_free as FREE_
+        _ADAPT["free"] = S if FREE_.on(S) else None                           # version 67: every drum plays by itself, in the last mix too
         import backbeat as BACK_
         own53_ = "snare" in (getattr(S, "own_drums", None) or {})
         vol53_ = _comp.mix_gains(S).get("snare", 1.0) if BACK_.on(S) else 1.0
@@ -587,12 +591,13 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         _ADAPT["bass_body"] = __import__("aims").body(S) if S.inst.get("bass") != "808" or _comp.made_808(S, getattr(S, "own_drums", None)) else None   # version 58: a bass with only its deepest part gets its octave (a picked 808 stays as picked)
         _ADAPT["bass_top"] = _bass_top(S)                                     # version 43: the bass keeps its strings and its growl
         import tuning as TUNE_
-        with TUNE_.as_of((getattr(S, "replay", None) or {}).get("variety") or 1):
+        with TUNE_.as_of(TUNE_.of(getattr(S, "replay", None) or {})):
             _ADAPT["bass_room"] = float(TUNE_.get("mix.bass_room_db", (getattr(S, "design", None) or {}).get("style"), S.genre)) if TUNE_.now() >= 34 else 3.0   # (a pop beat on an 808 stayed at 76% bass, aim 56%)
         import left_out as LEFT_
         if LEFT_.master_aim(S) is not None:                                   # version 64: parts left out - the low end comes down as far as it takes, the kick's too
             _ADAPT["low_both"], _ADAPT["bass_body"] = None, None
         _ADAPT["few_left"] = LEFT_.master_aim(S) is not None
+        _ADAPT["hats_stay"] = __import__("aims").heard(S)[1] < 0 and not (getattr(S, "feel", None) or {}).get("tone")   # version 72: modern g-funk's hats aren't brightened again
         _ADAPT["top_aim"] = __import__("aims").top_aim(S)                     # version 64: as bright as three quarters of its record
         _ADAPT["sub_hit"] = (getattr(S, "oneoff", None) or {}).get("sub")
         _ADAPT["genre"], _ADAPT["bpm"] = S.genre, float(S.bpm)   # the master's hook move depends on the genre (smooth ones glide)
@@ -641,6 +646,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
         if _cr is not None:
             _cr._STATE["composed"] = True
             _cr._STATE["style"] = chk["dna"]["style"]
+            _cr._STATE["modern"] = bool((getattr(S, "own_aim", None) or {}).get("modern"))   # version 72: held against the modern records it was made like
             _cr._STATE["quality_used"] = False
             _cr._STATE["level_lo"] = -15.5 if _ADAPT.get("calm") else _genre_level_lo(g)
             try:   # what the user set on purpose in the Mixer is judged as his choice, not a fault
@@ -654,6 +660,8 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                     _cr._STATE["user_choices"] = dict({"flat_hooks": "on purpose: hooks stay level so a voice fits"}, **_cr._STATE["user_choices"])
                 if g in ("lo-fi", "r&b"):                                     # 23 Dec: judged "flat" for not being exciting - these genres are calm
                     _cr._STATE["user_choices"].setdefault("energy", f"on purpose: {g} is calm")
+                if any(m_ in ("sad", "ease", "love", "air", "bitter") for m_ in getattr(S, "mood_is", None) or ()):   # a soft mood that was asked for is no lack of bite
+                    _cr._STATE["user_choices"].setdefault("energy", "on purpose: the mood that was asked for is a soft one")
                 _cr._STATE["outside"] = [_pretty(x) for x in _comp.outside_instruments(S)]   # the drift note (19 Dec)
                 _cr._STATE["outside_who"] = "the song's" if like else "your"   # a beat like a song: the song chose them
                 import my_sounds as ms_                                       # + his own drums / 808 (20 Dec)
@@ -692,6 +700,7 @@ def _composed_beat_run(genre_name: str, words: str, bpm_val, key_val: str, vb, d
                 _warn(q_)
         final_mp3, whole_ = _beat_done(final_mp3, goes_to, work), False
         final_name = os.path.splitext(os.path.basename(final_mp3))[0]
+        _save_project(final_name, S, var, sp_.get("grade"), quick=quick_, came_from=(project or {}).get("name") or "")   # at once (and complete at the end): closed during the report, the Mixer could never open it
         req = {"genre": g, "prompt_tags": words, "bpm": bpm_t, "key": key_txt, "engine": "studio composer", "seed": best["seed"],
                "reference_note": ref_note or None,                       # 22 Dec: which song a 'like' beat followed
                "producer_checks": [("OK  " if ok_ else "FIX ") + r_ for ok_, r_ in getattr(S, "checks", [])],
@@ -885,7 +894,7 @@ def generate_Instrumental_Track(
             _STAGE["pre_marks"] = [("start", time.time())]
             try:
                 ref_src_ = resolve_audio(reference_audio_path)
-                ref_title_ = os.path.basename(str(reference_audio_path)) if ref_src_ else ""
+                ref_title_ = os.path.basename(ref_src_)                       # (the file that is used, not the words it was found by)
                 if not ref_src_:
                     ref_src_, ref_title_ = _download_yt_audio(_pick_query(reference_audio_path))
                 _STAGE["pre_marks"].append(("song download", time.time()))
@@ -934,8 +943,8 @@ def generate_Instrumental_Track(
                     src_, title_ = ref_src_, ref_title_
                 else:
                     q_ = _pick_query(reference_audio_path)
-                    src_, title_ = (resolve_audio(reference_audio_path), os.path.basename(str(reference_audio_path))) \
-                        if resolve_audio(reference_audio_path) else _download_yt_audio(q_)
+                    src_ = resolve_audio(reference_audio_path)
+                    src_, title_ = (src_, os.path.basename(src_)) if src_ else _download_yt_audio(q_)
                 song_src_ = src_
                 with GPU_LOCK:
                     a_ = _build_clean_ref_and_analyze(src_)
@@ -1095,18 +1104,24 @@ def _quick_on_master(mp3: str, master_wav: str, steps: list, meta_args: list) ->
     _ADAPT["master_cut"] = _safe_level(mp3).get("cut_db") or 0.0
 
 
-def _quick_parts(out: dict, steps: list, room: float) -> None:
-    """The quick changes on a rendered beat's stems and mix, before mastering. All by the same amount when a boost needs room, so the stems still add up."""
+def _fit_parts(out: dict, room: float) -> None:
+    """Room for the loudest stem: one stem can be louder than the mix (two parts can cancel each other). All by the same amount, so the stems still add up to the mix."""
     parts = out.get("parts") or {}
-    for k_ in parts:
-        parts[k_] = _quick_sound(parts[k_], steps)
-        _stop_point()
-    out["mix"] = _quick_sound(out["mix"], steps)
     top = max(float(np.abs(x_).max()) if len(x_) else 0.0 for x_ in [out["mix"], *parts.values()]) * room
     if top > 0.999:
         for k_ in parts:
             parts[k_] = parts[k_] * (0.999 / top)
         out["mix"] = out["mix"] * (0.999 / top)
+
+
+def _quick_parts(out: dict, steps: list, room: float) -> None:
+    """The quick changes on a rendered beat's stems and mix, before mastering."""
+    parts = out.get("parts") or {}
+    for k_ in parts:
+        parts[k_] = _quick_sound(parts[k_], steps)
+        _stop_point()
+    out["mix"] = _quick_sound(out["mix"], steps)
+    _fit_parts(out, room)
 
 
 # all a beat project is made of. A pickle can name any function to run when it is opened: whatever isn't on this list is refused
@@ -1193,6 +1208,11 @@ def mixer_choices() -> dict:
             "drums": {p_: v_ for p_, v_ in own_d.items() if p_ != "808"}, "my808": own_d.get("808", [])}
 
 
+def _shown(S) -> str:
+    import styles as sy_
+    return sy_.shown(S)
+
+
 def _style_defaults(style: str) -> dict:
     """The same for a style: its own sounds, tempo, form and feel, not its genre's."""
     import character as ch49_
@@ -1201,6 +1221,8 @@ def _style_defaults(style: str) -> dict:
     import rnbpop as rp_
     import styles as sy_
     g = sy_.STYLES[style]["parent"]
+    if style in sy_.OLD:
+        return dict(mixer_defaults(g), genre=style, feel=_comp.feel_defaults(g, style))
     P_, D_, d = _comp.GENRES[g], sy_.dna(g, style), mixer_defaults(g, True)
     out = d["inst"]
     for r_ in ("chords", "lead", "double", "arp"):
@@ -1556,7 +1578,7 @@ def _mx_uses_mine(settings: dict) -> list:
 
 def _own_sounds(S) -> dict:
     """part -> the sounds that are this beat's own kind: its style's when it has one, else its genre's (Shuffle and 'Other sound' draw here). Never one the user set to Never."""
-    st_ = (getattr(S, "design", None) or {}).get("style") or (getattr(S, "replay", None) or {}).get("style") or ""
+    st_ = _shown(S) or (getattr(S, "replay", None) or {}).get("style") or ""
     st_ = st_ if _comp.page_of(st_)[0] == "styles" else ""
     try:
         d_ = mixer_defaults(st_ or S.genre)["inst"]
@@ -1599,12 +1621,15 @@ def _new_take(S, rp: dict, parts: list) -> tuple:
         X = _comp.compose(rp["genre"], rp["bpm"], rp["key"], rp["seed"], rp["words"], rp["verse_bars"], rp["duration"],
                           set(rp["available"]) if rp.get("available") else None, rp["felt_bpm"], rp["freedom"], None,
                           prefs=rp["prefs"], recent=rp["recent"], alt=random.randint(1, 10 ** 6), form_hist=rp.get("form_hist"),
-                          follow=rp.get("follow"), hooks_pick=rp.get("hooks_pick"), variety=rp.get("variety", 1), style=rp.get("style") or "")
+                          aim=rp.get("aim"), oneoff=rp.get("oneoff"), beds=rp.get("beds"),   # (without them a few beats were written for another band)
+                          follow=rp.get("follow"), hooks_pick=rp.get("hooks_pick"), variety=rp.get("variety", 1), style=rp.get("era") or rp.get("style") or "")
         if X.sections != S.sections or X.chords != S.chords:
             if _i > 2 and not lined:
                 break
             continue
         lined = True
+        if abs(float(getattr(X, "swing", 0) or 0) - float(getattr(S, "swing", 0) or 0)) > 0.05:   # r&b and pop: straight or swung is drawn again, and the parts that stay are not
+            continue
         fit = min(goal, lock(X.drums if "drums" in parts else S.drums, X.notes["bass"] if "bass" in parts else S.notes["bass"])) if together else 0.0
         takes.append((sum(other(X, p) for p in parts), fit, X))
         if takes[-1][0] == 2 * len(parts) and fit >= goal - 0.05:
@@ -1626,14 +1651,15 @@ def mixer_info(beat: str) -> dict:
         return {"ok": False, "why": "This beat was made before the Mixer existed, so it can't be re-played. Make a new beat and open the Mixer on that one."}
     S = pj["S"]
     U = _comp.mix_gains(S)
-    db = lambda v: None if v <= 0 else round(20 * float(np.log10(v)), 1)
+    db_ = {**((getattr(S, "prefs", None) or {}).get("volume") or {}), **((getattr(S, "mix_edit", None) or {}).get("volume") or {})}
+    level = lambda p: {"db": round(max(-30.0, min(12.0, float(db_.get(p, 0.0)))), 1), "muted": U.get(p, 1.0) <= 0}   # (a muted part keeps its level: it comes back with it)
     parts = []
     for role in _comp.INST_ROLES:
         if role == "bass" or (S.notes.get(role) and S.inst.get(role)):
             parts.append({"part": role, "inst": S.inst.get(role), "name": "808" if S.inst.get(role) == "808" else _pretty(S.inst.get(role)),
-                          "db": db(U.get(role, 1.0)), "new": role != "chords" and bool(getattr(S, "replay", None))})   # (a new take keeps the chords: it would mostly sound the same)
+                          **level(role), "new": role != "chords" and bool(getattr(S, "replay", None))})   # (a new take keeps the chords: it would mostly sound the same)
     for p_ in ("kick", "snare", "hats", "perc", "crash"):
-        parts.append({"part": p_, "inst": None, "db": db(U.get(p_, 1.0)), "new": False})
+        parts.append({"part": p_, "inst": None, **level(p_), "new": False})
     sec = [(n, round(b0 * S.bar_s), round(nb * S.bar_s)) for n, b0, nb in S.sections]
     return {"ok": True, "genre": S.genre, "bpm": round(S.bpm), "key": S.key, "sections": sec, "parts": parts, "secs": round(float(S.duration), 1),
             "kit": (pj.get("var") or {}).get("kit"), "808": "made" if _comp.made_808(S) else (pj.get("var") or {}).get("808"),
@@ -1645,6 +1671,13 @@ def mixer_info(beat: str) -> dict:
             "sound": {p_: {"tone": ((getattr(S, "design", None) or {}).get("tone") or {}).get(p_),
                            "shape": ((getattr(S, "design", None) or {}).get("shape") or {}).get(p_)} for p_ in _comp.SOUND_PARTS},
             "extras": {k_: n_ for k_, n_ in ((k_, sum(1 for _, p_, _ in S.drums if p_ == part_)) for k_, part_ in EDIT_EXTRAS.items()) if n_}}
+
+
+def _gone_sounds(S, avail) -> list:
+    """One of the user's own sounds plays a part and isn't in the studio any more: that part stays silent, so it is said."""
+    have = set(avail)
+    return [f"the {role}'s sound isn't in My Sounds any more, so the {role} is silent - pick another sound for it in the Mixer" for role in _comp.INST_ROLES
+            if S.notes.get(role) and str(S.inst.get(role) or "").startswith("my_") and S.inst[role] not in have]
 
 
 def edit_beat(beat: str, changes: dict) -> str:
@@ -1670,15 +1703,20 @@ def edit_beat(beat: str, changes: dict) -> str:
     was_ = dict(getattr(S, "dice", None) or {})
     if ch.get("reroll") or ch.get("inst"):                                 # another sound or tune: whether it stands out is found out again
         S.turned_down, S.turns = None, 0
+    S.mix_used = None                                                         # (what this version plays with is noted when it is played: a volume put back to 0 counted as set by hand for good)
     if ch.get("volume"):
         vol = dict(ed.get("volume") or {})
         vol.update({k: max(-30.0, min(12.0, float(v))) for k, v in ch["volume"].items() if k in _comp.MIX_PARTS})
         ed["volume"] = vol
         notes.append("volumes " + ", ".join(f"{k} {float(v):+g} dB" for k, v in ch["volume"].items() if k in _comp.MIX_PARTS))
     if ch.get("mute") is not None:
+        off_ = [p_ for p_, v_ in _comp.mix_gains(S).items() if v_ <= 0]
         ed["mute"] = [m for m in ch["mute"] if m in _comp.MIX_PARTS]
         if ed["mute"]:
             notes.append("muted " + ", ".join(ed["mute"]))
+        on_ = [p_ for p_ in off_ if p_ not in ed["mute"]]
+        if on_:
+            notes.append("unmuted " + ", ".join(on_))
     samples = os.path.join(STUDIO_DIR, "samples")
     if isinstance(ch.get("notes"), dict):                                     # a part that gets a new melody anyway needs none
         ch = dict(ch, notes={p_: c_ for p_, c_ in ch["notes"].items() if p_ not in (ch.get("reroll") or [])})
@@ -1705,6 +1743,8 @@ def edit_beat(beat: str, changes: dict) -> str:
             if k_:
                 notes[-1] += f" (moved {abs(k_) // 12} octave{'s' if abs(k_) > 12 else ''} {'down' if k_ < 0 else 'up'} to where it plays)"
             ed["swapped"] = sorted(set(ed.get("swapped") or []) | {role})   # the judge: his pick, not a fault
+    for t_ in _gone_sounds(S, avail):
+        _warn(t_)
     if isinstance(ch.get("sound"), dict):                                     # 22 Dec: a part's tone / touch / note length
         S.design = dict(getattr(S, "design", None) or {"oct": {}, "tone": {}, "space": 1.0, "width": 1.0, "swap_sides": False})
         S.design["tone"] = dict(S.design.get("tone") or {})
@@ -1727,15 +1767,18 @@ def edit_beat(beat: str, changes: dict) -> str:
     lib = _slib()
     for k_ in ("kit", "808"):
         v_ = ch.get(k_)
+        mine_ = k_ == "808" and bool(v_) and "808" not in (ch.get("drums") or {}) and bool((getattr(S, "own_drums", None) or {}).get("808"))
+        if mine_ and (v_ == "made" or lib is not None and v_ in lib.flavours808()):   # (his own 808 sound goes first when a beat is played: it makes room for the one he picks now)
+            ed["drums"] = dict(ed.get("drums") or {}, **{"808": ""})
         if k_ == "808" and v_ == "made":                                      # back to the 808 built for this beat (23 Dec)
-            if ed.pop("sample_808", None):
+            if ed.pop("sample_808", None) or mine_:
                 notes.append("808: this beat's own again")
             continue
         made_ = k_ == "808" and _comp.made_808(S) is not None                  # (picking even the listed one replaces the built one)
-        if v_ and lib is not None and (v_ != var.get(k_) or made_) and v_ in (lib.kits() if k_ == "kit" else lib.flavours808()):
+        if v_ and lib is not None and (v_ != var.get(k_) or made_ or mine_) and v_ in (lib.kits() if k_ == "kit" else lib.flavours808()):
             if k_ == "808":
                 ed["sample_808"] = True
-            notes.append(f"{k_}: {'made for this beat' if made_ else var.get(k_)} -> {v_}")
+            notes.append(f"{k_}: {'your own' if mine_ else 'made for this beat' if made_ else var.get(k_)} -> {v_}")
             var[k_] = v_
             ed["swapped"] = sorted(set(ed.get("swapped") or []) | {k_})
     if isinstance(ch.get("drums"), dict):                                     # 20 Dec: his own drum / 808 sounds, this beat
@@ -1802,14 +1845,14 @@ def edit_beat(beat: str, changes: dict) -> str:
             do_.pop("hooks")
             _warn("this beat has no hook, so 'bigger hooks' was left out")
         if do_:
-            quick_ = quick_ + [{"do": do_, "hooks": [[round(a_, 3), round(b_, 3)] for a_, b_ in hooks_]}]
+            quick_ = quick_ + _quick_steps([{"do": do_, "hooks": [[round(a_, 3), round(b_, 3)] for a_, b_ in hooks_], "reach": True}])
             notes.append(", ".join(_quick_words(do_)))
     if not notes and rr and getattr(S, "replay", None):
         return _finish("ERROR: No new take was found for that part. Pick another sound for it, or try another part.")
     if not notes:
         return _finish("ERROR: nothing to change - move a slider, pick another instrument or press New on a part first.")
     S.mix_edit = ed
-    if set(rr) - {"drums"} or any(ch.get(k_) for k_ in ("inst", "sound", "mute")):   # the parts that stay are played as before (composer._Dice)
+    if set(rr) - {"drums"} or ch.get("mute") is not None or any(ch.get(k_) for k_ in ("inst", "sound", "notes")):   # the parts that stay are played as before (composer._Dice)
         if not was_:
                 was_ = _comp.render(_copy.deepcopy(pj["S"]), samples, lib, dict(pj.get("var") or {}), FFMPEG, _dice=True)
         S.dice_kept = was_
@@ -1949,6 +1992,8 @@ def pro_export(beat: str, what=None, title: str = "", cover: str = "") -> str:
                 if quick and replay & {"stems", "mix"}:                       # "darker", "more bass"...: the stems and the mix get them too
                     _quick_parts(out, quick, _px.HEADROOM)
                     info["quick"] = [w_ for x_ in quick for w_ in _quick_words(x_["do"])]
+                elif "stems" in want:
+                    _fit_parts(out, _px.HEADROOM)
                 if "stems" in want:
                     info["stems"] = _px.write_stems(out.pop("parts"), os.path.join(box, "Stems"), info, S, _pretty)
                     _tmark("stems")

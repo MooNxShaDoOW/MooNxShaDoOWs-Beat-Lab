@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = os.path.join(HERE, "tests")
-SLOW = {"test_mixer", "test_mixer_styles", "test_team_room", "test_gfunk_voice", "test_details", "test_drummer", "test_oneoff"}   # (split test by test)
+SLOW = {"test_mixer", "test_mixer_styles", "test_team_room", "test_gfunk_voice", "test_details", "test_drummer", "test_oneoff", "test_part_by_part"}   # (split test by test)
 
 
 def groups(name):
@@ -56,6 +56,8 @@ def one(job):
         r = subprocess.run([sys.executable, "-W", "ignore", "-m", "unittest", "-v", job], cwd=HERE, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            encoding="utf-8", errors="replace")                              # (normal priority: a low one took up to 14 times as long on a PC that was not even busy)
     left = [m[1] for m in re.findall(r"\.\.\. skipped (['\"])(.*)\1", r.stderr)]
+    if not r.returncode and re.search(r"(?m)^Ran 0 tests", r.stderr):       # nothing ran: that is not passed
+        return job, 1, "Error: no test in this file was run (tests are classes, or the file has load_tests)", left
     return job, r.returncode, (r.stdout + r.stderr)[-4000:], left
 
 

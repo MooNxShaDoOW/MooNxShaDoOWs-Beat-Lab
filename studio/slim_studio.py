@@ -348,7 +348,7 @@ def uv_exe():
 
 
 def import_check(py, code):
-    r = subprocess.run([py, "-c", code], cwd=HERE, capture_output=True, text=True, timeout=600, **NOWIN)
+    r = subprocess.run([py, "-c", code], cwd=HERE, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, **NOWIN)
     return r.returncode == 0, (r.stderr or "").strip().splitlines()[-1:] if r.returncode else []
 
 
@@ -376,9 +376,9 @@ def step_python():
             os.makedirs(LOGS, exist_ok=True)
             frz = os.path.join(LOGS, f"packages_before_slim_{time.strftime('%Y%m%d_%H%M')}.txt")
             with open(frz, "w", encoding="utf-8") as fh:
-                fh.write(subprocess.run([uv, "pip", "freeze", "--python", py], capture_output=True, text=True, **NOWIN).stdout)
+                fh.write(subprocess.run([uv, "pip", "freeze", "--python", py], capture_output=True, text=True, encoding="utf-8", errors="replace", **NOWIN).stdout)
             r = subprocess.run([uv, "pip", "uninstall", "--python", py] + [dists[n].metadata["Name"] for n in extra],
-                               capture_output=True, text=True, **NOWIN)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", **NOWIN)
             ok, err = import_check(py, "import studio_mcp, critic, composer, remix_composer, instruments, sample_library, "
                                        "report_to_word, report_i18n, request_i18n; import demucs.separate, yt_dlp")
             if ok:
@@ -397,9 +397,9 @@ def step_python():
     aes, sep = os.path.join(HERE, ".aes_venv"), os.path.join(HERE, ".sep_venv")
     aes_py, sep_py = os.path.join(aes, "Scripts", "python.exe"), os.path.join(sep, "Scripts", "python.exe")
     if os.path.exists(aes_py) and os.path.exists(sep_py):
-        r = subprocess.run([uv, "pip", "freeze", "--python", aes_py], capture_output=True, text=True, **NOWIN)
+        r = subprocess.run([uv, "pip", "freeze", "--python", aes_py], capture_output=True, text=True, encoding="utf-8", errors="replace", **NOWIN)
         pin = next((l.strip() for l in r.stdout.splitlines() if l.lower().startswith("audiobox")), "audiobox_aesthetics")
-        dry = subprocess.run([uv, "pip", "install", "--python", sep_py, "--dry-run", pin], capture_output=True, text=True, **NOWIN)
+        dry = subprocess.run([uv, "pip", "install", "--python", sep_py, "--dry-run", pin], capture_output=True, text=True, encoding="utf-8", errors="replace", **NOWIN)
         changes = [l for l in (dry.stdout + dry.stderr).splitlines() if re.match(r"^\s*-\s+\S+==", l)]
         if dry.returncode != 0 or changes:
             print(f"b) the second ear can't share the separator's environment without changing it "

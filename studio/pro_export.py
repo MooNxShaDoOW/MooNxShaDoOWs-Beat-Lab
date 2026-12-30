@@ -38,12 +38,12 @@ def info(S, name: str, comp) -> dict:
     key = f"{comp.NAMES[S.tonic]}{'m' if str(S.key).endswith('m') else ''}"
     bpm = round(float(S.bpm), 3)
     b_ = f"{bpm:g}"
-    return {"name": name, "bpm": bpm, "key": key, "genre": (getattr(S, "design", None) or {}).get("style") or S.genre, "tag": f"{b_}BPM {key}",
+    return {"name": name, "bpm": bpm, "key": key, "genre": __import__("styles").shown(S) or S.genre, "tag": f"{b_}BPM {key}",
             "sections": [(n, b0, nb) for n, b0, nb in S.sections], "bar_s": float(S.bar_s), "duration": float(S.duration)}
 
 
 def wav24(path: str, x, sr: int = SR) -> None:
-    """24-bit PCM stereo, never clipped by the file format."""
+    """24-bit PCM stereo, never clipped by the file format. (Stems and their mix get their room together, before this: _fit_parts in 07_beats.)"""
     import soundfile as sf
     x = np.asarray(x, np.float32)
     pk = float(np.abs(x).max()) if len(x) else 0.0
@@ -384,7 +384,7 @@ def write_readme(path: str, inf: dict) -> None:
     if inf.get("master"):
         L.append("  Master - the finished beat as a 24-bit WAV.")
     if inf.get("midi"):
-        L.append("  MIDI - every note, to play with your own sounds. 'Full beat' has all parts; the others are one part each.")
+        L.append("  MIDI - the notes of the beat, to play with your own sounds (how each sound is played and mixed is in the stems). 'Full beat' has all parts; the others are one part each.")
         L.append("         Drums use the General MIDI layout (kick C1, snare D1, hat F#1), scratches have their own track. Vocal chops are only in the stems.")
         L.append(f"         Slides are pitch bends over {BEND} semitones: if they sound too small or too wide, set your instrument's bend range to {BEND}.")
     if inf.get("mp3"):

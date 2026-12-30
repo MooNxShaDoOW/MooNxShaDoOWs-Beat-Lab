@@ -18,7 +18,7 @@ def beat(g, seed, recent=(), **k):
 class Book(unittest.TestCase):
     def test_every_name_is_the_chord_it_says(self):
         import styles as ST
-        self.assertEqual(set(P.STYLE_BOOK), set(ST.STYLES))
+        self.assertEqual(set(P.STYLE_BOOK), set(ST.STYLES) - set(ST.OLD))   # (a genre's earlier sound has its genre's chords)
         for g, book in list(P.BOOK.items()) + list(P.STYLE_BOOK.items()):
             self.assertTrue(g in C.GENRES or g in ST.STYLES)
             for sc, loops in book.items():
@@ -85,7 +85,7 @@ class Together(unittest.TestCase):
             self.assertTrue(all(h[:m] == hooks[0][:m] for h in hooks), g)
             for t, n, *_ in S.notes["bass"]:
                 b = int((t + .03) / S.bar_s)
-                if b < S.n_bars and (t + .03) % S.bar_s < .05:
+                if b < S.n_bars and (t + .03) % S.bar_s < .05 and not (getattr(S, "under", None) or (0, 0))[0] <= b < (getattr(S, "under", None) or (0, 0))[1]:   # (once in a beat the bass goes a third under the root on purpose: theme.py)
                     cp, _ = C.chord_notes(S.chords[b][1], S.tonic, S.chords[b][0], 7)
                     self.assertIn(n % 12, cp, (g, t))
 

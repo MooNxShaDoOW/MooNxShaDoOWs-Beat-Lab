@@ -20,6 +20,7 @@ import ssl
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -328,6 +329,61 @@ def _read(p) -> dict:
         return {}
 
 
+def _sound(d) -> bool:
+    """Does it say everything a journal has to say? (That its paths are ours is looked at when they are used: _target.)"""
+    return isinstance(d, dict) and bool(re.fullmatch(r"update_[\w.]+", str(d.get("back")))) and isinstance(d.get("files"), list) and bool(d["files"]) and all(
+        isinstance(e, dict) and isinstance(e.get("rel"), str) and isinstance(e.get("top"), bool) and isinstance(e.get("new"), str) and isinstance(e.get("old"), str) for e in d["files"])
+
+
+def _newest(S) -> str:
+    d = os.path.join(S, "_backups")
+    return max((n for n in (os.listdir(d) if os.path.isdir(d) else ()) if re.fullmatch(r"update_[\w.]+", n)), key=lambda n: (n[-15:], n), default="")   # (it ends in its time)
+
+
+def _journal(S, tries=20):
+    """What is being swapped; None = nothing. One that can't be opened just now raises OSError. One that makes no sense: its twin beside the backup - ValueError when that is no better."""
+    p = _box(S, "journal.json")
+    for i in range(tries):
+        try:
+            with open(p, encoding="utf-8") as fh:
+                d = json.load(fh)
+            if _sound(d):
+                return d
+            raise ValueError("not a journal")
+        except FileNotFoundError:
+            return None
+        except ValueError:
+            n = _newest(S)
+            d = _read(os.path.join(S, "_backups", n, "journal.json")) if n else {}
+            if _sound(d) and d["back"] == n:
+                return d
+            raise
+        except OSError:                                                       # (a virus scanner may hold it for a moment)
+            if i == tries - 1:
+                raise
+            time.sleep(0.1)
+
+
+def _from_backup(S):
+    """The journal and its twin can't be understood: every old file is in the newest backup, which was finished before the journal was begun. (What is only in the new version can't be
+    known then; no old file uses it.)"""
+    newest = _newest(S)
+    if not newest:
+        raise Refused(STRANGE)
+    root = os.path.join(S, "_backups", newest)
+    for at, _ds, fs in os.walk(root):
+        for f in fs:
+            rel = os.path.relpath(os.path.join(at, f), root).replace("\\", "/")
+            if rel == "journal.json":
+                continue
+            e = {"top": not rel.startswith("studio/"), "rel": rel.removeprefix("studio/")}
+            to = _target(S, e)
+            if sha(to) != sha(os.path.join(at, f)):
+                _keep(os.path.join(at, f), to + ".beatlab-old")
+                _move(to + ".beatlab-old", to)
+    os.remove(_box(S, "journal.json"))
+
+
 def _move(a, b, tries=40):
     for i in range(tries):   # a virus scanner may hold a new file for a moment
         try:
@@ -379,6 +435,8 @@ def swap(S, job, step=lambda i: None):
             if sha(_place(back, e)) != e["old"]:
                 raise OSError("the backup differs")
     j = {"state": "swapping", "from": job["from"], "to": job["to"], "back": os.path.basename(back), "repair": bool(job.get("repair")), "files": files}
+    os.makedirs(back, exist_ok=True)
+    _write(os.path.join(back, "journal.json"), j)                             # its twin, in case this one is damaged
     _write(_box(S, "journal.json"), j)
     try:
         for i, (e, to, src) in enumerate(todo):
@@ -397,11 +455,12 @@ def swap(S, job, step=lambda i: None):
 
 def undo(S):
     """The old files back from the backup, last one first. Raises when a file is stuck: the journal stays, the next start tries again."""
-    j = _read(_box(S, "journal.json"))
+    try:
+        j = _journal(S)
+    except ValueError:
+        return _from_backup(S)
     if not j:
         return
-    if not re.fullmatch(r"update_[\w.]+", str(j.get("back"))):
-        raise Refused(STRANGE)
     _write(_box(S, "journal.json"), dict(j, state="swapping"))
     back = os.path.join(S, "_backups", j["back"])
     for e in reversed(j["files"]):
@@ -419,11 +478,31 @@ def undo(S):
     os.remove(_box(S, "journal.json"))
 
 
+def removing_mark(S) -> str:
+    """The file the uninstaller's helper holds open while it works. Not in the folder it removes."""
+    return os.path.join(tempfile.gettempdir(), "beatlab_removing_" + hashlib.sha256(os.path.normcase(os.path.realpath(S)).encode("utf-8", "replace")).hexdigest()[:16])
+
+
+def being_removed(S) -> bool:
+    """Is that helper at work? Windows refuses a file that cmd is writing to, and lets go of it when its window ends, whatever the reason: nothing can run out or be left behind."""
+    try:
+        with open(removing_mark(S), "r+b"):
+            return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
 class Lock:
-    """One process at a time works on the files; Windows lets go of it when that process ends, whatever the reason."""
+    """One process at a time works on the files (an update, Setup); Windows lets go of it when that process ends, whatever the reason.
+    fh: we have it - only then may anything be changed. busy: another process has it, or the folder is being removed (neither: the folder can't be written to)."""
 
     def __init__(self, S):
-        self.fh = None
+        self.fh, self.busy = None, False
+        if being_removed(S):
+            self.busy = True
+            return
         try:
             os.makedirs(_box(S), exist_ok=True)
             self.fh = open(_box(S, "lock"), "a+b")
@@ -435,6 +514,7 @@ class Lock:
                 import fcntl
                 fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
+            self.busy = self.fh is not None
             self.free()
 
     def free(self):
@@ -455,7 +535,12 @@ def recover(S=HERE) -> str:
     if not lock.fh:
         return ""
     try:
-        j = _read(_box(S, "journal.json"))
+        try:
+            j = _journal(S) or {}
+        except OSError:                                                       # it can't be read now: it stays, and the next start tries again
+            return ""
+        except ValueError:
+            j = {}
         if j.get("files") and all(sha(_target(S, e)) == e["new"] for e in j["files"]):
             result(S, True, j, repair=bool(j.get("repair")))
             clean(S)
@@ -528,10 +613,30 @@ def _end(p):
         pass
 
 
-def finish(S, pid, port, args, wait=(90.0, 300.0)) -> bool:
+def finish(S, pid, port, args, wait=(90.0, 300.0), patience=(30.0, 7200.0)) -> bool:
     """Waits for the app to end, swaps, starts it again. Whatever goes wrong: the old version runs again."""
-    lock, ok, job = Lock(S), False, _read(_box(S, "job.json"))
-    if not lock.fh:
+    lock, ok, job, t0 = Lock(S), False, _read(_box(S, "job.json")), time.time()
+    while not lock.fh and time.time() - t0 < patience[0]:
+        time.sleep(0.25)
+        lock = Lock(S)
+    if not lock.fh:                                                           # Setup was faster: nothing is changed, and the app that is closing comes back
+        if being_removed(S):
+            return False
+        gone = _gone(pid)
+        for tell in (lambda: result(S, False, job, STUCK), lambda: os.remove(_box(S, "job.json"))):
+            try:
+                tell()
+            except OSError as e:
+                _log(S, e)
+        while lock.busy and time.time() - t0 < patience[1]:                   # never while Setup still works on the files
+            time.sleep(1.0)
+            lock = Lock(S)
+        lock.free()
+        if gone and not lock.busy and not being_removed(S):
+            try:
+                _ask(port, "/api/ping")                                       # (Setup's own button, or the user, opened it meanwhile)
+            except (OSError, ValueError):
+                _start(S, args, watched=False)
         return False
     try:
         if not _gone(pid):

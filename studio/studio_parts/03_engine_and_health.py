@@ -50,7 +50,7 @@ def _startup_health() -> None:
     try:
         time.sleep(60)   # let the critic load first
         try:
-            v = subprocess.run([*YTDLP_CMD, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+            v = subprocess.run([*YTDLP_CMD, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30).stdout.strip()
             age = (time.time() - time.mktime(time.strptime(v[:10], "%Y.%m.%d"))) / 86400
         except Exception:
             age = 999
@@ -71,10 +71,10 @@ def _startup_health() -> None:
                     day_ = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3 * 86400))
                     r = subprocess.run([uv_, "pip", "install", "--upgrade-package", "yt-dlp", "--upgrade-package", "yt-dlp-ejs",
                                         "--exclude-newer", day_, "yt-dlp[default]", "--python", py],
-                                       capture_output=True, text=True, timeout=600, env=env_)
+                                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env=env_)
                 else:
-                    subprocess.run([py, "-m", "ensurepip", "--upgrade"], capture_output=True, text=True, timeout=300)
-                    r = subprocess.run([py, "-m", "pip", "install", "-U", "--upgrade-strategy", "only-if-needed", "yt-dlp[default]"], capture_output=True, text=True, timeout=600)
+                    subprocess.run([py, "-m", "ensurepip", "--upgrade"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+                    r = subprocess.run([py, "-m", "pip", "install", "-U", "--upgrade-strategy", "only-if-needed", "yt-dlp[default]"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
                 with open(os.path.join(LOG_DIR, "ytdlp_update.log"), "w", encoding="utf-8") as fh:
                     fh.write(r.stdout[-3000:] + "\n" + r.stderr[-2000:])
                 if r.returncode == 0:

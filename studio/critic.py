@@ -651,11 +651,17 @@ def genre_mix_target(genre, variety=0):
     # 19 Dec: the top end too - 'darker top (1.5% vs 3.5%)' compared every genre with one generic mix; trap records
     # sit at 2.4%, phonk 1.5%, lo-fi 0.4%
     out.update({k: float(v) for k, v in T.items() if k in ("bass", "width", "punch_db", "high")})   # loudness stays the studio's
+    if _STATE.get("modern"):                                                  # version 72: g-funk with today's sound is held against today's records
+        import aims as _aims
+        out.update({k: float(np.median([x["profile"][k] for x in _aims.MODERN.get(g) or []])) for k in ("bass", "width", "punch_db", "high") if _aims.MODERN.get(g)})
+        if _aims.MODERN.get(g):
+            lows_ = [x["profile"]["bass"] for x in _aims.MODERN[g]]
+            out["bass_ok"] = (min(lows_), max(lows_))                         # anywhere those records are is right
     out["genre_refs"] = True                                                                  # safe level, not the refs'
     if int(variety or 0) >= 55:   # the same low end the composer aims at: the instrumentals', not that of songs with a singer
         import aims as _aims
-        out["bass"] = _aims.bare(g, out["bass"])
-        if g in _aims.BARE:
+        out["bass"] = out["bass"] if _STATE.get("modern") else _aims.bare(g, out["bass"])   # (the modern ones have no singer)
+        if g in _aims.BARE and not _STATE.get("modern"):
             out["bass_ok"] = _aims.BARE[g][1]                                 # anywhere the instrumentals are is right
     try:   # 23 Dec: a style that leaves its low end lighter on purpose (styles.low) is measured against that, not its parent's records
         import styles as _sty
@@ -1706,12 +1712,15 @@ def _panel(ev, r, mode, name):
         n.append(("-", "the idea of the remix doesn't land yet", -1.0))
     elif remix:
         n.append(("+", "a remix people who know the original would replay", 1.0))
-    if h1 and not remix:
+    if h1 and not remix and CLUB_.club(r):                                    # (a club record: the drop comes after the DJ's drums and the breakdown, nobody waits for a chorus)
+        n.append(("+", f"the first drop at {mm(h1)}, after a DJ intro and a breakdown - how its records are built", 0.5))
+    elif h1 and not remix:
         n.append(own("verse_len", ("+", f"hook arrives at {mm(h1)} - early enough for streaming", 1.0) if h1 <= 60 else
                  ("-", f"hook arrives late ({mm(h1)}) - listeners skip before the chorus", -1.0) if h1 > 75 else
                  ("+", f"hook at {mm(h1)}", 0.0)))
     if dur:
-        n.append(own("length", ("+", f"{mm(dur)} - a radio-friendly length", 0.5) if 140 <= dur <= 220 else ("-", f"{mm(dur)} long", -0.3)))
+        n.append(own("length", ("+", f"{mm(dur)} - a radio-friendly length", 0.5) if 140 <= dur <= 220 else
+                 ("+", f"{mm(dur)} - a club length", 0.0) if CLUB_.club(r) and dur <= 420 else ("-", f"{mm(dur)} long", -0.3)))
     if close_ref or genre_ok:
         n.append(("+", "fits its lane - fans of that sound will get it", 1.0))
     if ev.get("verdict") == "BAD":

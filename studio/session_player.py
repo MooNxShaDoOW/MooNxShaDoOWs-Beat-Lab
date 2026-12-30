@@ -266,6 +266,7 @@ MOODS = {
     "gritty":     dict(vel=0.04, late=0, colour={"keys": (0, 0, 0.12), "synth_lead": (0, 0, 0.15), "mallets": (0, 0, 0.1)}),
     "epic":       dict(vel=0.04, late=0, att=0.004),
     "cinematic":  dict(vel=0.02, late=0, att=0.006),
+    "romantic":   dict(vel=-0.03, late=3, att=0.006, colour={"keys": (0, 7500, 0.0)}),
 }
 
 

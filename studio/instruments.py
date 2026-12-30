@@ -457,6 +457,22 @@ class Instrument:
         return (min(ms), max(ms)) if ms else (0, 0)
 
     # ---------- playing ----------
+    near = False
+
+    def _layer(self, midi, vel):
+        """The recordings of the strength that fits best. Version 72 (closest()): only one that has something near this key, else the next strength. A harp with two loud strings,
+        one very low and one very high, played every loud note from them, up to four octaves away; two of three flute notes and half of the horn's were stretched like that."""
+        off = lambda z: abs(z["dyn"] - vel)
+        if self.near:
+            far = lambda z: abs(z.get("note", z["midi"]) - midi)
+            most = max(3, min(map(far, self.zones)) + 1)
+            for q in sorted({round(off(z), 6) for z in self.zones}):
+                layer = [z for z in self.zones if abs(off(z) - q) <= 1e-5]
+                if min(map(far, layer)) <= most:
+                    return layer
+        best = min(map(off, self.zones))
+        return [z for z in self.zones if off(z) <= best + 1e-6]
+
     def _load(self, path):
         if path not in self.cache:
             x = _decode(path, self.ffmpeg)
@@ -474,8 +490,7 @@ class Instrument:
         if not self.zones:
             return None
         vel = float(min(1.0, max(0.05, vel)))
-        best = min(abs(z["dyn"] - vel) for z in self.zones)
-        layer = [z for z in self.zones if abs(z["dyn"] - vel) <= best + 1e-6]
+        layer = self._layer(midi, vel)
         near = lambda z: abs(z.get("note", z["midi"]) - midi)                 # (by the written note: every take of a key keeps its turn, whatever its tuning)
         dmin = min(near(z) for z in layer)
         cands = [z for z in layer if near(z) <= dmin + 1e-6]
@@ -556,8 +571,7 @@ class Instrument:
         if not self.zones:
             return None, 0.0, None
         vel = float(min(1.0, max(0.05, vel)))
-        best = min(abs(z["dyn"] - vel) for z in self.zones)
-        layer = [z for z in self.zones if abs(z["dyn"] - vel) <= best + 1e-6]
+        layer = self._layer(midi, vel)
         far = lambda z: abs(z.get("note", z["midi"]) - midi)
         dmin = min(map(far, layer))
         cands = [z for z in layer if far(z) <= dmin + 1e-6]
@@ -582,6 +596,24 @@ class Instrument:
 
 
 TWO_HANDS = ("marimba", "xylo41", "xylo43", "balafon", "glock", "glock43", "strings_stac", "strings_pizz")   # recorded once per note: a repeated note takes the neighbour's bar or string every other time
+
+
+CLOSE = 72                                       # the version from which a note is played from a recording near its key
+NOT_ITSELF = {"kalimba41": r"_B4_k15_"}          # a file that isn't the note it is named after: it sounds an octave lower, between other tongues
+
+
+def closest(inst, S):
+    """The instrument as this beat plays it: from version 72 on every note comes from a recording near its key."""
+    if not isinstance(inst, Instrument) or int((getattr(S, "replay", None) or {}).get("variety") or 1) < CLOSE:
+        return inst
+    if getattr(inst, "_closest", None) is None:
+        import copy
+        c = copy.copy(inst)
+        c.near = True
+        if inst.name in NOT_ITSELF:
+            c.zones = [z for z in inst.zones if not re.search(NOT_ITSELF[inst.name], os.path.basename(z["file"]))] or inst.zones
+        inst._closest = c
+    return inst._closest
 
 
 import threading as _th

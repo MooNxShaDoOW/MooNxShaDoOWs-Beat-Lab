@@ -230,6 +230,15 @@ def measure(S):
     # who plays where
     early = .03 if ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 41 else 0.0   # (a hand comes in a hair early: its note belongs to the bar it opens)
     on = lambda a, b: {p for p in MEL if any(a - early <= x[0] < b - early for x in S.notes.get(p) or [])}
+    if ((getattr(S, "replay", None) or {}).get("variety") or 1) >= 71:        # a phrase may end on the first note of the next section (joins.py): that is an ending, not one more part
+        def on(a, b):
+            out = set()
+            for p in MEL:
+                ns = [x for x in S.notes.get(p) or [] if a - early <= x[0] < b - early]
+                last = ns and all(x[0] < a + bar / 4 and x[0] + x[2] <= a + 1.1 * bar for x in ns) and any(a - bar <= x[0] < a - early for x in S.notes[p])
+                if ns and not last:
+                    out.add(p)
+            return out
     step = (8 if pf > 1 else 4) * bar                                         # counted 8 bars at a time: parts take turns
     cut = lambda sp: [(a + i * step, min(b, a + (i + 1) * step)) for a, b in sp for i in range(max(1, round((b - a) / step)))]
     M["hook"], M["verse"] = statistics.mean(len(on(*s)) for s in cut(hooks)), statistics.mean(len(on(*s)) for s in cut(verses))
@@ -493,6 +502,10 @@ def meeting(make, recent=(), drafts=DRAFTS, keep=1, new_seed=None, memory=True):
         IM.weigh(pool, pool[0][0].genre)
         import rating_push as RT
         RT.push(pool)
+    if any(getattr(t[0], "mood_is", None) for t in pool):                     # the mood that was asked for has a voice too: a draft that doesn't carry it falls behind
+        import mood as MOOD
+        for S, _, v in pool:
+            v["total"] -= 2.0 * (1 - MOOD.heard(S)[0])
     pool.sort(key=lambda t: -t[2]["total"])
     picked = []
     while pool and len(picked) < max(1, keep):
@@ -525,6 +538,10 @@ def say(S, v, n, totals, more=0):
         lines.append((True, f"{who} {v[who]:.1f}/10 ({S.genre}: {knows}) - best: {', '.join(WORDS[x] for x in t[:3])}"
                             + (f"; could be better: {', '.join(WORDS[x] for x in weak[:3])}" if weak else "")))
     lines.append((True, f"the team wrote {n} drafts and played the one they agreed on ({v.get('paper', v['total']):.1f}/10 on paper; the drafts ran from {totals[0]:.1f} to {totals[-1]:.1f})"))
+    if getattr(S, "mood_is", None):
+        import mood as MOOD
+        there, words = MOOD.heard(S)
+        lines.append((there >= .6, words))
     if "faults" in v:
         import session_player as SP
         own_ = held_to(S) or GF

@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EXE = os.path.join(HERE, "app", "ShaDoOWs Studio.exe")
 PORTS = [int(os.environ["BEATLAB_PORT"])] if os.environ.get("BEATLAB_PORT", "").isdigit() else range(8765, 8790)   # the app takes the next free one
 _PORT = {"n": 0}
+_ME = os.urandom(8).hex()                                                     # this agent's own number: Beat Lab keeps it with each request
 _MINE = []           # the requests this agent sent, as the window shows them (stop_job stops only these on its own)
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))       # never through a proxy: it's this PC
 PARTS = ("lead", "chords", "counter", "pad", "double", "arp", "bass")
@@ -108,7 +109,7 @@ def _send(text) -> dict:
     n_ = int((st.get("last") or {}).get("n") or 0)
     if _SEEN["n"] < 0 or n_ < _SEEN["n"]:                                     # the first request - or Beat Lab was opened again meanwhile: it counts from one
         _SEEN["n"] = n_
-    r = _call("/api/run", {"text": text, "queue": True})
+    r = _call("/api/run", {"text": text, "queue": True, "by": _ME})
     if not r.get("ok"):
         raise BeatLabError(f"Beat Lab didn't take it: {r.get('why') or 'no reason given'}")
     _MINE.append(text)
@@ -178,12 +179,12 @@ def _choices() -> dict:
     return c
 
 
-ALIASES = {"rnb": "r&b", "randb": "r&b", "rb": "r&b", "rnbsoul": "r&b", "hiphoprap": "hip hop", "rap": "hip hop", "gangstafunk": "g-funk", "westcoast": "modern west coast",
+ALIASES = {"rnb": "r&b", "randb": "r&b", "rb": "r&b", "rnbsoul": "r&b", "hiphoprap": "hip hop", "rap": "hip hop", "gangstafunk": "g-funk", "moderngfunk": "g-funk", "newgfunk": "g-funk", "oldgfunk": "90s g-funk", "oldschoolgfunk": "90s g-funk", "classicgfunk": "90s g-funk", "gfunk90s": "90s g-funk", "westcoast": "modern west coast",
            "memphis": "memphis rap", "newjack": "new jack swing", "rhodes": "electric piano", "sax": "saxophone",
            "lofihiphop": "lo-fi", "lofibeats": "lo-fi", "jazzyhiphop": "jazz rap", "soul": "neo soul", "westcoasthiphop": "modern west coast", "synthesizer": "synth lead", "synth": "synth lead",
            "synths": "synth lead", "keyboard": "piano", "electricguitar": "guitar", "violin": "strings", "violins": "strings", "cello": "strings", "orchestra": "strings",
            "motivational": "uplifting", "inspiring": "uplifting", "inspirational": "uplifting", "calm": "chill", "relaxing": "chill", "relaxed": "chill", "peaceful": "chill", "laidback": "chill",
-           "angry": "aggressive", "spooky": "dark", "scary": "dark", "eerie": "dark", "joyful": "happy", "melancholic": "sad", "orchestral": "cinematic", "atmospheric": "ambient", "intense": "hard",
+           "angry": "aggressive", "spooky": "dark", "scary": "dark", "eerie": "dark", "joyful": "happy", "melancholic": "sad", "love": "romantic", "sensual": "romantic", "loving": "romantic", "orchestral": "cinematic", "atmospheric": "ambient", "intense": "hard",
            "hats": "hi-hats", "hat": "hi-hats", "hihat": "hi-hats", "drum": "drums", "lead": "melody", "cymbal": "cymbals", "crash": "cymbals", "pads": "pad", "tag": "producer tag", "voicetag": "producer tag"}
 
 # What AI apps write instead of a setting's own name. The mcp package drops every name it doesn't know without a word: "tempo": 180 was lost and the beat came out at 84.
@@ -328,7 +329,7 @@ def _look(fn):
 # ------------------------------------------------------------------------------------------------ look
 @_look
 def how_to_use(topic: str = "") -> dict:
-    """How to work with Beat Lab: recipes, what the scores mean, common mistakes. topic: '' = everything, or start, recipes, improve, scores, genres, mistakes."""
+    """How to work with Beat Lab: recipes, what the scores mean, common mistakes. topic: '' = everything, or start, recipes, improve, scores, genres, moods, mistakes."""
     try:
         with open(GUIDE, encoding="utf-8") as f:
             t = f.read()
@@ -366,6 +367,7 @@ def list_choices(genre: str = "") -> dict:
     c = _choices()
     of = {s["name"]: g for g, ss in (c.get("styles") or {}).items() for s in ss}
     out = {"genres": list(c.get("genres") or []) + [x for x in ("house",) if x in of], "moods": c.get("moods"), "styles": {g: {s["name"]: s["say"] for s in ss} for g, ss in (c.get("styles") or {}).items()}}
+    out["moods_that_cancel_each_other"] = c.get("moods_apart") or {}
     if genre:
         g = _pick(genre, list(c.get("genres") or []) + list(of), "a genre or style")[0]
         g = of.get(g, g)
@@ -465,7 +467,7 @@ def beat_parts(file: str = "") -> dict:
     mine = {p: [x["name"] for x in v] for p, v in _own_drums(ch).items()}
     return {"file": n, "genre": d.get("genre"), "bpm": d.get("bpm"), "key": d.get("key"), "drum_kit": d.get("kit"), "808": d.get("808"),
             "sections": [{"name": a, "starts_at_s": b, "seconds": c} for a, b, c in d.get("sections") or []],
-            "parts": [{"part": p["part"], "instrument": p.get("inst"), "level_db": p.get("db")} for p in d.get("parts") or []],
+            "parts": [{"part": p["part"], "instrument": p.get("inst"), "level_db": p.get("db"), **({"muted": True} if p.get("muted") else {})} for p in d.get("parts") or []],
             "suits_each_part": d.get("own"), "all_instruments": ids("melodic"), "basses": ids("bass"), "drum_kits": ids("kit"), "808_sounds": ids("808"),
             "new_parts_possible": bool(d.get("reroll")), **({"users_own_drums": mine, "own_drums_in_this_beat": d.get("own_drums") or {}} if mine else {})}
 
@@ -510,7 +512,8 @@ def make_beat(genre: str, moods: list[str] | None = None, instruments: list[str]
               hook_early: bool = False, best_quality: bool = False, style: str = "", length_seconds: int = 0, hooks: int = -1, verse_bars: int = 0,
               leave_out: list[str] | None = None) -> dict:
     """Makes 1-3 new beats, then call wait_for_beats. Only genre is needed: a genre (trap, r&b ...) or a style (detroit, uk drill, deep house ... see
-    list_choices). Leave out what the user didn't ask for: Beat Lab then chooses, with the most variety. instruments: up to 3, the user's own by name too.
+    list_choices). Leave out what the user didn't ask for: Beat Lab then chooses, with the most variety. moods: up to 2, the first one leads; opposites like
+    chill + aggressive can't go together (happy + sad can: bittersweet). A mood never changes the genre itself. instruments: up to 3, the user's own by name too.
     bpm 60-180; key 'F minor' / 'C#m'; length_seconds 120-600 (over 300 a beat has no hooks); hooks 0-4 (0 = none); verse_bars 8, 12, 16 or 24;
     leave_out: drums, hi-hats, 808, bass, melody, pad, arp, chords, intro, outro, bridge, producer tag, piano ...; best_quality: 3 tries, the best kept (3x longer)."""
     c = _choices()
@@ -529,7 +532,17 @@ def make_beat(genre: str, moods: list[str] | None = None, instruments: list[str]
                 raise
             md += hit
             notes.append(f"the mood '{_oneline(m, 40)}' " + (f"became '{' '.join(hit)}'" if hit else f"was left out: Beat Lab knows {', '.join(known)}"))
-    md = list(dict.fromkeys(md))
+    md, all_ = [], list(dict.fromkeys(md))
+    for m in all_:                                                            # two at most, and none that cancels the first: said here, so the user can be told
+        no_ = next((x for x in md if m in (c.get("moods_apart") or {}).get(x, ())), None)
+        if no_:
+            notes.append(f"'{m}' was left out: a beat can't be {no_} and {m} at once, they cancel each other. For both, make two beats")
+        elif len(md) >= 2:
+            notes.append(f"'{m}' was left out: a beat carries two moods at most, more would only blur")
+        else:
+            md.append(m)
+    if {"happy", "uplifting"} & set(md) and {"sad", "emotional"} & set(md):
+        notes.append("happy and sad together make a bittersweet beat: " + ("a light step under minor chords" if md[0] in ("happy", "uplifting") else "a slow step under warm chords"))
     ins = _pick(instruments, [i for f in c.get("instruments") or [] for i in f["items"]], "an instrument")
     no = _pick([x for x in leave_out or [] if _key(x) not in ("vocal", "vocals", "voice", "voices", "singing", "lyrics", "rap")], LEAVE_OUT, "something that can be left out")   # (a beat never has a singer)
     gone = {p for x in no for p in {"drums": DRUMS, "hi-hats": ("hats",), "kick": ("kick",), "snare": ("snare",), "percussion": ("perc",), "cymbals": ("crash",), "bass": ("bass",),
@@ -559,6 +572,9 @@ def make_beat(genre: str, moods: list[str] | None = None, instruments: list[str]
         if g[0] not in (have[st], st):
             raise BeatLabError(f"'{st}' is a {have[st]} style - use genre '{have[st]}' with it.")
         g = [st]
+    for m in md:
+        if m in (c.get("moods_guest") or {}).get(g[0], ()):
+            notes.append(f"'{m}' isn't at home in {g[0]}, so the closest mood that fits the genre is used")
     what = " ".join(md + g)
     text = (f"make {n} {what} beats" if n > 1 else f"make {'an' if what[0].lower() in 'aeiou' else 'a'} {what} beat") \
         + (f" with {_and(ins)}" if ins else "") + (f", {int(bpm)} bpm" if bpm else "") + (f", in {k}" if k else "") \
@@ -804,26 +820,29 @@ def wait_for_beats(seconds: int = 45, finished_jobs_before: int = -1, all_done: 
 def cancel_waiting(request: str = "") -> dict:
     """Takes YOUR requests out of the queue before they start ('' = all of yours, or the words of one, as beat_lab_status shows it). The user's own requests stay.
     For the job that is already running use stop_job."""
-    q = list(_call("/api/status").get("queue") or [])
-    mine = [x for x in q if x in {t if not t.startswith(("mixer edit {", "pro export {")) else _shown(t) for t in _MINE}]
+    s = _call("/api/status?by=" + _ME)
+    q, new = list(s.get("queue") or []), "queue_mine" in s                      # (a Beat Lab before 1.7.2 doesn't say who asked: then by the words)
+    mine = [x for x, own in zip(q, s["queue_mine"]) if own] if new else [x for x in q if x in {t if not t.startswith(("mixer edit {", "pro export {")) else _shown(t) for t in _MINE}]
     want = [x for x in mine if not request or _oneline(request, 600).lower() == x.lower()]
     if request and not want:
         raise BeatLabError("That isn't one of your waiting requests." + (f" Yours: {'; '.join(mine)}." if mine else " You have none waiting."))
     for x in want:
-        _call("/api/queue", {"remove_text": x})
+        _call("/api/queue", {"remove_text": x, **({"by": _ME} if new else {})})
     return {"cancelled": want, "queue": _call("/api/status").get("queue") or []}
 
 
 @_tool
 def stop_job(users_own_job_too: bool = False) -> dict:
     """Stops the running job; an unfinished beat isn't kept. It only stops what you started - set users_own_job_too=true ONLY if the user said to stop theirs."""
-    s = _call("/api/status")
+    s = _call("/api/status?by=" + _ME)
     if not s.get("running"):
         return {"stopped": False, "why": "nothing is running"}
-    mine = s.get("text") in _MINE or any(t.startswith(("mixer edit {", "pro export {")) and _shown(t) == s.get("text") for t in _MINE)
+    mine = s["mine"] if "mine" in s else s.get("text") in _MINE or any(t.startswith(("mixer edit {", "pro export {")) and _shown(t) == s.get("text") for t in _MINE)
     if not mine and not users_own_job_too:
         raise BeatLabError(f"The running job ('{_oneline(s.get('text'))}') was started by the user, not by you. Ask before stopping it.")
-    _call("/api/stop", {})
+    r = _call("/api/stop", {"by": _ME, **({"n": s["n"]} if s.get("n") else {}), **({"anyones": True} if users_own_job_too else {})})
+    if r.get("ok") is False:
+        return {"stopped": False, "why": r.get("why") or "it had already finished"}
     return {"stopped": True, "job": s.get("text"), "note": "it quits at its next step; what is waiting in the queue starts after it"}
 
 

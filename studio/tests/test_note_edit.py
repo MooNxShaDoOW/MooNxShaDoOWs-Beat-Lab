@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -78,6 +79,17 @@ class Notes(unittest.TestCase):
             self.assertEqual([S.notes[part][i] for i in NE._in(S, part, k)], [S0.notes[part][i] for i in NE._in(S0, part, k)])
         self.assertEqual({p: n for p, n in S.notes.items() if p != part}, {p: n for p, n in S0.notes.items() if p != part})
         self.assertEqual(S.drums, S0.drums)
+
+    def test_a_shorter_hook_holds_nothing_over_its_end(self):
+        """30 Dec, an outside review: a long note went over from an eight bar hook to a four bar one and rang on into the verse."""
+        S = types.SimpleNamespace(bar_s=2.0, bpm=120, genre="trap", sections=[("hook1", 0, 8), ("verse", 8, 4), ("hook2", 12, 4)],
+                                  notes={"lead": [(6.0, 60, .5, 90), (30.0, 60, .5, 90), (31.0, 64, 3.0, 90)]})
+        k, k2 = 0, 2
+        o = NE._over(S, "lead", k, {"set": {0: (6.0, 60, 9.0)}, "del": set(), "add": [(7.0, 62, 6.0), (1.0, 62, .5), (9.0, 62, 1.0)]}, k2)
+        self.assertEqual(o["set"], {1: (6.0, 60, 2.0)})
+        self.assertEqual(o["add"], [(7.0, 62, 1.0), (1.0, 62, .5)])
+        same = NE._over(S, "lead", k2, {"set": {1: (6.0, 60, 9.0)}, "del": set(), "add": [(7.0, 62, 6.0)]}, k)
+        self.assertEqual((same["set"], same["add"]), ({0: (6.0, 60, 9.0)}, [(7.0, 62, 6.0)]))      # a longer one has the room
 
     def test_one_verse_stays_one_verse(self):
         S0 = song()

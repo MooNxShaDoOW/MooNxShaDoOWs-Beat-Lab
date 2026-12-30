@@ -244,7 +244,9 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
             ex_v = float(np.median(vs_ex)) if vs_ex else None   # all matching examples count, not just the newest
             if ex_v is None:
                 ex_v = _example_vocal(mode)
-            if vp and ex_v is not None:   # MooNxShaDoOW's example sets the target (kept inside what releases do)
+            if vp and vp["over_db"] < NO_VOICE_DB:                            # an instrumental: there is nobody to turn up, and nothing "buried"
+                _warn("no singing was found in this song, so the remix has none either")
+            elif vp and ex_v is not None:   # MooNxShaDoOW's example sets the target (kept inside what releases do)
                 tgt = max(2.0, min(12.0, float(ex_v)))
                 if abs(vp["over_db"] - tgt) > 2.5:
                     vox_gain = round(max(-6.0, min(4.0, tgt - vp["over_db"])), 1)
@@ -297,6 +299,13 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
                 _SPEC_CTX["backing_segs"] = (os.path.basename(final_mp3), _cr.segment_embs(backing_wav, FFMPEG))
             except Exception:
                 pass
+        if KEEP_STEMS:                                                        # as Settings says: small MP3s, not four huge WAVs
+            _export_beat_stems({"vocals": orig["vocals"], "drums": drums_src, "bass": new["bass"], "harmony_all": new["harmony_all"]}, final_mp3, stems_folder, voice=True)
+            for k_ in ("vocals", "drums", "bass", "melody"):
+                try:
+                    os.remove(os.path.join(stems_folder, k_ + ".wav"))
+                except OSError:
+                    pass
         _drop_temp_stems(stems_folder)
         _LAST_FILE["path"] = final_mp3
         if _cr is not None:   # lets the critic judge "still the same song?" and the genre of the new beat
@@ -310,6 +319,13 @@ def _vocal_remix_core(song_query_or_file, style_tags, output_name: str, seed, mo
 
 _URL_RE = re.compile(r"https?://\S+")
 _REMIX_STAGE = {}
+NO_VOICE_DB = -30.0   # what a separator leaves in the vocal track of a song without a singer; a quiet singer is 10 to 15 dB under the music
+
+
+def _renamed(txt: str, was: str, now: str) -> str:
+    """A take's answer after it got its new name (its stems folder too)."""
+    return txt if was == now else txt.replace(was, now).replace(_stems_for(was), _stems_for(now))
+
 
 
 def _log_line_remix(text: str) -> None:
@@ -694,7 +710,7 @@ def _remix_takes(song, tags, output_name, seed, mode, takes, cover_strength):
             _cr._STATE["dj_fx"] = []
             _cr._STATE["quality_used"] = False
             _cr._STATE["composed"] = bool(_REMIX_STAGE.get("composed"))
-            _cr._STATE["style"] = ""
+            _cr._STATE["style"], _cr._STATE["modern"] = "", False
         ev_ = _evaluate(path, dict(_LAST_CHECK), crit_mode, hint)
         _write_report(path, crit_mode, {"song": str(song), "style": hint, "takes": n, **kw}, dict(_LAST_CHECK), ev_, True)
         ev_["_chk"], ev_["_stage"] = dict(_LAST_CHECK), dict(_REMIX_STAGE)   # this take's own numbers + team notes
@@ -710,15 +726,12 @@ def _remix_takes(song, tags, output_name, seed, mode, takes, cover_strength):
                             f"the original chords (critic {b_s[0]:.2f}, team {b_s[1]:.1f}) -> kept the "
                             + ("chord-following rebuild" if pick_b else "vocal-locked take"))
                 if pick_b:
-                    os.remove(path)
-                    os.replace(path_b, path)
-                    txt_b = txt_b.replace(path_b, path)
-                    if _cr is not None:
-                        _cr.rename_source(path_b, path)
+                    path = _take_over(path_b, path)
+                    txt_b = _renamed(txt_b, path_b, path)
                     txt, ev_ = txt_b, ev_b
                     ev_["name"] = os.path.basename(path)
                 elif path_b and os.path.exists(path_b) and path_b != path:
-                    os.remove(path_b)
+                    _drop_take(path_b)
                 why_ = first_why
                 ev_["_stage"]["review"] = ([f"Producer (complained): {why_}"] if why_ else []) + \
                     [r_ for r_ in (ev_["_stage"].get("review") or []) if not r_.startswith("Producer (complained): the new instruments ignore")] + [verdict_]
@@ -754,18 +767,14 @@ def _remix_takes(song, tags, output_name, seed, mode, takes, cover_strength):
             txt2, ev2, path2 = one(kw2, -1)
             first_issue = (ev["problems"][0][1].split(" - ")[0] if ev["problems"] else "bad") + knob_
             if ev2 is not None and ev2["score"] > ev["score"]:
-                os.remove(path)
-                if path2 != path:                    # give the better remake the intended file name
-                    os.replace(path2, path)
-                    txt2 = txt2.replace(path2, path)
-                    if _cr is not None:
-                        _cr.rename_source(path2, path)
+                path = _take_over(path2, path)       # give the better remake the intended file name
+                txt2 = _renamed(txt2, path2, path)
                 txt, ev = txt2, ev2
                 ev["name"] = os.path.basename(path)
                 note = f"\nauto-remade: the first try was BAD ({first_issue}); this remake scored better"
             else:
                 if path2 and os.path.exists(path2) and path2 != path:
-                    os.remove(path2)
+                    _drop_take(path2)
                 note = f"\nauto-remade once ({first_issue}); the remake was not better, kept the first"
         _REMIX_STAGE.clear(); _REMIX_STAGE.update(ev.get("_stage") or {})
         card = _remix_card(path, ev, ev.get("_chk") or {}, note.strip())
@@ -838,7 +847,9 @@ def _find_beats(raw: str) -> list:
     """Comma-separated names / 'latest' / wildcards like 'Ether_Synthwave_Remix*' -> existing files in Desktop/beats."""
     import glob
     out = []
-    for nm in [x.strip() for x in str(raw or "").split(",") if x.strip()]:
+    raw = str(raw or "")
+    one_ = raw.lower().endswith(".mp3") and os.path.isfile(os.path.join(BEATS_DIR, os.path.basename(raw)))   # ('Love, Lost.mp3' is one beat)
+    for nm in [x.strip() for x in ([raw] if one_ else raw.split("|" if "|" in raw else ",")) if x.strip()]:
         if nm.lower() in ("latest", "last", "newest"):
             mp3s = [os.path.join(BEATS_DIR, f) for f in os.listdir(BEATS_DIR) if f.lower().endswith(".mp3")]
             fp = [max(mp3s, key=os.path.getmtime)] if mp3s else []
@@ -998,13 +1009,14 @@ def _quick_steps(steps) -> list:
         except (TypeError, ValueError, KeyError, AttributeError):
             continue
         if do:
-            out.append({"do": do, "hooks": hooks})
+            out.append({"do": do, "hooks": hooks, **({"reach": True} if x.get("reach") and "louder" in do else {})})
     return out
 
 
 def _quick_apply(src: str, out_wav: str, steps: list, cut: float = 0.0) -> float:
     """Puts quick changes on a finished master, one after the other, as they were made. Two passes like the main master: render, MEASURE the
-    loudness, then one fixed gain + limiter (a one-pass loudness filter rides the level and flattens the hooks). cut: what the finished file was turned down by after src. -> loudness aimed at"""
+    loudness, then one fixed gain + limiter (a one-pass loudness filter rides the level and flattens the hooks). cut: what the finished file was turned down by after src.
+    A step with "reach" gets as loud as it is meant to (the limiter took up to half of "louder" back); older ones play as they were made. -> loudness aimed at"""
     # 23 Dec: the level stays the beat's own. It was a fixed -11 LUFS from the older masters, so "darker" made a -14 beat 3 dB louder
     base = _tc.measure_master(src, FFMPEG).get("lufs")
     target = -14.0 if base is None or not -30 < base < -5 else float(base) + cut
@@ -1019,6 +1031,13 @@ def _quick_apply(src: str, out_wav: str, steps: list, cut: float = 0.0) -> float
             step_wav = f"{out_wav}.{i}.wav"
             subprocess.run([FFMPEG, "-y", "-v", "error", "-i", mid, "-af", f"volume={gain:.2f}dB,alimiter=limit=0.79:level=false:attack=3:release=60",
                             "-c:a", "pcm_f32le", step_wav], check=True, capture_output=True)
+            for _round in range(3 if x.get("reach") and "louder" in x["do"] and lu is not None else 0):   # (a little lower than the peak limit: what the MP3 adds to a peak would turn it all down again)
+                got = _tc.measure_master(step_wav, FFMPEG).get("lufs")
+                if got is None or (_round and target - got < 0.15) or gain > target - lu + 3:
+                    break
+                gain += max(0.0, target - got) * 1.3
+                subprocess.run([FFMPEG, "-y", "-v", "error", "-i", mid, "-af", f"volume={gain:.2f}dB,alimiter=limit=0.75:level=false:attack=3:release=60",
+                                "-c:a", "pcm_f32le", step_wav], check=True, capture_output=True)
             if now != src:
                 os.remove(now)
             now = step_wav
@@ -1090,19 +1109,20 @@ def revise_track(file: str = "latest", request: str = "", track: str = "", chang
     if not do:
         return _finish("ERROR: no change I know in that request. I can do: darker, brighter, more bass, less bass, "
                        "emptier verses (space for vocals), bigger hooks, punchier drums, louder, quieter, wider - each a little or a lot. DO NOT RETRY - ask the user.")
-    step = {"do": do, "hooks": [[round(a, 3), round(b, 3)] for a, b in hooks]}
+    step = _quick_steps([{"do": do, "hooks": [[round(a, 3), round(b, 3)] for a, b in hooks], "reach": True}])[0]
     out = _unique_path(os.path.join(BEATS_DIR, f"{name}_rev.mp3"))
     work_ = tempfile.mkdtemp(prefix="remix_rev_")
     try:
         wav_, made_ = os.path.join(work_, "changed.wav"), os.path.join(work_, os.path.basename(out))
         level = _quick_apply(src, wav_, [step])
-        if "louder" in do or "quieter" in do:
-            done.append(f"level {level:.1f} LUFS")
         # the tags (name, album, BPM, key) are the original's
         subprocess.run([FFMPEG, "-y", "-v", "error", "-i", wav_, "-i", src, "-map", "0:a", "-map_metadata", "1", "-id3v2_version", "3",
                         "-metadata", "encoded_by=MooNxShaDoOW's Beat Lab", *MP3_ARGS, made_],
                        check=True, capture_output=True)
-        _safe_level(made_)
+        _safe_level(made_, sure=True)
+        if "louder" in do or "quieter" in do:                                 # (what the file has, not what was aimed at)
+            level = _loud_stats(made_)[0] or level
+            done.append(f"level {level:.1f} LUFS")
         out = _deliver(made_, out)
     finally:
         shutil.rmtree(work_, ignore_errors=True)
@@ -1180,7 +1200,7 @@ def _stretch_stems(orig: dict, ratio: float, work_dir: str) -> dict:
     New files in work_dir - the cached stems stay as they are."""
     if "ok" not in _RUBBERBAND:
         try:
-            r_ = subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20)
+            r_ = subprocess.run([FFMPEG, "-hide_banner", "-filters"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
             _RUBBERBAND["ok"] = " rubberband " in (r_.stdout or "")
         except Exception:
             _RUBBERBAND["ok"] = False

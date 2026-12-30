@@ -63,6 +63,20 @@ class Fake(unittest.TestCase):
         return {a["app"]: a["state"] for a in CA.apps()}
 
 
+class AnotherCopy(Fake):
+    def test_the_entry_of_another_folder_stays(self):
+        """Two Beat Labs on one PC: removing one doesn't disconnect the other. One whose folder is gone may be removed."""
+        other = os.path.join(self.home, "Other", "agent_connector.py")
+        self.put(other, "# there")
+        self.put(self.lm, json.dumps({"mcpServers": {CA.NAME: {"command": "python", "args": [other]}}}))
+        was = self.text(self.lm)
+        self.assertIn("left alone", CA.change(self.lm, remove=True))
+        self.assertEqual(self.text(self.lm), was)
+        os.remove(other)
+        self.assertEqual(CA.change(self.lm, remove=True), "removed")
+        self.assertNotIn(CA.NAME, self.text(self.lm))
+
+
 class OneEntry(Fake):
     def test_no_app_no_change(self):
         self.assertEqual(self.states(), {"Claude": "", "LM Studio": ""})

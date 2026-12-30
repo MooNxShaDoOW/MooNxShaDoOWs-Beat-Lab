@@ -54,6 +54,8 @@ def design(genre, seed, last=(), his=None, variety=None) -> dict:
     for i, k in enumerate(list(last or ())[:5]):
         if k in w:
             w[k] *= (0.05, 0.25, 0.45, 0.65, 0.8)[i]
+    if genre == "afro house" and __import__("tuning").now() >= 71:            # every guide names the shaker here; what differs from beat to beat is which one (oneoff.py) and its accents (house.shaker)
+        w = {"shaker": 1.0}
     if his in HIS:                                                            # he chose what keeps the time: that, in this beat's own colour
         w = {k: w.get(k, 1.0) for k in HIS[his]}
     if variety == "same":                                                     # Drum variety: Same = the kit exactly as it is

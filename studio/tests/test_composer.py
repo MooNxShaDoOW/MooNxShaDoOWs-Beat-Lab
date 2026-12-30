@@ -207,7 +207,10 @@ class NothingMandatoryV13(unittest.TestCase):
         for g in ("trap", "drill", "phonk", "rage", "plugg", "g-funk", "boom bap", "lo-fi", "pop"):
             sounds, kinds, bass = self.chain(g)
             self.assertLess(sounds.most_common(1)[0][1], 20, (g, sounds.most_common(3)))
-            self.assertGreaterEqual(len(bass), 2, (g, bass))
+            if g == "plugg":                                                   # version 71: plugg IS its 808; what changes from beat to beat is the 808 itself
+                self.assertGreaterEqual(len(set(kinds) - {None}), 6, (g, kinds))
+            else:
+                self.assertGreaterEqual(len(bass), 2, (g, bass))
             for a, b in zip(kinds, kinds[1:]):
                 self.assertFalse(a and a == b, (g, kinds))
 

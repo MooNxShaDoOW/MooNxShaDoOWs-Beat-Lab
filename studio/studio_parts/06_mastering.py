@@ -100,6 +100,8 @@ def _punchy_master(mix_wav: str, final_wav: str, mp3_out: str, meta_args: list) 
     _FIXES.clear()
     meas = _tc.measure_master(mix_wav, FFMPEG)
     if meas.get("lufs") is None:
+        meas["lufs"] = _loud_stats(mix_wav)[0]                                # (once more, another way: without a number the beat came out 3 dB louder and flatter)
+    if meas.get("lufs") is None:
         raise RuntimeError("the mix couldn't be measured")
     target = _punchy_target(_ADAPT.get("genre") or _CUR_GENRE.get("name") or "")
     repairs = []
@@ -113,7 +115,7 @@ def _punchy_master(mix_wav: str, final_wav: str, mp3_out: str, meta_args: list) 
 
     def _run(g, c):
         err = subprocess.run([FFMPEG, "-y", "-hide_banner", "-nostats", "-i", mix_wav, "-filter_complex", _punchy_chain(g, c, repairs, bool(_ADAPT.get("aligned"))), "-map", "[o]",
-                              "-c:a", "pcm_f32le", final_wav], check=True, capture_output=True, text=True, errors="ignore").stderr
+                              "-c:a", "pcm_f32le", final_wav], check=True, capture_output=True, text=True, encoding="utf-8", errors="ignore").stderr
         lu_ = re.findall(r"I:\s+(-?[\d.]+) LUFS", err)
         return float(lu_[-1]) if lu_ else _lufs_tp(final_wav)[0]
     got = None
@@ -328,6 +330,71 @@ def _stand_back(lanes, mix_, mix_wav: str, work_dir: str, S) -> None:
         _FIXES_PRE.append("no hand on a box, 250-2500 Hz against the whole music: " + ", ".join(f"{say[k]} {max(a - b for a, b in zip(v[0], v[1])):.0f} dB less" for k, v in got.items()))
 
 
+def _drums_free(fc: str, drums_w: str) -> str:
+    """Version 67: the compressor over the whole kit becomes one gain (drums_free.steady): no hit turns another one down."""
+    import drums_free as FREE_
+    m = re.search(r"\[0:a\][^;]*?(acompressor=[^,\[;]*)", fc)
+    if not m:
+        return fc
+    out = subprocess.run([FFMPEG, "-v", "error", "-i", drums_w, "-af", m[1], "-ac", "2", "-ar", "44100", "-f", "f32le", "-"], check=True, capture_output=True).stdout
+    y, sr = sf.read(drums_w, dtype="float32", always_2d=True)
+    if sr != 44100 or y.shape[1] != 2:
+        return fc
+    return fc[:m.start(1)] + f"volume={FREE_.steady(y, np.frombuffer(out, np.float32).reshape(-1, 2)):.2f}dB" + fc[m.end(1):]
+
+
+def _drum_room(lanes, mix_, mix_wav: str, work_dir: str, S) -> None:
+    """Version 67: room under the ceiling is made in the drums themselves, the same for every hit, before a limiter would flatten the hard ones (drums_free.under)."""
+    import drums_free as FREE_
+    whole, sr = sf.read(mix_wav, dtype="float32", always_2d=True)
+    if sr != 44100:
+        return
+    none = os.path.join(work_dir, "silence.wav")
+    if not os.path.isfile(none) or sf.info(none).frames != sf.info(lanes[0]).frames:
+        sf.write(none, np.zeros((sf.info(lanes[0]).frames, 2), np.float32), sf.info(lanes[0]).samplerate, subtype="FLOAT")
+    mix_([lanes[0], none, none])
+    kit = sf.read(mix_wav, dtype="float32", always_2d=True)[0]
+    n = min(len(kit), len(whole))
+    others = whole[:n] - kit[:n]
+    new, took = FREE_.under(S, kit[:n], others, _comp._k_weight, _punchy_target(S.genre), SAFE_TP_MAX - .6, SAFE_TP_MAX - 4.0)
+    import aims as AIMS_
+    if AIMS_.heard(S)[0]:                                                     # version 72, modern g-funk: is the melody still heard, now that the bass has its share?
+        mix_([none, none, lanes[2]])
+        mel = sf.read(mix_wav, dtype="float32", always_2d=True)[0]
+        m_ = min(n, len(mel))
+        up = AIMS_.melody_up(S, mel[:m_], others[:m_] + new[:m_] - mel[:m_])   # (with the drums as they are now: the kick has just come down)
+        if up:
+            others[:m_] += mel[:m_] * (10 ** (up / 20) - 1)
+            _STAGE["melody_up"] = up
+            _FIXES_PRE.append(f"the melody parts {up:+.1f} dB: the bass had covered them, on the records they are heard further in front")
+    if _ADAPT.get("backbeat"):
+        import backbeat as BACK_
+        look = BACK_.last_look(S, new, others, sr, _ADAPT["backbeat"][1])
+        if look:
+            new = look[0]
+            _STAGE["last_look"] = {"before": look[1], "after": look[2]}
+            _FIXES_PRE.append(f"the hit on 2 and 4 was heard too far over the beat: {look[1]:.1f} -> {look[2]:.1f} dB, the kick under it stays")
+    whole[:n] = others + new
+    sf.write(mix_wav, whole, sr, subtype="FLOAT")
+    if took:
+        _STAGE["drum_room"] = took
+        _FIXES_PRE.append("room for the drums: " + ", ".join(f"{'the kick' if k == 'kick' else 'the snare and the clap'} {-(v[1] + v[2]):.0f} dB and its deep end {-v[0]:.0f}, every hit alike" for k, v in took.items()) + ", so the soft hits stay softer than the hard ones")
+
+
+def _soft_landing(mix_wav: str, S) -> None:
+    """Version 67: a hook's first beat doesn't jump at the listener (landing.py): its volume is set lower, nothing is squeezed."""
+    import landing as LAND_
+    x, sr = sf.read(mix_wav, dtype="float32", always_2d=True)
+    if sr != 44100:
+        return
+    g, did = LAND_.gain(S, x, _comp._k_weight)
+    if g is None:
+        return
+    sf.write(mix_wav, x * g[:, None], sr, subtype="FLOAT")
+    _STAGE["landing"] = did
+    _FIXES_PRE.append("the hooks land softly: " + ", ".join([f"the first beat {-did['first']:.1f} dB, back within a bar"] * bool(did["first"]) + [f"the whole hook {-did['hook']:.1f} dB"] * bool(did["hook"])))
+
+
 def _width_back(inputs, mix_, mix_wav: str, work_dir: str, want: float) -> None:
     """Version 57: the finished mix came out narrower than its record (aims.wide_back): the instruments' sides come up, 5 dB at most, until it is as wide."""
     import aims as AIMS_
@@ -524,6 +591,17 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
         except Exception as e:
             _warn(f"the width couldn't be checked after the mix ({str(e)[-60:]})")
             mix_(lanes_)
+    if _ADAPT.get("composed") and _ADAPT.get("free") is not None and _ADAPT.get("punchy_master") and len(inputs) == 3:
+        lanes_ = list(last_)
+        try:
+            _drum_room(lanes_, mix_, mix_wav, work_dir, _ADAPT["free"])
+        except Exception as e:
+            _warn(f"no room could be made for the drums ({str(e)[-60:]})")
+            mix_(lanes_)
+        try:
+            _soft_landing(mix_wav, _ADAPT["free"])
+        except Exception as e:                                                # (written only at the very end: the mix is as it was)
+            _warn(f"the hooks' first beats couldn't be checked ({str(e)[-60:]})")
     if _ADAPT.get("composed") and _ADAPT.get("tape"):
         try:
             _worn_tape(mix_wav, float(_ADAPT["tape"]), _ADAPT.get("hook_secs") or ())
@@ -534,13 +612,13 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
             _punchy_master(mix_wav, os.path.join(work_dir, "mix_final.wav"), mp3_out, meta_args)
             return
         except Exception as e:
-            _warn(f"the punchy master couldn't run ({str(e)[-80:]}) - used the usual one")
+            _warn(f"the punchy master couldn't run ({str(e)[-80:]}) - used the usual one, which is a little flatter")
     _FIXES.clear()
     meas = _tc.measure_master(mix_wav, FFMPEG)
     comp_ = bool(_ADAPT.get("composed"))   # real samples (no AI smear): they take a firmer limiter without dulling
     max_gr = 7.0 if comp_ else MASTER_MAX_GR
     if comp_:   # composed beats: at most -10.5 LUFS keeps the verse/hook contrast the composer built (17 Dec: was -12,
-        target = min(target, -10.5)   # which held every genre under its references - trap releases sit near -8)
+        target = min(target, CALM_LUFS if _ADAPT.get("calm") else -10.5)   # which held every genre under its references - trap releases sit near -8)
     gain = max(-8.0, min(20.0 if comp_ else 10.0, target - meas["lufs"])) if meas.get("lufs") is not None else 0.0
     repairs = []
     if meas.get("clicks", 0) > 0:
@@ -617,7 +695,7 @@ def _two_pass_master(fc: str, inputs: list, mp3_out: str, meta_args: list, work_
         # (32-bit float both ways) - one decode and one process less per round; the result is identical
         fc_ = "[0:a]" + ",".join(chain) + ",aformat=sample_fmts=flt,asplit=2[o][m];[m]ebur128=peak=true:framelog=quiet,anullsink"
         err_ = subprocess.run([FFMPEG, "-y", "-hide_banner", "-nostats", "-i", mix_wav, "-filter_complex", fc_, "-map", "[o]",
-                               "-c:a", "pcm_f32le", final_wav], check=True, capture_output=True, text=True, errors="ignore").stderr
+                               "-c:a", "pcm_f32le", final_wav], check=True, capture_output=True, text=True, encoding="utf-8", errors="ignore").stderr
         lu_ = re.findall(r"I:\s+(-?[\d.]+) LUFS", err_)
         pk_ = re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", err_)
         if not lu_:                                                   # an ffmpeg that prints nothing: measure the file
@@ -712,7 +790,7 @@ def _lufs_tp(path: str):
     """(integrated loudness LUFS, true peak dBFS) in ONE ffmpeg pass."""
     try:
         err = subprocess.run([FFMPEG, "-hide_banner", "-i", path, "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
-                             capture_output=True, text=True, errors="ignore").stderr
+                             capture_output=True, text=True, encoding="utf-8", errors="ignore").stderr
         lu = re.findall(r"I:\s+(-?[\d.]+) LUFS", err)
         pk = re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", err)
         return (float(lu[-1]) if lu else None,
@@ -735,7 +813,7 @@ def _loud_stats(path: str):
     """(integrated LUFS, true peak dBTP, loudest short-term LUFS) in one ffmpeg pass; Nones when it can't measure."""
     try:
         err = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", path, "-af", "ebur128=peak=true:framelog=info", "-f", "null", "-"],
-                             capture_output=True, text=True, errors="ignore").stderr
+                             capture_output=True, text=True, encoding="utf-8", errors="ignore").stderr
         lu = re.findall(r"I:\s+(-?[\d.]+) LUFS", err)
         pk = re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", err)
         st = [float(x) for x in re.findall(r"\bS:\s*(-?[\d.]+)", err) if float(x) > -70]
@@ -776,15 +854,16 @@ def _louder(src: str, out_mp3: str, encode) -> tuple:
     return got
 
 
-def _safe_level(mp3_path: str) -> dict:
-    """Checks a finished file against the safe-level limits and, only when it breaks one, turns it down (tags kept)."""
+def _safe_level(mp3_path: str, sure: bool = False) -> dict:
+    """Checks a finished file against the safe-level limits and, only when it breaks one, turns it down (tags kept).
+    sure: a little lower than the peak limit, because turning down means encoding again, and that moves a peak by up to 0.3 dB."""
     lu, tp, smax = _loud_stats(mp3_path)
     out = {"lufs": lu, "true_peak": tp, "short_max": smax, "cut_db": 0.0}
     g, why = 0.0, []
     if lu is not None and lu > SAFE_LUFS_MAX:
         g = min(g, SAFE_LUFS_MAX - lu); why.append(f"{lu:.1f} LUFS")
     if tp is not None and tp > SAFE_TP_MAX:
-        g = min(g, SAFE_TP_MAX - tp); why.append(f"peaks {tp:.1f} dB")
+        g = min(g, SAFE_TP_MAX - (0.3 if sure else 0.0) - tp); why.append(f"peaks {tp:.1f} dB")
     if smax is not None and smax > SAFE_SHORT_MAX:
         g = min(g, SAFE_SHORT_MAX - smax); why.append(f"loudest stretch {smax:.1f} LUFS")
     if g < -0.2:
@@ -1113,10 +1192,10 @@ def _release_eq(mix_wav: str, g_low: float = 0.0, g_high: float = 0.0, mids_only
     return "firequalizer=gain_entry='" + ";".join(ents) + "'"
 
 
-def _apply_stem_tone(drums_w, bass_w, other_w, g_low, g_high, melody_high=None):
+def _apply_stem_tone(drums_w, bass_w, other_w, g_low, g_high, melody_high=None, drums_high=None):
     jobs = {bass_w: f"bass=g={g_low:.1f}:f=110:w=0.7",
             other_w: f"treble=g={g_high if melody_high is None else melody_high:.1f}:f=6000:w=0.6",   # lows are the bass's job
-            drums_w: f"treble=g={g_high:.1f}:f=6000:w=0.6"}
+            drums_w: f"treble=g={g_high if drums_high is None else drums_high:.1f}:f=6000:w=0.6"}
     for path, af in jobs.items():
         tmp = path[:-4] + "_tone.wav"
         subprocess.run([FFMPEG, "-y", "-v", "error", "-i", path, "-af", af, "-c:a", "pcm_f32le", tmp], check=True, capture_output=True)
@@ -1409,9 +1488,10 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
             t_high = (tone[1] if tone else 0.0) + _ADAPT.get("high_db", 0.0)
             if abs(t_low) >= 0.5 or abs(t_high) >= 0.5:
                 try:   # with the smear cleaned, the melody needs only half the treble cut (keeps its air)
-                    _apply_stem_tone(drums_w, bass_w, other_w, t_low, t_high, melody_high=t_high * 0.5 if smear else None)
+                    d_high = min(0.0, t_high) if _ADAPT.get("composed") and _ADAPT.get("hats_stay") else t_high
+                    _apply_stem_tone(drums_w, bass_w, other_w, t_low, t_high, melody_high=t_high * 0.5 if smear else None, drums_high=d_high)
                     _FIXES_PRE.append(f"tone per instrument: bass lows {t_low:+.1f} dB; melody highs "
-                                      f"{(t_high * 0.5 if smear else t_high):+.1f} dB; drum highs {t_high:+.1f} dB (no EQ on the mix)")
+                                      f"{(t_high * 0.5 if smear else t_high):+.1f} dB; drum highs {d_high:+.1f} dB (no EQ on the mix)")
                 except Exception as e:
                     _warn(f"tone fix skipped ({str(e)[-80:]})")
             try:   # the release mid-range match: on the MELODY only (drums and bass keep their own sound)
@@ -1477,6 +1557,11 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
             fc = ORIENTAL_TRAP_FC if (is_oriental and is_trap) else ORIENTAL_FC if is_oriental else TRAP_FC if is_trap else DEFAULT_FC
             fc = _punch(_open_bass(fc, top_))
             fc = _gentle(fc) if _ADAPT.get("gentle") else fc
+            if _ADAPT.get("composed") and _ADAPT.get("free") is not None:
+                try:
+                    fc = _drums_free(fc, drums_w)
+                except Exception as e:
+                    _warn(f"the kit kept its compressor ({str(e)[-60:]})")
             if _rp is not None and bpm and not _ADAPT.get("composed") and not _ADAPT.get("no_tag"):
                 try:   # MooNxShaDoOW's producer tag: ends where the beat drops in (the drums get 6+ dB louder on a bar line)
                     tg_, tgn_ = _rp.load_tag(os.path.join(STUDIO_DIR, "samples"))
@@ -1509,7 +1594,7 @@ def stem_and_master(raw_wav: str, mp3_out: str, meta_args: list, save_stems_to: 
         _warn(f"stem mastering failed ({str(e)[-120:]}), used simple master")
     finally:
         shutil.rmtree(stem_dir, ignore_errors=True)
-    subprocess.run([FFMPEG, "-y", "-i", raw_wav, "-af", "highpass=f=30,loudnorm=I=-10.5:TP=-2.0:LRA=7,alimiter=limit=0.79:level=false", *meta_args, *MP3_ARGS, mp3_out], check=True)
+    subprocess.run([FFMPEG, "-y", "-i", raw_wav, "-af", f"highpass=f=30,loudnorm=I={CALM_LUFS if _ADAPT.get('calm') else -10.5}:TP=-2.0:LRA=7,alimiter=limit=0.79:level=false", *meta_args, *MP3_ARGS, mp3_out], check=True)
     _safe_level(mp3_out)
     return False
 
@@ -1570,7 +1655,7 @@ def _sidechain_vocal_master(vox_path: str, drm_path: str, bas_path: str, mel_pat
         pre_tp_ = None
         try:   # the peaks ABOVE the sub (it has its own limiter now): a boosted 808 no longer caps the whole remix's level
             e_ = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", mix_wav, "-af", "highpass=f=120:poles=2,ebur128=peak=true",
-                                 "-f", "null", "-"], capture_output=True, text=True, errors="ignore").stderr
+                                 "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="ignore").stderr
             pk_ = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", e_)
             pre_tp_ = float(pk_[-1]) if pk_ else None
         except Exception:
@@ -1619,7 +1704,7 @@ def _sidechain_vocal_master(vox_path: str, drm_path: str, bas_path: str, mel_pat
             gain_, got_, tp_ = g_try, got2, tp2
         _REMIX_STAGE["master"] = {"lufs_in": lu_, "gain_db": round(gain_, 2), "target": REMIX_LUFS,
                                   "lufs_out": got_, "true_peak": tp_, "ceiling": round(ceil_[0], 3)}
-        _safe_level(out_mp3)
+        _safe_level(out_mp3, sure=True)
     finally:
         shutil.rmtree(work_, ignore_errors=True)
 

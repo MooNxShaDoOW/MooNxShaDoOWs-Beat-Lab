@@ -22,6 +22,31 @@ SONG = 0.65
 MASTER32 = np.array([-1.2, -.7, -.7, -1.1, -1.1, -1.3, -1.5, -1.4, -1.2, -.6, .2, .7, 1.1, 1.6, 1.8, 1.7, 1.5, 1.4, .8])
 MASTER = np.array([-2, -1, -1, -1, -1, -1, -1, -1, -1, -.5, .5, 1.5, 1, 0, 1.5, -4, .5, .5, 1])
 _REFS = {}
+#  Version 72: g-funk is written like the records of the nineties, but it sounds like g-funk made today. Those records were made with their time's means; next to modern
+#  instrumentals ours was 3-4 dB too full at 250-500 Hz and 3-4 dB short at 2-4 kHz, with the melody parts 5 dB too loud. Five modern instrumentals, measured; numbers only.
+MODERN = {"g-funk": [
+    {"profile": {"bass": 0.4863, "width": 0.2202, "punch_db": 12.2822, "high": 0.049},
+     "curve": [16.32, 12.66, 8.06, 5.31, 3.53, 1.45, 0.97, 1.24, 2.34, 2.01, 0.41, -0.65, -2.77, -3.74, -8.13, -9.33, -7.12, -8.89, -13.67]},
+    {"profile": {"bass": 0.6919, "width": 0.2725, "punch_db": 11.4609, "high": 0.0222},
+     "curve": [17.58, 14.81, 8.9, 7.77, 7.89, 5.19, 5.43, 2.31, 1.18, 1.19, -0.69, -3.2, -4.84, -6.96, -9.75, -10.66, -12.14, -11.67, -12.34]},
+    {"profile": {"bass": 0.8315, "width": 0.1548, "punch_db": 9.7613, "high": 0.0164},
+     "curve": [17.74, 12.24, 7.26, 5.99, 4.56, 3.77, 5.94, 2.12, 2.96, 0.6, -1.91, -2.84, -3.62, -6.19, -8.67, -8.98, -7.8, -8.35, -14.82]},
+    {"profile": {"bass": 0.7611, "width": 0.1408, "punch_db": 9.9388, "high": 0.0157},
+     "curve": [17.32, 13.38, 10.09, 6.94, 2.92, 1.28, 3.93, 2.19, 2.75, -0.97, -0.98, -0.45, -0.5, -3.86, -5.56, -8.49, -10.69, -13.64, -15.66]},
+    {"profile": {"bass": 0.6152, "width": 0.1768, "punch_db": 10.8343, "high": 0.0105},
+     "curve": [14.01, 12.56, 8.37, 10.32, 9.8, 7.74, 7.72, 1.44, 2.92, 4.6, 2.04, 1.15, -2.68, -7.7, -10.18, -11.7, -13.48, -16.32, -20.59]},
+]}
+#  the melody parts against the whole mix, dB, before the master (lowest, highest). Finished modern g-funk: -15.6 to -8.4, the middle one -11.8; ours was -7.7 to -5.5.
+#  Finishing brings the melody back up by two to five dB (eight finished beats), so it is set that much lower here
+MELODY = {"g-funk": (-16.5, -14.0)}
+#  how loud each part is heard, seven finished modern g-funk instrumentals against ten beats of ours (K-weighted, against the whole beat): snare and clap 2.8 dB over it, ours 4.1; the
+#  hats and the top 18.8 under it, ours 15.3; the whistle 16.8 under it, ours 19.0, with the melody parts as a whole alike. So: (the hit on 2 and 4, the hats, the parts beside the lead), dB
+HEARD = {"g-funk": (-1.3, -2.5, -2.5)}
+
+
+def heard(S):
+    """(hit on 2 and 4, hats, the parts beside the lead) in dB for a beat that aims at the records of today, else zeros."""
+    return HEARD.get(S.genre, (0.0, 0.0, 0.0)) if (getattr(S, "own_aim", None) or {}).get("modern") else (0.0, 0.0, 0.0)
 
 
 def refs(genre):
@@ -51,19 +76,21 @@ def style_refs(style):
     return _REFS["style", style, v]
 
 
-def pick(genre, seed, last=(), style=""):
+def pick(genre, seed, last=(), style="", old=False):
     """This beat's aim, or None when the genre has too few measured songs. last: the aims of the genre's last beats (not again so soon).
     style: aim at a record of the style itself (version 41; new jack swing is far brighter than r&b, pluggnb darker than plugg, and house: its genre is pop, and pop's records are 2-6 dB darker from 4 kHz up, less punchy and lighter
     below 120 Hz: a house beat brought there came out soft and muffled). With fewer than five songs of its own it stays with the genre."""
     R = style_refs(style) if style else []
     style = style if len(R) >= 5 else ""
-    R = R if style else refs(genre)
+    import tuning
+    modern = not style and not old and genre in MODERN and tuning.now() >= 72   # (old: the genre's earlier sound, styles.OLD)
+    R = R if style else MODERN[genre] if modern else refs(genre)
     if len(R) < 5:
         return None
     r = random.Random(f"{seed or 1}:aim")
-    used = {(x or {}).get("song") for x in list(last or ())[:3] if ((x or {}).get("style") or "") == style}
+    used = {(x or {}).get("song") for x in list(last or ())[:3] if ((x or {}).get("style") or "") == style and bool((x or {}).get("modern")) == modern}
     i = r.choice([k for k in range(len(R)) if k not in used])
-    out = {"song": i, "of": len(R), **({"style": style} if style else {})}
+    out = {"song": i, "of": len(R), **({"style": style} if style else {}), **({"modern": round(r.uniform(*MELODY[genre]), 1)} if modern else {})}
     for k in KEYS:
         v = [float(x["profile"][k]) for x in R]
         w = SONG * v[i] + (1 - SONG) * float(np.median(v))
@@ -205,7 +232,7 @@ def curve(x, sr):
 
 
 # how far each kind of part may be moved, dB: (down, up). The singer's place (500 Hz - 3 kHz) is never filled up, hats are never made louder than a little.
-def _limits(kind, wide=False, warm=False):
+def _limits(kind, wide=False, warm=False, modern=False):
     """wide (variety 32, 24 Dec): our beats had 4-10 dB more at 160-400 Hz than the records they aim at - mud from the snare's body, the chords and the
     bass's overtones. Taking it out raised the energy in all six test beats, the mix stayed, and a voice gets the room. The bass gives least: those
     overtones are what a phone plays of it."""
@@ -222,6 +249,12 @@ def _limits(kind, wide=False, warm=False):
             hi.append((3.2 if wide else 1.5) if f >= 3500 else 0.0)
     if warm and kind == "melody":                                             # g-funk from version 41: the keys may fill the warm place just under the voice, a little
         hi = [2.0 if 450 < f < 850 else h for f, h in zip(BANDS, hi)]
+    if modern and kind == "melody":                                           # version 72: the keys may give more of their cloud, and add none
+        lo, hi = [-9.0 if 180 < f < 450 else v for f, v in zip(BANDS, lo)], [0.0 if f < 700 else h for f, h in zip(BANDS, hi)]   # (from 450 Hz up the whistle sings)
+    elif modern and kind == "bass":                                           # ... what is missing under 220 Hz is the bass's to give
+        hi = [3.0 if f < 220 else h for f, h in zip(BANDS, hi)]
+    elif modern and kind == "drums":                                          # ... and the snare may have its snap
+        lo, hi = [max(v, -3.0) if 1100 < f < 6000 else v for f, v in zip(BANDS, lo)], [1.0 if 1500 < f < 3500 else min(h, .5) for f, h in zip(BANDS, hi)]   # (+2.5 and +3.2: snare and hats came out louder than in any of the seven)
     return np.array(lo), np.array(hi)
 
 
@@ -242,7 +275,7 @@ def target(own, bass=""):
             for f, v in zip(BANDS, own["curve"])]
 
 
-def moves(mix, target, sr, wide=False, warm=False):
+def moves(mix, target, sr, wide=False, warm=False, modern=False):
     """{part: dB per band}: half of the way from this mix to the record, by gentle broad moves on the melody and on the top of the drums."""
     c = curve(mix, sr)
     if c is None:
@@ -253,7 +286,7 @@ def moves(mix, target, sr, wide=False, warm=False):
     d = np.sign(d) * np.maximum(0.0, np.abs(d) - 0.4)
     out = {}
     for k in ("melody", "drums") + (("bass",) if wide else ()):
-        lo, hi = _limits(k, wide, warm)
+        lo, hi = _limits(k, wide, warm, modern)
         g = np.clip(d, lo, hi)
         g = np.convolve(np.pad(g, 1, mode="edge"), (0.2, 0.6, 0.2), mode="valid")
         if float(np.abs(g).max()) >= 0.6:
@@ -261,17 +294,17 @@ def moves(mix, target, sr, wide=False, warm=False):
     return out
 
 
-def settle(drums, bass, melody, target, sr, warm=False):
+def settle(drums, bass, melody, target, sr, warm=False, modern=False):
     """Two looks (variety 32): the moves, then what they left. Returns ({part: dB per band}, drums, bass, melody)."""
     parts = {"drums": drums, "bass": bass, "melody": melody}
-    if warm:                                                                  # finished g-funk still came out 1.5 to 2.5 dB brighter at 3 to 5 kHz than the nine songs
+    if warm and not modern:                                                   # finished g-funk still came out 1.5 to 2.5 dB brighter at 3 to 5 kHz than the nine songs
         target = [v - (2.0 if 2900 < f < 5500 else 1.0 if 2400 < f < 6500 else 0.0) for f, v in zip(BANDS, target)]
-    first = moves(drums + bass + melody, target, sr, True, warm)
+    first = moves(drums + bass + melody, target, sr, True, warm, modern)
     now = {k: shape(x, first[k], sr) if k in first else x for k, x in parts.items()}
-    more = moves(sum(now.values()), target, sr, True, warm)
+    more = moves(sum(now.values()), target, sr, True, warm, modern)
     out = {}
     for k in ("melody", "drums", "bass"):
-        lo, hi = _limits(k, True, warm)
+        lo, hi = _limits(k, True, warm, modern)
         g = np.clip(np.array(first.get(k) or [0.0] * len(BANDS)) + np.array(more.get(k) or [0.0] * len(BANDS)), lo, hi)
         if float(np.abs(g).max()) >= 0.6:
             out[k] = [round(float(x), 2) for x in g]
@@ -279,6 +312,37 @@ def settle(drums, bass, melody, target, sr, warm=False):
         else:
             now[k] = parts[k]
     return out, now["drums"], now["bass"], now["melody"]
+
+
+def seat_melody(drums, bass, melody, want):
+    """The melody parts brought down to `want` dB against the whole mix (never up). Returns (melody, dB)."""
+    n = min(len(drums), len(bass), len(melody))
+    e = lambda x: float((x[:n].astype(np.float64) ** 2).mean()) + 1e-12
+    rest, mel, part = e(drums[:n] + bass[:n]), e(melody), 10 ** (want / 10)
+    db = min(0.0, 10 * float(np.log10(part / (1 - part) * rest / mel)))
+    db = max(-15.0, db)                                                       # (a melody that starts out very loud has far to go: at -9 one beat in three stayed where it was)
+    return (melody * 10 ** (db / 20)).astype(np.float32), round(db, 1)
+
+
+MELODY_HEARD = {"g-funk": (-11.4, -10.6)}   # the melody parts in the finished mix as the ear weighs them, dB under the whole: (quieter than this is lifted, to here). Seven records: -7.3 to -11.4, middle -9.7
+
+
+def melody_up(S, melody, others):
+    """How much (dB, 0 to 4) the melody parts come up in the finished mix. seat_melody puts them in place, then the bass is filled up to its share: in one beat of nine they ended
+    1 dB under the quietest record, and the whistle could hardly be heard. Whatever was turned down by hand stays down."""
+    import composer as C
+    if not heard(S)[0] or any(v not in (0.0, 1.0) for v in C.mix_gains(S).values()) or (getattr(S, "feel", None) or {}).get("voice") == "more":
+        return 0.0
+    n = min(len(melody), len(others))
+    e = lambda x: sum(float((C._k_weight(x[:n, c]) ** 2).mean()) for c in (0, 1)) / 2 + 1e-12   # (each side by itself: in mono a wide melody hides 3 dB)
+    mel, rest = e(melody), e(others)
+    if mel < 1e-9 or rest < 1e-9:
+        return 0.0
+    least, to = MELODY_HEARD[S.genre]
+    if 10 * np.log10(mel / (mel + rest)) >= least:
+        return 0.0
+    part = 10 ** (to / 10)
+    return round(float(np.clip(10 * np.log10(part / (1 - part) * rest / mel), 0.0, 4.0)), 1)
 
 
 def house_air(drums, rest, high, sr):

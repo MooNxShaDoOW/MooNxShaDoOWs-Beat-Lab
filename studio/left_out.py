@@ -71,7 +71,8 @@ def fill(S) -> int:
             continue
         by = {}
         for n in ns:
-            by.setdefault(bar(n[0]), []).append(n)
+            if bar(n[0]) < S.n_bars:                                          # (a last chord may ring after the last bar: no bar to copy)
+                by.setdefault(bar(n[0]), []).append(n)
         add, last, prev = [], None, None
         for k in gone:
             j = _source(S, by, k, last if prev == k - 1 else None)

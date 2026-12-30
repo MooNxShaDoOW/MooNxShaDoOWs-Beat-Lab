@@ -163,6 +163,11 @@ STYLES = {
                  double_pref=["horn", "strings", "vibraphone"]),
         expert=dict(ext=(3.8, 5.4)), chords_how=("held", "broken", "stabs"), tone="warm",
         sources=["https://www.melodigging.com/genre/jazz-boom-bap", "https://blog.native-instruments.com/how-to-make-a-jazz-rap-beat/"]),
+    "90s g-funk": dict(                                                       # version 72: g-funk as the studio made it before; plain g-funk has the clean sound of today (OLD below)
+        parent="g-funk", words=r"(?:90'?s|nineties|old\s*-?\s*school|old|classic|vintage|original)\s*g\s*-?\s*funk|g\s*-?\s*funk\s*(?:90'?s|old\s*-?\s*school)",
+        say="90s g-funk: the same whistle, rubbery bass and band, with fuller keys and the warmer, thicker sound of the records of the nineties",
+        kick=None, ways=None, dna={}, expert=dict(),
+        sources=["https://en.wikipedia.org/wiki/G-funk"]),
     "jazzhop": dict(
         parent="lo-fi", words=r"jazz\s*-?\s*hop|jazzy?\s*lo\s*-?\s*fi|lo\s*-?\s*fi\s*jazz",
         say="Jazzhop: loose drums that don't sound programmed, an upright bass, jazz piano or Rhodes, and small sax, trumpet or guitar answers",
@@ -284,6 +289,14 @@ NEAREST = {r"griselda": ("boom bap", "Griselda"), r"grime": ("drill", "grime"), 
            r"dmv|crank": ("trap", "DMV crank"), r"sigilkore": ("rage", "sigilkore"), r"super\s*trap": ("trap", "supertrap"),
            r"dallas": ("trap", "Dallas"), r"neptunes": ("pop", "Neptunes"), r"50 cent|2000s": ("hip hop", "2000s hip hop"), r"new jazz": ("plugg", "new jazz"),
            r"latin trap": ("trap", "Latin trap"), r"cloud rap": ("plugg", "cloud rap"), r"philly": ("drill", "Philly drill"), r"sexy drill": ("drill", "sexy drill")}
+
+
+OLD = {"90s g-funk": "g-funk"}                                                # an earlier sound of a genre: it is written and mixed as the genre itself, the way it was
+
+
+def shown(S) -> str:
+    """The style a beat is filed and shown under ("" = its genre)."""
+    return (getattr(S, "replay", None) or {}).get("era") or (getattr(S, "design", None) or {}).get("style") or ""
 
 
 def find(text) -> str:

@@ -96,7 +96,9 @@ WORK_SHORT = ("stems_check_", "remix_", "demucs_stems_", "balance_", "split_", "
 WORK_LONG = ("composed_", "stemless_", "pro_export_", "style_song_", "aes_probe_", "sep_probe_", "vprobe_")   # another window may be using one: only after hours
 
 def _drop_left_work(before: float) -> int:
-    """Deletes the studio's own left-over work: older than `before` (WORK_SHORT), older than six hours (WORK_LONG and files that never arrived). Bytes freed."""
+    """Deletes the studio's own left-over work: older than `before` and an hour (WORK_SHORT), older than six hours (WORK_LONG and files that never arrived). Bytes freed."""
+    # another Beat Lab on this PC (the window and an AI app, say) may be mixing in one right now: a quick job here took two beats' mix away while it was made
+    before = min(before, time.time() - 3600)
     freed, tmp, old = 0, tempfile.gettempdir(), min(before, time.time() - 6 * 3600)
     for folder, begins, ends, limit in ((tmp, WORK_SHORT, "", before), (tmp, WORK_LONG, "", old), (BEATS_DIR, "", PART_END, old)):
         try:
@@ -139,6 +141,8 @@ def resolve_audio(path_or_name: str) -> str:
     if not path_or_name:
         return ""
     raw = str(path_or_name).strip().strip('"')
+    if re.match(r"(?i)https?:", raw):                                         # a link is downloaded: its last word ("stay") may be part of another song's name here
+        return ""
     if _other_computer(raw):
         _warn("a song on another computer isn't opened by its network address - copy it to this PC, or give the network folder a drive letter")
         return ""
@@ -146,7 +150,7 @@ def resolve_audio(path_or_name: str) -> str:
     if os.path.isfile(norm):
         return norm
     target = os.path.basename(norm).lower()
-    stem = os.path.splitext(target)[0]
+    stem = os.path.splitext(target)[0] if target.endswith((".mp3", ".wav", ".flac")) else target   # ("Notorious B.I.G. - Juicy": the dots are part of the name)
     fuzzy = []
     for folder in SEARCH_DIRS:
         if not os.path.isdir(folder):

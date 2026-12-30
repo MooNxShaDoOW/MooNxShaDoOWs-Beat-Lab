@@ -67,7 +67,7 @@ class Fits(unittest.TestCase):
         for who, q in W.LEANS.items():
             self.assertTrue(who in C.GENRES or who in styles.STYLES, who)
             self.assertLessEqual(set(q), words, who)
-        self.assertEqual({s for s in styles.STYLES if s not in W.LEANS}, set())
+        self.assertEqual({s for s in styles.STYLES if s not in W.LEANS and s not in styles.OLD}, set())
 
 
 class Hands(unittest.TestCase):

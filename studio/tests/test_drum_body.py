@@ -44,7 +44,7 @@ class Body(unittest.TestCase):
     def test_every_real_stroke_is_there_and_starts_at_once(self):
         for p in ("kick", "snare"):
             S = B.strokes(p)
-            self.assertEqual(tuple(S), B.NAMES[p])
+            self.assertEqual(set(S), set(B.NAMES[p] + B.NAMES_67[p]))            # (the older 16 for older beats, 48 more from version 67)
             for n, x in S.items():
                 self.assertLess(int(np.argmax(np.abs(x) > .3 * np.abs(x).max())), .015 * SR, n)
 

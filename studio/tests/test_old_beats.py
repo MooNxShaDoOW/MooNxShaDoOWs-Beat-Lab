@@ -31,10 +31,10 @@ PARENT = {"jersey club": "trap", "jersey drill": "drill", "detroit": "trap", "mi
           "jerk": "plugg", "memphis rap": "phonk", "modern west coast": "hip hop", "crunk": "trap", "uk drill": "drill", "ny drill": "drill",
           "drift phonk": "phonk", "brazilian phonk": "phonk", "pluggnb": "plugg", "dark plugg": "plugg", "jazz rap": "boom bap", "jazzhop": "lo-fi",
           "new orleans bounce": "hip hop", "neo soul": "r&b", "trap soul": "r&b", "new jack swing": "r&b", "synth-pop": "pop", "dance pop": "pop", "house": "pop",
-          "deep house": "pop", "tech house": "pop", "afro house": "pop"}
+          "deep house": "pop", "tech house": "pop", "afro house": "pop", "90s g-funk": "g-funk"}
 # the special ways to ask: {name: what compose() gets}
 WAYS = {"long": dict(duration=330.0), "short": dict(duration=95.0), "early hook": dict(verse_bars=8), "his key and tempo": dict(bpm=94.0, key="Am"),
-        "instrumental": dict(prefs={"feel": {"voice": "off"}}), "own rules": dict(prefs={"rules": {"hooks": 1, "outro": False}}), "second take": dict(alt=777)}
+        "instrumental": dict(prefs={"feel": {"voice": "off"}}), "own rules": dict(prefs={"rules": {"hooks": 1, "outro": False}}), "second take": dict(alt=777), "a mood": dict(words="a sad beat")}
 
 
 def plain(x):

@@ -817,7 +817,7 @@ def _plan_like(a, b):
     return sum(a.get(k) == b.get(k) for k in ks) / len(ks)
 
 
-def lead_plan(S, seed, recent=(), window=("answer", .5, 1.0), u=1, wide=False):
+def lead_plan(S, seed, recent=(), window=("answer", .5, 1.0), u=1, wide=False, more=False):
     """This beat's plan for its lead, drawn once and unlike the last beats' plans (recent: theirs)."""
     r = random.Random(f"{seed}:gfunk-lead-plan")
     recent, best = [x for x in recent or [] if x], None
@@ -835,6 +835,8 @@ def lead_plan(S, seed, recent=(), window=("answer", .5, 1.0), u=1, wide=False):
             p.update(role="answer", every=4, since=1)
         if who:                                                               # there is something to take turns with
             p.update(bridge=p["bridge"] or alone, every=p["every"] or (8 if guest or not alone else 0), closes=p["closes"] or bool(guest))
+        if more:                                                              # version 72: a lead that carries the song: it opens, answers, takes the bridge and closes
+            p.update(role="hook" if role == "saved" else role, opens=p["opens"] or 4, bridge=True, closes=True, every=p["every"] or r.choice(ANSWER_EVERY))
         at = _entrances(S, p, window, u, wide)
         line = 2 * (window[2] - window[1])
         part = sum((x[2] if x[3] == "opens" else line * len(x[4]) * u) * .75 for x in at if x[3] in ("opens", "theme", "answer")) / max(1, sum(n for _, _, n in secs))
@@ -843,7 +845,7 @@ def lead_plan(S, seed, recent=(), window=("answer", .5, 1.0), u=1, wide=False):
             if k.startswith("verse"):
                 on = [b - 1] + [int(x[1]) for x in at if x[0] == k] + [b + n]
                 free = max(free, max(y - x - (2 * u if x >= b else 1) for x, y in zip(on, on[1:])))
-        s = r.random() * .3 - 4 * max(0, SHARE[0] - part, part - SHARE[1]) - (1.0 if free < FREE and sung else 0)
+        s = r.random() * .3 - 4 * max(0, SHARE[0] - part, part - (.65 if more else SHARE[1])) - (1.0 if free < FREE and sung else 0)
         s -= sum(w * _plan_like(p, q) for w, q in zip((1.2, .8, .6, .4, .3, .2), recent)) + 1.5 * any(_plan_like(p, q) == 1 for q in recent) + .6 * (bool(recent) and recent[0].get("role") == role)
         if best is None or s > best[0]:
             best = (s, dict(p, at=at))
@@ -923,6 +925,134 @@ def whole_or_gone(S):
             S.notes["lead"] = [q for q in S.notes["lead"] if q not in gone]
 
 
+# ---------------------------------------------------------------- version 72: the band of today's g-funk
+# Seven modern instrumentals, measured (general numbers, nobody's notes): keys and pads lie an octave over the bass's place (their middle note 67-78, ours 53-64), the bass's notes
+# run into each other (39-79 % of them, ours 1-57 %), and in some the keys rest for whole blocks while the figure and the bass carry on. A keys guide says the same of the height
+KEYS_LOW, PAD_LOW = 64, 62
+FLOWS = (.6, .9)                                                              # how many of the places where the bass may run on do
+MOST_BASS = .68                                                              # how much of the time it may sound
+KEYS_REST = .7                                                                # beats whose keys rest for a block
+
+
+LONG_LEAD = .7                                                                # beats whose lead plays on through most of every phrase of the hook (the verses keep their room)
+KEYS_NOTES, PAD_NOTES = 3, 2                                                  # one strike of the keys; the pad beside them
+
+
+def long_lead(seed):
+    return random.Random(f"{seed}:gfunk-long-lead").random() < LONG_LEAD
+
+
+def modern(S):
+    """Is this the g-funk of today (aims.MODERN), not the 90s one and nothing older?"""
+    return bool(getattr(S, "gf", False)) and bool((getattr(S, "own_aim", None) or {}).get("modern"))
+
+
+def _up(ms, low, root=None):
+    """A chord lifted off the bass's place: note by note an octave up, the root left to the bass, no two notes that rub."""
+    ms = sorted(set(ms))
+    if root is not None and len({m % 12 for m in ms}) >= 4:
+        ms = [m for m in ms if m % 12 != root]
+    out = []
+    for m in ms:
+        while m < low:
+            m += 12
+        out.append(m)
+    out = sorted(set(out))
+    for i in range(len(out) - 1):
+        if out[i + 1] - out[i] == 1:                                          # a ninth beside its third: the lower one goes over the top
+            out[i] += 12
+    return sorted(set(out))
+
+
+def higher(S, named=()):
+    """The keys and the pad in the place they have today. What somebody chose himself stays where it was."""
+    import composer as C
+    did = 0
+    for part, low in (("chords", KEYS_LOW), ("pad", PAD_LOW)):
+        ns = sorted(S.notes.get(part) or [])
+        if not ns or S.inst.get(part) in named or C.his_pick(S, part, S.inst.get(part)):
+            continue
+        out, i = [], 0
+        while i < len(ns):
+            g = [n for n in ns[i:i + 8] if n[0] - ns[i][0] < .05]             # one strike
+            i += len(g)
+            deg, sc = S.chords[min(int((g[0][0] + .04) / S.bar_s), S.n_bars - 1)]
+            root = C.chord_notes(sc, S.tonic, deg, 7)[1] % 12
+            new = _up([n[1] for n in g], low, root)
+            most = PAD_NOTES if part == "pad" and S.notes.get("chords") else KEYS_NOTES
+            for out_ in (7, 0):                                               # fewer notes at once: the fifth goes first, then the root (the bass has it)
+                if len(new) > most:
+                    new = [m for m in new if (m - root) % 12 != out_] or new
+            g = sorted(g, key=lambda n: n[1])
+            for j, m in enumerate(new):
+                n = g[min(j, len(g) - 1)]
+                out.append((n[0], m) + tuple(n[2:]))
+        S.notes[part] = sorted(out)
+        did += 1
+    return did
+
+
+def flows(S, seed):
+    """The bass's notes run into each other at the same places every two bars; the longest rest stays a rest. Not in front of a slide, and an 808 follows the kick."""
+    ns, T = sorted(S.notes.get("bass") or []), S.bar_s
+    if len(ns) < 8 or S.inst.get("bass") == "808" or ((S.design or {}).get("bass_riff") or {}).get("way") == "long":
+        return 0
+    s16, art = T / 16, (getattr(S, "art", None) or {}).get("bass") or {}
+    ends = [round((b + n) * T, 3) for _, b, n in S.sections]
+    key = lambda n: (int((n[0] + .03) / T) % 2, round(((n[0] + .03) % T - .03) / s16) % 16)
+    gaps = {}
+    for a, b in zip(ns, ns[1:]):
+        gaps.setdefault(key(a), []).append(b[0] - a[0] - a[2])
+    mid = {k: statistics.median(v) for k, v in gaps.items() if len(v) >= 3}
+    if len(mid) < 3:
+        return 0
+    rest = max(mid, key=lambda k: (mid[k], k))
+    can = sorted(k for k in mid if k != rest and mid[k] <= 5 * s16)
+    r = random.Random(f"{seed}:gfunk-flows")
+    go = set(r.sample(can, min(len(can), max(1, round(len(can) * r.uniform(*FLOWS))))))
+    on = [i for i, (a, b) in enumerate(zip(ns, ns[1:])) if key(a) in go and b[1] != a[1] and .02 < b[0] - a[0] - a[2] <= 5 * s16
+          and not (art.get(round(b[0], 3)) or {}).get("glide") and not any(a[0] < e - .02 <= b[0] for e in ends)]
+    import together as TG
+    early = [(t, TG._pcs(S, b, (0, 2, 4, 6))) for t, b in TG.early(S)]
+    on = [i for i in on if not any(ns[i][1] % 12 not in new and ns[i][0] <= t + .05 < ns[i + 1][0] - .05 for t, new in early)]   # it doesn't ring into a chord that comes early
+    span = T * len({int((n[0] + .03) / T) for n in ns})
+    while go and sum(n[2] for n in ns) + sum(ns[i + 1][0] - ns[i][0] - ns[i][2] for i in on) > MOST_BASS * span:   # it still has to breathe
+        go.discard(max(go, key=lambda k: (mid[k], k)))
+        on = [i for i in on if key(ns[i]) in go]
+    out = list(ns)
+    for i in on:
+        a = ns[i]
+        out[i] = (a[0], a[1], ns[i + 1][0] - a[0] - .01) + tuple(a[3:])
+        at = round(a[0], 3)
+        if (art.get(at) or {}).get("cut"):
+            art[at] = {k: v for k, v in art[at].items() if k != "cut"}
+    many = len(on)
+    S.notes["bass"] = out
+    return many
+
+
+def keys_rest(S, seed, named=()):
+    """In some beats the keys let go for the last four bars of a verse: the figure and the bass carry it, and the hook brings them back."""
+    import composer as C
+    r, T, pf = random.Random(f"{seed}:gfunk-keys-rest"), S.bar_s, max(1, int(round(S.bpm / S.felt)))
+    if r.random() >= KEYS_REST or not _fig(S) or S.inst.get("chords") in named or C.his_pick(S, "chords", S.inst.get("chords")):
+        return None
+    n = 4 * pf
+    vs = [(b, nb) for i, (k, b, nb) in enumerate(S.sections) if k.startswith("verse") and nb >= 2 * n and i + 1 < len(S.sections) and S.sections[i + 1][0].startswith("hook")]
+    for b, nb in vs[1:] + vs[:1]:
+        a, z = (b + nb - n) * T, (b + nb) * T
+        if all(any(t * T - .03 <= x[0] < (t + 1) * T - .03 for x in S.notes.get("arp") or []) for t in range(b + nb - n, b + nb)):
+            S.notes["chords"] = [(x[0], x[1], min(x[2], a - x[0] + .35)) + tuple(x[3:]) if x[0] < a < x[0] + x[2] else x for x in S.notes.get("chords") or [] if not a - .03 <= x[0] < z - .03]
+            return [b + nb - n, n]
+    return None
+
+
+def today(S, seed, named=()):
+    """The last look at a beat of today's g-funk. S.design["today"] says what was done."""
+    if modern(S):
+        S.design["today"] = {"rest": keys_rest(S, seed, named), "higher": higher(S, named), "flows": 0 if S.inst.get("bass") in named else flows(S, seed)}
+
+
 def settle(S, seed):
     """After the hooks are copies of each other: the plan says what is really played, and a held note may be flicked once."""
     p = (S.design or {}).get("lead_plan")
@@ -990,7 +1120,7 @@ def _say_plan(S):
     if of("opens"):
         b.append(f"opens the beat for {sum(x[2] for x in of('opens'))} bars")
     if of("theme"):
-        b.append(("comes in with the first hook: " if not of("opens") else "") + "is the hook's melody, two bars at a time, half of them left to the voice")
+        b.append(("comes in with the first hook: " if not of("opens") else "") + "is the hook's melody, two bars at a time, " + ("a third" if (getattr(S, "feel", None) or {}).get("voice") == "less" else "half") + " of them left to the voice")
     if of("answer"):
         n = len(of("answer"))
         b.append(f"answers the singer {n} time{'s' if n > 1 else ''} in the verses, a bar each")
@@ -1028,7 +1158,23 @@ def say(S):
     if d.get("lick") and (_fig(S) or not GF.wider(S)):
         b.append(f"the {str(S.inst.get('chords')).replace('_', ' ')} and the {str(S.inst.get('arp')).replace('_', ' ')} take turns ending eight bars")
     b.append(f"at most {GF.VERSE_PARTS} parts under the voice")
-    return "g-funk: " + "; ".join(b)
+    if d.get("today"):
+        b.append(_say_today(S))
+    return ("90s g-funk: " if (S.replay or {}).get("era") else "g-funk: ") + "; ".join(b)
+
+
+def _say_today(S):
+    """What makes this one g-funk of today, as far as it was really done."""
+    t, b = S.design["today"], []
+    if (getattr(S, "feel", None) or {}).get("voice") == "less":
+        b.append("the lead carries the hooks and leaves about a third of every line to a voice")
+    if t.get("higher"):
+        b.append("the keys sit higher and play few notes at once")
+    if t.get("flows"):
+        b.append("the bass's notes run into each other")
+    if t.get("rest"):
+        b.append("the keys rest before a hook")
+    return "the clean sound of today" + (": " + ", ".join(b) if b else "")
 
 # ---------------------------------------------------------------- 6. version 48: more of the forms this music really has (RESEARCH_V48_GFUNK_HOUSE.md, part A)
 # Two leads that take turns, five kinds of lead, four kinds of bed, six ways for the bass. What is drawn is written into S.design; gfunk.check reads it there.
