@@ -5,7 +5,7 @@
 A free, open-source AI-assisted music studio for Windows. Pick a genre, click **Make it**, and in two or three minutes you have a full beat to rap, sing or
 talk over - written note by note, played on real recorded instruments, mixed, mastered and reviewed. Everything runs on your own PC.
 
-https://github.com/user-attachments/assets/85b13361-20c7-40d7-bc67-a1e42fb27d19
+https://github.com/user-attachments/assets/aa4fa221-8674-4a6a-8061-55d3e5df6fcb
 
 ![MooNxShaDoOW's Beat Lab - Create](studio/docs/screenshots/create.png)
 
